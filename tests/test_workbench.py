@@ -816,6 +816,340 @@ class WorkbenchCliFlowTest(unittest.TestCase):
         self.assertEqual(cfg.get('rhythm'), 'fast')
         self.assertNotIn('nested_key', cfg)
 
+    def test_v110_panel_metrics_scene_breaks_and_profile_fields(self):
+        # 1. Panel metrics: fractions keep numerator, thousands commas, 万 scaling, exact volatile keys, per-dir scope
+        (self.book / '正文/C001.md').write_text(
+            '# 第1章 一\n\n'
+            '【经验值：1500/3000｜修为：800｜战力：12000｜真元：500｜寿命：89天｜先天灵根：9】\n'
+            f'【{"说明" * 40}】\n'
+            f'【短信：{"今晚别回家" * 20}】\n',
+            encoding='utf-8',
+        )
+        (self.book / '正文/C002.md').write_text(
+            '# 第2章 二\n\n【经验值：1000/2000｜修为：1,200｜战力：3.5万｜真元：300｜寿命：80天｜先天灵根：7】\n',
+            encoding='utf-8',
+        )
+        (self.book / '草稿').mkdir(parents=True, exist_ok=True)
+        (self.book / '草稿/C003.md').write_text('# 第3章 三\n\n【修为：100】\n', encoding='utf-8')
+        tp_code, tp_out, _ = self._run('trace', '--panels', '--dir', '正文', '--dir', '草稿', '--json')
+        self.assertEqual(tp_code, 0)
+        tpj = json.loads(tp_out)
+        self.assertEqual({a['metric'] for a in tpj['panel_anomalies']}, {'经验值', '真元', '先天灵根'})
+        exp = next(a for a in tpj['panel_anomalies'] if a['metric'] == '经验值')
+        self.assertEqual((exp['prev_value'], exp['cur_value']), (1500.0, 1000.0))
+        self.assertEqual([(lp['file'], lp['line']) for lp in tpj['long_panels']], [('正文/C001.md', 4)])
+
+        # 2. Scene-break lines are neither markdown/bold leaks nor rhythm context
+        det = workbench.inspect_detailed(
+            '# 第4章 切\n\n他推门进去。\n\n* * *\n\n** **\n\n- - -\n\n……\n\n她回头看了一眼。\n', rhythm='fast'
+        )
+        self.assertEqual(det['hints'], [])
+        rh = workbench._scan_chapter_rhythm('# 第5章 切\n\n“你好。”\n\n* * *\n\n“走吧。”\n\n……\n\n“嗯。”\n')
+        self.assertEqual((rh['period_action'], rh['bare_turn'], rh['ellipsis']), (0, 3, 0))
+
+        # 3. Profile: long_ge60_pct and orthogonal standalone_pct (four states still sum to 100)
+        long_para = '他把扳手压进轮毂缝里，手腕一拧，锈死的螺母发出一声闷响，整条街的狗都跟着叫了起来，没人出来看。' * 2
+        prof = workbench.compute_rhythm_profile([
+            '# 第6章 段\n\n'
+            f'{long_para}\n\n'
+            '他抬头。“谁？”\n\n'
+            '“我。”\n\n'
+            '他大骂：“滚！”\n\n'
+            '她吩咐：“关门。”\n\n'
+            '墙上写着：“禁止停车。”\n\n'
+            '她憋了半天才挤出一句：“行。”\n'
+        ])
+        self.assertAlmostEqual(prof['paragraph']['long_ge60_pct'], round(100 / 7, 1))
+        d = prof['dialogue']
+        self.assertAlmostEqual(d['standalone_pct'], round(100 / 6, 1))
+        self.assertEqual(d['action_colon_pct'], 0.0)
+        self.assertAlmostEqual(
+            d['period_action_pct'] + d['bare_turn_pct'] + d['explicit_colon_pct'] + d['action_colon_pct'], 100.0, delta=0.2
+        )
+
+        # 4. Fourth-wall: ledger/theatre senses exempt, real meta phrasing still caught
+        for ok in ('本卷账目对不上。', '上一幕戏还没唱完。', '本幕剧到此为止。'):
+            self.assertIsNone(workbench.FOURTH_WALL_RE.search(ok), ok)
+        for bad in ('本章剧情到此结束。', '本卷剧情高潮。'):
+            self.assertIsNotNone(workbench.FOURTH_WALL_RE.search(bad), bad)
+
+        # 5. Low-dialogue hint no longer equates low dialogue with battle-report prose
+        low = workbench.inspect_detailed('# 第7章 静\n\n' + '他把铁皮剪开，压平，再敲出一道边。\n\n' * 80, rhythm='fast')
+        msg = next(h['message'] for h in low['hints'] if h['type'] == 'low_dialogue')
+        self.assertIn('不等于战报腔', msg)
+
+
+class WorkbenchAuditV111Test(unittest.TestCase):
+    """Regression tests for the v1.1 CLI audit (title/split heuristics, export/split guards, trace order)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.book = Path(self.tmp.name) / 'demo_book'
+        for d in ('正文', '设定', '大纲', '记忆', '参考'):
+            (self.book / d).mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run(self, *cli_args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = workbench.main(['-C', str(self.book), *cli_args])
+        return code, out.getvalue(), err.getvalue()
+
+    def _raw(self, name: str, content: str) -> Path:
+        p = Path(self.tmp.name) / name
+        p.write_text(content, encoding='utf-8')
+        return p
+
+    def test_p0_1_heading_less_prose_line_is_not_title(self):
+        for prose in ('第一节课下课铃响了，他还趴在桌上！', '第三章的内容…', '第一节 回忆', '第三章说完了！', '第三章的事'):
+            t, body, off = workbench.split_title(prose + '\n他抬起头。')
+            self.assertEqual((t, off), ('', 1), prose)
+            self.assertIn(prose, body)
+        self.assertEqual(workbench.split_title('# 第一节 回忆\n正文。')[0], '回忆')
+        self.assertEqual(workbench.split_title('第一章 谁敢来！\n正文。')[0], '谁敢来！')
+        self.assertEqual(workbench.split_title('第一章破晓\n正文。')[0], '破晓')
+        self.assertEqual(workbench.split_title('第十二章 重生，回到十八岁\n正文。')[0], '重生，回到十八岁')
+        self.assertEqual(workbench.split_title('第十二章 他说完，\n正文。')[0], '')
+        (self.book / '正文/C001.md').write_text('第一节课下课铃响了，他还趴在桌上！\n同桌推了他一把。\n', encoding='utf-8')
+        code, _, _ = self._run('export', '--out', '导出/a.txt')
+        self.assertEqual(code, 0)
+        self.assertTrue((self.book / '导出/a.txt').read_text(encoding='utf-8').startswith('第一章\n\n第一节课下课铃响了，'))
+
+    def test_p0_2_split_ignores_prose_lines_with_chapter_tokens(self):
+        parsed = workbench.parse_raw_txt_chapters(
+            '第一章破晓\n第三节课开始了，\n第三章的内容很重要\n第一节课下课铃响了，他还趴在桌上！\n'
+            '第2章开局\n第三章，他想\n第二节课\n炉火亮了。\n第三章 重生，回到十八岁\n他睁开眼。\n'
+        )
+        self.assertEqual(
+            [(e['chapter'], e['title']) for e in parsed['entries']], [(1, '破晓'), (2, '开局'), (3, '重生，回到十八岁')]
+        )
+        self.assertIn('第三节课开始了，', parsed['entries'][0]['body'])
+        self.assertIn('第二节课', parsed['entries'][1]['body'])
+
+    def test_p0_3_export_overwrite_only_inside_export_dir(self):
+        (self.book / '正文/C001.md').write_text('# 第1章 起\n\n他推开门。\n', encoding='utf-8')
+        raw = self.book / '原稿.txt'
+        raw.write_text('第一章 起\n他推开门。\n', encoding='utf-8')
+        code, _, err = self._run('export', '--out', '原稿.txt', '--overwrite')
+        self.assertEqual(code, 2)
+        self.assertIn('仅允许覆盖作品目录 导出/', err)
+        self.assertEqual(raw.read_text(encoding='utf-8'), '第一章 起\n他推开门。\n')
+        outside = self._raw('外部原稿.txt', '第一章 起\n原文。\n')
+        code_o, _, _ = self._run('export', '--out', str(outside), '--allow-outside', '--overwrite')
+        self.assertEqual(code_o, 2)
+        self.assertEqual(outside.read_text(encoding='utf-8'), '第一章 起\n原文。\n')
+        self.assertEqual(self._run('export', '--out', '导出/成稿.txt')[0], 0)
+        self.assertEqual(self._run('export', '--out', '导出/成稿.txt', '--overwrite')[0], 0)
+
+    def test_p1_4_split_conflict_by_chapter_number_not_filename(self):
+        out_dir = self.book / '草稿/raw'
+        out_dir.mkdir(parents=True)
+        (out_dir / '第1章.md').write_text('# 第1章 旧稿\n\n旧。\n', encoding='utf-8')
+        raw = self._raw('raw.txt', '第一章 起\n新。\n第二章 承\n新二。\n')
+        for extra in ((), ('--overwrite',)):
+            code, _, err = self._run('split', str(raw), '--out', '草稿/raw', *extra)
+            self.assertEqual(code, 2, err)
+            self.assertIn('同章号但不同文件名', err)
+        self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ['第1章.md'])
+        code_new, _, _ = self._run('split', str(raw), '--out', '草稿/fresh_missing_dir', '--dry-run')
+        self.assertEqual(code_new, 0)
+        self.assertFalse((self.book / '草稿/fresh_missing_dir').exists())
+
+    def test_p1_5_chapter_zero_explicit_in_split_and_stats(self):
+        (self.book / '正文/C000.md').write_text('# 楔子\n\n雨夜。\n', encoding='utf-8')
+        (self.book / '正文/C001.md').write_text('# 第1章 起\n\n他推开门。\n', encoding='utf-8')
+        for cmd in ('stats', 'qa', 'export'):
+            code, _, err = self._run(cmd)
+            self.assertEqual(code, 2, cmd)
+            self.assertIn('章号 0 不纳入章节序列：C000.md', err)
+        raw = self._raw('raw0.txt', '第0章 楔子\n雨夜里有人敲门。\n第一章 起\n他推开门。\n')
+        code, out, _ = self._run('split', str(raw), '--out', '草稿/z', '--dry-run', '--json')
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual((data['chapter_count'], data['preface_han']), (1, 0))
+        self.assertEqual([(z['line'], z['title']) for z in data['zero_chapters']], [(1, '楔子')])
+        self.assertGreater(data['zero_chapters'][0]['han'], 0)
+        _, t_out, _ = self._run('split', str(raw), '--out', '草稿/z', '--dry-run')
+        self.assertIn('第0章/楔子跳过（第1行', t_out)
+
+    def test_p1_6_split_volume_preface_not_appended_to_previous_chapter(self):
+        raw = self._raw('vol.txt', '第一章 甲\n正文一。\n第二卷 风起\n卷首引言写在这里\n第二章 乙\n正文二。\n')
+        parsed = workbench.parse_raw_txt_chapters(raw.read_text(encoding='utf-8'))
+        self.assertNotIn('卷首引言', parsed['entries'][0]['body'])
+        self.assertEqual(parsed['volumes'][0]['preface_han'], workbench.count_han('卷首引言写在这里'))
+        code, out, _ = self._run('split', str(raw), '--out', '草稿/v', '--dry-run', '--json')
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)['volume_preface_han'], 8)
+        _, t_out, _ = self._run('split', str(raw), '--out', '草稿/v', '--dry-run')
+        self.assertIn('卷标后引言跳过（未并入任何章）：第二卷 风起 8 汉字', t_out)
+
+    def test_p1_7_trace_panels_sorted_by_chapter_within_top_folder(self):
+        for vol, n, val in (('第二卷', 2, 10), ('第三卷', 3, 20)):
+            d = self.book / '正文' / vol
+            d.mkdir(parents=True)
+            (d / f'C{n:03d}.md').write_text(f'# 第{n}章 x\n\n【修为：{val}】\n', encoding='utf-8')
+        code, out, _ = self._run('trace', '--panels', '--json')
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual([m['file'] for m in data['matches']], ['正文/第二卷/C002.md', '正文/第三卷/C003.md'])
+        self.assertEqual(data['panel_anomalies'], [])
+
+    def test_p1_8_export_preview_prints_only(self):
+        (self.book / '正文/C001.md').write_text('# 第1章 起\n\n他推开门。\n', encoding='utf-8')
+        code, out, err = self._run('export', '--preview')
+        self.assertEqual(code, 0)
+        self.assertIn('第一章 起\n\n他推开门。', out)
+        self.assertIn('未写入任何文件', err)
+        self.assertFalse((self.book / '导出').exists())
+        self.assertEqual(self._run('export')[0], 0)
+        (self.book / '正文/C003.md').write_text('# 第3章 转\n\n他走了。\n', encoding='utf-8')
+        self.assertEqual(self._run('export', '--preview')[0], 1)
+
+    def test_p1_9_split_reads_book_yaml_and_no_config(self):
+        (self.book / 'book.yaml').write_text('chapters_dir: 草稿/act_x\n', encoding='utf-8')
+        raw = self._raw('cfg.txt', '第一章 起\n他推开门。\n')
+        code, out, _ = self._run('split', str(raw), '--json')
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)['out_dir'], '草稿/act_x')
+        self.assertTrue((self.book / '草稿/act_x/C001.md').is_file())
+        code_n, out_n, _ = self._run('split', str(raw), '--no-config', '--json')
+        self.assertEqual(code_n, 0)
+        self.assertEqual(json.loads(out_n)['out_dir'], '正文')
+
+    def test_p1_11_trace_chapters_only_honors_dir(self):
+        (self.book / '正文/C001.md').write_text('# 第1章 起\n\n青霜剑。\n', encoding='utf-8')
+        alt = self.book / '草稿/act'
+        alt.mkdir(parents=True)
+        (alt / 'C005.md').write_text('# 第5章 转\n\n青霜剑出鞘。\n', encoding='utf-8')
+        code, out, _ = self._run('trace', '青霜剑', '--chapters-only', '--dir', '草稿/act', '--json')
+        self.assertEqual(code, 0)
+        self.assertEqual([m['file'] for m in json.loads(out)['matches']], ['草稿/act/C005.md'])
+
+    def test_p2_13_14_line_numbers_and_lowercase_todo(self):
+        det = workbench.inspect_detailed('# 第1章 甲\n\n他说\x0c完了，\u2028又停住。\nTODO 补写\n', rhythm='steady')
+        self.assertEqual([(h['type'], h['line']) for h in det['hard']], [('residue', 4)])
+        low = workbench.inspect_detailed('# 第1章 甲\n\n他把 todo 清单和 tbd 标签扔进纸篓。\n', rhythm='steady')
+        self.assertEqual(low['hard'], [])
+        self.assertIsNotNone(workbench.RESIDUE.search('还有 FIXME'))
+        self.assertIsNotNone(workbench.RESIDUE.search('<!-- 注释'))
+
+    def test_p2_15_split_first_last_use_min_max(self):
+        raw = self._raw('order.txt', '第三章 丙\n三。\n第一章 甲\n一。\n第二章 乙\n二。\n')
+        code, out, _ = self._run('split', str(raw), '--out', '草稿/o', '--dry-run', '--json')
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual((data['first_chapter'], data['last_chapter']), (1, 3))
+        _, t_out, _ = self._run('split', str(raw), '--out', '草稿/o', '--dry-run')
+        self.assertIn('（C001–C003）', t_out)
+
+    def test_p2_16_stats_compare_reports_missing_baseline(self):
+        for n in (1, 2):
+            (self.book / f'正文/C{n:03d}.md').write_text(f'# 第{n}章 x\n\n他推开门，风灌进来。\n', encoding='utf-8')
+        code, out, _ = self._run('stats', 'C001-C002', '--compare', 'C001-C005', '--json')
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)['baseline_missing'], [3, 4, 5])
+        _, t_out, _ = self._run('stats', 'C001-C002', '--compare', 'C001-C005')
+        self.assertIn('基准章区 C001-C005 缺 3 章', t_out)
+        code_d, _, err_d = self._run('stats', '--compare-dir', '正文')
+        self.assertEqual(code_d, 2)
+        self.assertIn('--compare-dir 须与 --compare', err_d)
+
+    def test_c1_c10_audit_remediations(self):
+        # C1: split --overwrite must not overwrite its own source file; book.yaml alias warns even with --out
+        (self.book / 'book.yaml').write_text('pace: fast\n', encoding='utf-8')
+        act_dir = self.book / '草稿/act_self'
+        act_dir.mkdir(parents=True)
+        self_src = act_dir / 'C001.md'
+        self_src.write_text('第一章 起\n一。\n第二章 落\n二。\n', encoding='utf-8')
+        code_s, _, err_s = self._run('split', '草稿/act_self/C001.md', '--out', '草稿/act_self', '--overwrite')
+        self.assertEqual(code_s, 2)
+        self.assertIn('禁止覆写原件', err_s)
+        self.assertIn('pace', err_s)
+        self.assertIn('第二章 落', self_src.read_text(encoding='utf-8'))
+
+        # C2: plain_title_ok allows two-part Tomato titles with internal ？！ when separated
+        for title_line, exp in (
+            ('第一章 退婚？你也配！', '退婚？你也配！'),
+            ('第二章 什么？我成反派了！', '什么？我成反派了！'),
+            ('第三章 杀！一个不留', '杀！一个不留'),
+        ):
+            self.assertEqual(workbench.split_title(title_line + '\n正文。')[0], exp)
+        parsed_q = workbench.parse_raw_txt_chapters('第一章 退婚？你也配！\n甲。\n第二章 杀！一个不留\n乙。\n')
+        self.assertEqual([(e['chapter'], e['title']) for e in parsed_q['entries']], [(1, '退婚？你也配！'), (2, '杀！一个不留')])
+
+        # C3 & C4: denominator 万 does not scale numerator; volatile unit boundary; case-insensitive SAN
+        (self.book / '正文/C001.md').write_text(
+            '# 第1章 初\n\n【经验值：1000/2万｜战力：1000 天赋：S｜San值：80】\n',
+            encoding='utf-8',
+        )
+        (self.book / '正文/C002.md').write_text(
+            '# 第2章 进\n\n【经验值：1500/2000｜战力：800 天赋：S｜san值：60】\n',
+            encoding='utf-8',
+        )
+        code_p, out_p, _ = self._run('trace', '--panels', '--json')
+        self.assertEqual(code_p, 0)
+        anoms = json.loads(out_p)['panel_anomalies']
+        self.assertEqual(len(anoms), 1)
+        self.assertEqual(anoms[0]['metric'], '战力')
+        self.assertEqual((anoms[0]['prev_value'], anoms[0]['cur_value']), (1000.0, 800.0))
+
+        # C5: multi --dir under same top folder keeps separate scopes and sorts per --dir
+        for sub, vals in (('act_01', (100, 200)), ('act_02', (80, 150))):
+            d = self.book / '草稿' / sub
+            d.mkdir(parents=True)
+            for idx, v in enumerate(vals, 1):
+                (d / f'C{idx:03d}.md').write_text(f'# 第{idx}章 x\n\n【战力：{v}】\n', encoding='utf-8')
+        code_m, out_m, _ = self._run('trace', '--panels', '--dir', '草稿/act_01', '--dir', '草稿/act_02', '--json')
+        self.assertEqual(code_m, 0)
+        dm = json.loads(out_m)
+        self.assertEqual(
+            [m['file'] for m in dm['matches']],
+            ['草稿/act_01/C001.md', '草稿/act_01/C002.md', '草稿/act_02/C001.md', '草稿/act_02/C002.md'],
+        )
+        self.assertEqual(dm['panel_anomalies'], [])
+        self.assertNotIn('_scope', dm['matches'][0])
+
+        # C6: unheaded 第N节 ignored in split; prose volume-like line ignored
+        parsed_v = workbench.parse_raw_txt_chapters(
+            '第一章 开端\n第一节 回忆\n他翻开账本。\n第一卷 居然丢了一半，\n随后他跑出书房。\n第二章 后续\n正文。\n'
+        )
+        self.assertEqual([(e['chapter'], e['title']) for e in parsed_v['entries']], [(1, '开端'), (2, '后续')])
+        self.assertIn('第一节 回忆', parsed_v['entries'][0]['body'])
+        self.assertIn('随后他跑出书房。', parsed_v['entries'][0]['body'])
+        self.assertEqual(parsed_v['volumes'], [])
+
+        # C7: partial draft baseline stays in draft dir rather than crashing on empty 正文 span
+        draft_cmp = self.book / '草稿/act_cmp'
+        draft_cmp.mkdir(parents=True)
+        for n in (51, 52, 53, 55, 56):
+            (draft_cmp / f'C{n:03d}.md').write_text(f'# 第{n}章 x\n\n他推开门。\n', encoding='utf-8')
+        (self.book / '正文/C001.md').write_text('# 第1章 起\n\n正文。\n', encoding='utf-8')
+        code_c, out_c, _ = self._run('stats', 'C055-C056', '--dir', '草稿/act_cmp', '--compare', 'C051-C054', '--json')
+        self.assertEqual(code_c, 0)
+        dc = json.loads(out_c)
+        self.assertEqual(dc['baseline_missing'], [54])
+        self.assertEqual(dc['baseline_profile']['chapter_count'], 3)
+
+        # C8, C9, C10: CJK-adjacent TODO/FIXME, symmetric FOURTH_WALL_RE, trace \u2028 line numbers, # 第一章程
+        for tok in ('TODO补写', '此处FIXME', '第3章TBD'):
+            self.assertIsNotNone(workbench.RESIDUE.search(tok), tok)
+        for safe_fw in ('第一卷账目对不上。', '第一幕戏还没唱完。', '第二幕剧到此为止。', '本卷轴展开。'):
+            self.assertIsNone(workbench.FOURTH_WALL_RE.search(safe_fw), safe_fw)
+        self.assertIsNotNone(workbench.FOURTH_WALL_RE.search('第二幕剧情开始。'))
+        (self.book / '正文/C003.md').write_text('# 第3章\n\n他说\x0c完了，\u2028又停住。\nTODO补写\n', encoding='utf-8')
+        code_t, out_t, _ = self._run('trace', 'TODO补写', '--chapters-only', '--json')
+        self.assertEqual(code_t, 0)
+        self.assertEqual(json.loads(out_t)['matches'][0]['line'], 4)
+        self.assertEqual(workbench.split_title('# 第一章程\n\n正文。')[0], '第一章程')
+        self.assertEqual(workbench.split_title('# 第一章的秘密\n\n正文。')[0], '第一章的秘密')
+        out_raw = self.book / '外置.txt'
+        out_raw.write_text('已有。', encoding='utf-8')
+        code_e, _, err_e = self._run('export', 'C001', '--out', '外置.txt')
+        self.assertEqual(code_e, 2)
+        self.assertNotIn('--overwrite', err_e)
+
 
 if __name__ == '__main__':
     unittest.main()

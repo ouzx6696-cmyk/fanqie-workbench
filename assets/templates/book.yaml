@@ -5,7 +5,7 @@
 title: 作品名称
 genre: 题材分类（如：玄幻快爽 / 都市脑洞 / 女频宅斗 / 规则怪谈）
 perspective: 第三人称限制视角
-target_chapter_words: 3000  # 参考均章体量，单章字数服从戏剧呼吸自然起伏
+target_chapter_words: 3000  # 仅供人读的均章参考（番茄主流 2000–3000 字），脚本不读取；单章字数服从戏剧呼吸
 total_volumes: 3
 notes: 静态基因、唯一换算公式与原生样段统一保存在 设定/作品设定.md
 

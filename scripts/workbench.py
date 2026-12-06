@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 ROOT = Path(__file__).resolve().parents[1]
 
 HAN = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002fa1f]')
@@ -28,10 +28,13 @@ CHAPTER = re.compile(
     re.I,
 )
 TITLE = re.compile(
-    rf'^\s*(?:#{{1,6}}\s*(?:C\d{{1,5}}(?!\d)\s*[:：、.\-]?\s*|第\s*[{CN_NUM_CHARS}0-9]+\s*(?:[章节]\s*[:：、.\-]?\s*|回(?:\s*[:：、.\-]\s*|\s+|$)))(.*)|'
-    rf'(?:C\d{{1,5}}(?!\d)(?:\s*[:：、.\-]\s*|\s+|$)|第\s*[{CN_NUM_CHARS}0-9]+\s*(?:[章节](?!程|节|宗|案|法|礼|规)(?:\s*[:：、.\-]\s*|\s*)|回(?:\s*[:：、.\-]\s*|\s+|$)))(.*))$',
+    rf'^\s*(?:#{{1,6}}\s*(?:C\d{{1,5}}(?!\d)\s*[:：、.\-]?\s*|第\s*[{CN_NUM_CHARS}0-9]+\s*(?:章(?:\s*[:：、.\-]\s*|\s+|(?![程节宗案法礼规的了着过]))|节(?:\s*[:：、.\-]\s*|\s+|$)|回(?:\s*[:：、.\-]\s*|\s+|$)))(.*)|'
+    rf'(?:C\d{{1,5}}(?!\d)(?:\s*[:：、.\-]\s*|\s+|$)|第\s*[{CN_NUM_CHARS}0-9]+\s*(?:章(?!程|节|宗|案|法|礼|规)(?:\s*[:：、.\-]\s*|\s*)|回(?:\s*[:：、.\-]\s*|\s+|$)))(.*))$',
     re.I,
 )
+# 无 # 前缀的章题行只接受“章号 + 可选分隔 + 短标题”（见 plain_title_ok）；无 # 时不接受“第N节”紧连正文
+_TITLE_SENTENCE_PUNCT = re.compile(r'[。；…;]')
+_TITLE_PROSE_LEAD = tuple('的了着过是也都就又还')
 BARE_H1_TITLE = re.compile(r'^\s*#\s+(.+?)\s*$')
 CHAPTER_REF = re.compile(
     rf'(?<![A-Za-z0-9_\u4e00-\u9fff])C(\d{{1,5}})(?!\d)|第\s*(\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*[章回](?!程|节|合|法|礼|规)',
@@ -41,31 +44,40 @@ SPLIT_VOLUME_RE = re.compile(
     rf'^\s*(?:#{{1,3}}\s*)?第\s*(\d{{1,4}}|[{CN_NUM_CHARS}]+)\s*卷(?:[\s：:、.\-]+(.*))?$',
 )
 SPLIT_CHAPTER_RE = re.compile(
-    rf'^\s*(?:#{{1,6}}\s*)?(?:第\s*(\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*(?:[章节](?!程|节|宗|案|法|礼|规)(?:\s*[:：、.\-]\s*|\s*)|回(?:\s*[:：、.\-]\s*|\s+|$))|C(\d{{1,5}})(?!\d)(?:\s*[:：、.\-]\s*|\s+|$))(.*)$',
+    rf'^\s*(?:#{{1,6}}\s*)?(?:第\s*(\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*(?:章(?!程|节|宗|案|法|礼|规)(?:\s*[:：、.\-]\s*|\s*)|[节回](?:\s*[:：、.\-]\s*|\s+|$))|C(\d{{1,5}})(?!\d)(?:\s*[:：、.\-]\s*|\s+|$))(.*)$',
     re.I,
 )
 FOURTH_WALL_RE = re.compile(
-    rf'(?:上一|下一|前一|后一|本|全)[章卷幕](?!程|宗|案|画|图|法|礼|规)'
-    rf'|(?<![》〉])第\s*(?:\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*[章卷幕](?!程|节|宗|案|轴|画|书|图|册|礼|规|\s*第\s*(?:\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*[条款项目节])'
+    rf'(?:上一|下一|前一|后一|本|全)[章卷幕](?!程|宗|案|轴|画|书|图|册|法|礼|规|账|戏|剧(?!情))'
+    rf'|(?<![》〉])第\s*(?:\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*[章卷幕](?!程|节|宗|案|轴|画|书|图|册|法|礼|规|账|戏|剧(?!情)|\s*第\s*(?:\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*[条款项目节])'
     rf'|全书(?:最|第|终|完|核心|唯一|大结局)',
 )
 _PANEL_METRIC_RE = re.compile(
     r'([\u4e00-\u9fffA-Za-z]{2,12})\s*'
     r'(?:[:：]\s*(?:(Lv\.?)\s*|[\u4e00-\u9fff]{0,4})|(Lv\.?)\s*)'
-    r'(\d+(?:\.\d+)?)(?!\s*/)\s*(%|级|层|阶|点)?',
+    r'(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\d|[.,]\d)\s*(万)?'
+    r'(?:\s*/\s*\d[\d,]*(?:\.\d+)?\s*万?)?\s*(%|级|层|阶|点)?',
     re.I,
 )
 _PANEL_VOLATILE_KEYS = (
-    '剩余', '次数', '今日', '冷却', '倒计时', '余额', '铜钱', '灵石', '银两', '现金', '元', '块', '天', '小时', '分钟', '秒', '距离', '进度',
+    '剩余', '次数', '今日', '冷却', '倒计时', '余额', '铜钱', '灵石', '银两', '现金', '距离', '进度',
+    '寿命', '寿元', '体力', '精力', '理智', 'SAN', '耐久', '护盾', '好感', '血量', '生命值',
+)
+_PANEL_VOLATILE_UNIT_RE = re.compile(r'\s*(?:元|块|天|日|小时|分钟|秒|年|个月)(?![\u4e00-\u9fffA-Za-z])')
+PANEL_LONG_LIMIT = 60
+_PANEL_LONG_EXEMPT_RE = re.compile(r'^【\s*(?:短信|信息|消息|私信|信函|书信|来信|公告|告示|通知|守则|规则|须知)')
+SCENE_BREAK_RE = re.compile(
+    r'^\s*(?:(?:[*＊]\s*){3,}|(?:-\s*){3,}|(?:※\s*){3,}|—{4,}|…{2,}|\.{3,})\s*$'
 )
 QUOTES = re.compile(r'“[^”\n]*”|「[^」\n]*」|『[^』\n]*』|"[^"\n]*"')
 PANEL_BLOCK_RE = re.compile(r'【[^】\n]+】')
 _INNER_DIALOGUE_PUNC = re.compile(r'[，。！？、；：…—,.!?;:]')
 _DIALOGUE_TAG_ADJ_RE = re.compile(
-    r'(?:说道|问道|答道|喝道|冷笑道|笑道|低声道|沉声道|淡淡道|轻声道|冷声道|厉声道|喃喃道|怒道|叹道|叫道|喊道|开口道|开口|接话|打断|回道|嘀咕道|嘀咕|嘱咐道|嘱咐|叮嘱|反问|追问|质问|说|问|答|喊|叫|道)[：:\s]*$'
+    r'(?:说道|问道|答道|喝道|冷笑道|笑道|低声道|沉声道|淡淡道|轻声道|冷声道|厉声道|喃喃道|怒道|叹道|叫道|喊道|开口道|开口|接话|打断|回道|嘀咕道|嘀咕|嘱咐道|嘱咐|叮嘱|吩咐|反问|追问|质问|大骂|骂|低吼|吼|补充|解释|回答|提醒|说|问|答|喊|叫|道)[：:\s]*$'
 )
+_CITED_TEXT_LEAD_RE = re.compile(r'(?:写着|写道|念道|念|印着|标着|刻着|贴着|原话是|一句|一声)[：:\s]*$')
 RESIDUE = re.compile(
-    r'<!--|^\s*(?:```|~~~)|\b(?:TODO|TBD|FIXME)\b'
+    r'<!--|^\s*(?:```|~~~)|(?-i:(?<![A-Za-z0-9_])(?:TODO|TBD|FIXME)(?![A-Za-z0-9_]))'
     r'|【\s*(?:待补|待写|待续|待修改|施工|占位)[^】]*】|\[\s*(?:待补|待写|占位)[^\]]*\]'
     r'|\ufffd|<\s*i\s+class\s*=|<\s*/\s*i\s*>',
     re.I | re.M,
@@ -315,8 +327,12 @@ def chapters(
         if n is None:
             ignored.append(p.name)
             continue
-        if n <= 0 or n in found:
-            raise WorkbenchError(f'无效或重复章号：{p.name}')
+        if n == 0:
+            raise WorkbenchError(
+                f'章号 0 不纳入章节序列：{p.name}（楔子/序章请改用不含章号的文件名如 楔子.md，或并入 C001）'
+            )
+        if n in found:
+            raise WorkbenchError(f'重复章号：{p.name} 与 {found[n].name} 均为 {cid(n)}')
         found[n] = in_book(book, p)
     if ignored:
         print('未识别章号（未纳入）：' + '、'.join(ignored), file=sys.stderr)
@@ -329,6 +345,20 @@ def chapters(
     )
 
 
+def plain_title_ok(title: str, separated: bool) -> bool:
+    """Heading-less chapter line guard: short title without sentence punctuation or prose-like lead.
+
+    Separated form（第一章 重生，回到十八岁 / 退婚？你也配！）tolerates inner ，、！？; the glued form
+    (第一章破晓) must be punctuation-free and must not start with a function word (第三章的内容).
+    """
+    t = title.strip()
+    if len(t) > 30 or _TITLE_SENTENCE_PUNCT.search(t) or t.endswith(('，', '、', ',')):
+        return False
+    if not separated and (re.search(r'[！？!?，、,]', t) or t.startswith(_TITLE_PROSE_LEAD)):
+        return False
+    return True
+
+
 def split_title(text: str) -> tuple[str, str, int]:
     lines = text.split('\n')
     for i, line in enumerate(lines):
@@ -336,10 +366,12 @@ def split_title(text: str) -> tuple[str, str, int]:
         if stripped:
             m = TITLE.match(line)
             if m:
-                is_heading = stripped.startswith('#')
-                looks_like_title = len(stripped) <= 45 and '。' not in stripped and '……' not in stripped
-                if is_heading or looks_like_title:
-                    title_txt = (m.group(1) if m.group(1) is not None else (m.group(2) or '')).strip()
+                if stripped.startswith('#'):
+                    title_txt = (m.group(1) or '').strip()
+                    return title_txt, '\n'.join(lines[i + 1:]), i + 2
+                title_txt = (m.group(2) or '').strip()
+                separated = m.start(2) == 0 or line[m.start(2) - 1] not in '章回'
+                if len(stripped) <= 45 and plain_title_ok(title_txt, separated):
                     return title_txt, '\n'.join(lines[i + 1:]), i + 2
             bm = BARE_H1_TITLE.match(line)
             if bm:
@@ -432,9 +464,9 @@ def inspect_detailed(text: str, rhythm: str = 'fast') -> dict[str, Any]:
     if not body.strip():
         hard.append({'line': offset, 'type': 'empty', 'message': '空稿'})
 
-    for i, line in enumerate(body.splitlines(), offset):
+    for i, line in enumerate(body.split('\n'), offset):
         stripped = line.strip()
-        if not stripped:
+        if not stripped or SCENE_BREAK_RE.match(stripped):
             continue
         if RESIDUE.search(line):
             hard.append({'line': i, 'type': 'residue', 'message': f'第{i}行疑似施工或乱码残留'})
@@ -482,7 +514,7 @@ def inspect_detailed(text: str, rhythm: str = 'fast') -> dict[str, Any]:
             hints.append({
                 'line': None,
                 'type': 'low_dialogue',
-                'message': f'快爽档纯对话占比偏低（{quoted_pct:.1f}%，核对是否滑向纯旁白战报）',
+                'message': f'快爽档纯对话占比偏低（{quoted_pct:.1f}%；低对白本身不等于战报腔，核对是否缺感官现场、短段脉冲与人物声口）',
             })
         elif quoted_pct > FAST_DIALOGUE_MAX_PCT:
             hints.append({
@@ -543,30 +575,38 @@ def _scan_chapter_rhythm(text: str) -> dict[str, Any]:
     last_non_empty = ''
     for l_start, _, l_strip in lines_with_offsets:
         non_empty_prev[l_start] = last_non_empty
-        if l_strip:
+        if SCENE_BREAK_RE.match(l_strip):
+            last_non_empty = ''
+        elif l_strip:
             last_non_empty = l_strip
+    punct_body = '\n'.join(l_strip for _, _, l_strip in lines_with_offsets if not SCENE_BREAK_RE.match(l_strip))
 
     colon_leads = explicit_tags = 0
     explicit_colon = action_colon = period_action = bare_turn = 0
+    dlg_paras = standalone_paras = 0
     last_end_by_line: dict[int, int] = {}
     for s_idx, e_idx, _ in dlg_spans:
         ls = body.rfind('\n', 0, s_idx) + 1
         prev_end = last_end_by_line.get(ls)
         last_end_by_line[ls] = e_idx
         seg = body[(prev_end if prev_end is not None else ls) : s_idx].strip()
+        if prev_end is None:
+            dlg_paras += 1
+            if not seg:
+                standalone_paras += 1
         if prev_end is not None and seg and seg[-1] in ('，', ','):
             continue
         prev_p = non_empty_prev.get(ls, '')
         if seg.endswith(('：', ':')):
             colon_leads += 1
-            if _DIALOGUE_TAG_ADJ_RE.search(seg):
+            if _DIALOGUE_TAG_ADJ_RE.search(seg) or _CITED_TEXT_LEAD_RE.search(seg):
                 explicit_tags += 1
                 explicit_colon += 1
             else:
                 action_colon += 1
         elif not seg and prev_p.endswith(('：', ':')):
             colon_leads += 1
-            if _DIALOGUE_TAG_ADJ_RE.search(prev_p):
+            if _DIALOGUE_TAG_ADJ_RE.search(prev_p) or _CITED_TEXT_LEAD_RE.search(prev_p):
                 explicit_tags += 1
                 explicit_colon += 1
             else:
@@ -578,7 +618,7 @@ def _scan_chapter_rhythm(text: str) -> dict[str, Any]:
         else:
             bare_turn += 1
 
-    paras = [ln.strip() for ln in body.splitlines() if ln.strip()]
+    paras = [ln.strip() for ln in body.split('\n') if ln.strip() and not SCENE_BREAK_RE.match(ln.strip())]
     first_p = paras[0] if paras else ''
     para_lens: list[int] = []
     panel_lens: list[int] = []
@@ -609,8 +649,8 @@ def _scan_chapter_rhythm(text: str) -> dict[str, Any]:
     return {
         'han': ch_han,
         'dlg_pct': round(quoted_han * 100.0 / max(ch_han, 1), 1),
-        'ellipsis': len(_ELLIPSIS_RE.findall(body)),
-        'dash': len(_DASH_RE.findall(body)),
+        'ellipsis': len(_ELLIPSIS_RE.findall(punct_body)),
+        'dash': len(_DASH_RE.findall(punct_body)),
         'question': body.count('？') + body.count('?'),
         'excl': body.count('！') + body.count('!'),
         'time_weather_open': int(bool(first_p and (_OPEN_TIME_RE.search(first_p) or _OPEN_WEATHER_RE.search(first_p)))),
@@ -622,6 +662,8 @@ def _scan_chapter_rhythm(text: str) -> dict[str, Any]:
         'action_colon': action_colon,
         'period_action': period_action,
         'bare_turn': bare_turn,
+        'dlg_paras': dlg_paras,
+        'standalone_paras': standalone_paras,
         'para_lens': para_lens,
         'panel_lens': panel_lens,
         'nar_sent_lens': nar_sent_lens,
@@ -639,6 +681,7 @@ def compute_rhythm_profile(texts: list[str]) -> dict[str, Any]:
     panel_lens: list[int] = []
     panel_end_chaps = explicit_tags = colon_leads = 0
     explicit_colon = action_colon = period_action = bare_turn = 0
+    dlg_paras = standalone_paras = 0
     ellipsis_cnt = dash_cnt = question_cnt = excl_cnt = 0
     time_weather_opens = dialogue_opens = 0
 
@@ -646,6 +689,8 @@ def compute_rhythm_profile(texts: list[str]) -> dict[str, Any]:
         m = _scan_chapter_rhythm(text)
         ch_hans.append(m['han'])
         dlg_pcts.append(m['dlg_pct'])
+        dlg_paras += m['dlg_paras']
+        standalone_paras += m['standalone_paras']
         ellipsis_cnt += m['ellipsis']
         dash_cnt += m['dash']
         question_cnt += m['question']
@@ -669,6 +714,8 @@ def compute_rhythm_profile(texts: list[str]) -> dict[str, Any]:
     han_mean, han_cv = _mean_and_cv(ch_hans)
     para_mean, _ = _mean_and_cv(para_lens)
     short_para_pct = round(sum(1 for x in para_lens if x <= 18) * 100.0 / max(len(para_lens), 1), 1)
+    long_para_pct = round(sum(1 for x in para_lens if x >= 60) * 100.0 / max(len(para_lens), 1), 1)
+    standalone_pct = round(standalone_paras * 100.0 / dlg_paras, 1) if dlg_paras else 0.0
     sent_mean, sent_cv = _mean_and_cv(nar_sent_lens)
     short_sent_pct = round(sum(1 for x in nar_sent_lens if x <= 8) * 100.0 / max(len(nar_sent_lens), 1), 1)
     clause_mean, _ = _mean_and_cv(nar_clause_lens)
@@ -699,6 +746,7 @@ def compute_rhythm_profile(texts: list[str]) -> dict[str, Any]:
         'paragraph': {
             'mean_han': para_mean,
             'short_le18_pct': short_para_pct,
+            'long_ge60_pct': long_para_pct,
         },
         'narration_sentence': {
             'mean_han': sent_mean,
@@ -719,6 +767,7 @@ def compute_rhythm_profile(texts: list[str]) -> dict[str, Any]:
             'explicit_colon_pct': explicit_colon_pct,
             'action_colon_pct': action_colon_pct,
             'explicit_tag_pct': explicit_tag_pct,
+            'standalone_pct': standalone_pct,
         },
         'punctuation': {
             'ellipsis_per_10k': round(ellipsis_cnt * 10000.0 / total_han_all, 1),
@@ -832,6 +881,12 @@ def compare_rhythm_profiles(cur: dict[str, Any], base: dict[str, Any]) -> dict[s
         'explicit_tag_delta': round(
             cur['dialogue']['explicit_tag_pct'] - base['dialogue']['explicit_tag_pct'], 1
         ),
+        'long_para_ge60_delta': round(
+            cur['paragraph']['long_ge60_pct'] - base['paragraph']['long_ge60_pct'], 1
+        ),
+        'standalone_delta': round(
+            cur['dialogue']['standalone_pct'] - base['dialogue']['standalone_pct'], 1
+        ),
         'ellipsis_per_10k_ratio': _ratio(
             cur['punctuation']['ellipsis_per_10k'], base['punctuation']['ellipsis_per_10k']
         ),
@@ -859,13 +914,14 @@ def _print_profile_block(
     if base is None:
         print('结构呼吸画像：')
         print(f'  单章汉字分位 : P20={h["p20"]:,} / P50={h["p50"]:,} / P80={h["p80"]:,}（区间 {h["min"]:,}–{h["max"]:,}, CV={h["cv"]:.3f}）')
-        print(f'  段落与极短段 : 段均 {p["mean_han"]:.1f} 字, <=18字短段 {p["short_le18_pct"]:.1f}%')
+        print(f'  段落与极短段 : 段均 {p["mean_han"]:.1f} 字, <=18字短段 {p["short_le18_pct"]:.1f}%, >=60字长段 {p["long_ge60_pct"]:.1f}%')
         print(f'  旁白句法脉冲 : 句均 {ns["mean_han"]:.1f} 字 (CV={ns["cv"]:.3f}), <=8字极短句 {ns["short_le8_pct"]:.1f}%')
         print(f'  逗分小句密度 : 小句均长 {nc["mean_han"]:.1f} 字, >=18字无逗长小句 {nc["long_ge18_pct"]:.1f}%')
         print(
             f'  对白与衔接式 : 对白中位 {d["p50_pct"]:.1f}%（P20–P80: {d["p20_pct"]:.1f}%–{d["p80_pct"]:.1f}%）｜'
             f'句号动作 {d["period_action_pct"]:.1f}% / 零引导 {d["bare_turn_pct"]:.1f}% / '
-            f'言说冒号 {d["explicit_colon_pct"]:.1f}% / 动作冒号 {d["action_colon_pct"]:.1f}%'
+            f'言说冒号 {d["explicit_colon_pct"]:.1f}% / 动作冒号 {d["action_colon_pct"]:.1f}%｜'
+            f'对白独立成段 {d["standalone_pct"]:.1f}%'
         )
         print(f'  标点呼吸万字 : 省略号 {pu["ellipsis_per_10k"]:.1f} / 破折号 {pu["dash_per_10k"]:.1f} / 问号 {pu["question_per_10k"]:.1f} / 叹号 {pu["excl_per_10k"]:.1f}')
         print(f'  章首起手形态 : 时间气象打卡 {op["time_weather_pct"]:.1f}%, 对白直入 {op["dialogue_open_pct"]:.1f}%')
@@ -888,12 +944,12 @@ def _print_profile_block(
             ratio_str += ']'
         print(f'结构呼吸画像（对比基准 {base_label} 共 {base["chapter_count"]} 章）：')
         print(f'  单章汉字分位 : P20={h["p20"]:,} / P50={h["p50"]:,} / P80={h["p80"]:,} (CV={h["cv"]:.3f}) ｜ 基准 P50={bh["p50"]:,} (CV={bh["cv"]:.3f}){ratio_str}')
-        print(f'  段落与极短段 : 段均 {p["mean_han"]:.1f} 字, <=18字短段 {p["short_le18_pct"]:.1f}% ｜ 基准 段均 {bp["mean_han"]:.1f} 字, 短段 {bp["short_le18_pct"]:.1f}%')
+        print(f'  段落与极短段 : 段均 {p["mean_han"]:.1f} 字, <=18字短段 {p["short_le18_pct"]:.1f}%, >=60字长段 {p["long_ge60_pct"]:.1f}% ｜ 基准 段均 {bp["mean_han"]:.1f} 字, 短段 {bp["short_le18_pct"]:.1f}%, 长段 {bp["long_ge60_pct"]:.1f}%')
         print(f'  旁白句法脉冲 : 句均 {ns["mean_han"]:.1f} 字 (CV={ns["cv"]:.3f}), <=8字极短句 {ns["short_le8_pct"]:.1f}% ｜ 基准 句均 {bns["mean_han"]:.1f} 字 (CV={bns["cv"]:.3f}), 极短句 {bns["short_le8_pct"]:.1f}%')
         print(f'  逗分小句密度 : 小句均长 {nc["mean_han"]:.1f} 字, >=18字无逗长小句 {nc["long_ge18_pct"]:.1f}% ｜ 基准 小句 {bnc["mean_han"]:.1f} 字, 长小句 {bnc["long_ge18_pct"]:.1f}%')
         print(
-            f'  对白与衔接式 : 中位 {d["p50_pct"]:.1f}%（句号 {d["period_action_pct"]:.1f}% / 零引 {d["bare_turn_pct"]:.1f}% / 言说冒号 {d["explicit_colon_pct"]:.1f}% / 动作冒号 {d["action_colon_pct"]:.1f}%）'
-            f' ｜ 基准 中位 {bd["p50_pct"]:.1f}%（句号 {bd["period_action_pct"]:.1f}% / 零引 {bd["bare_turn_pct"]:.1f}% / 言说冒号 {bd["explicit_colon_pct"]:.1f}% / 动作冒号 {bd["action_colon_pct"]:.1f}%）'
+            f'  对白与衔接式 : 中位 {d["p50_pct"]:.1f}%（句号 {d["period_action_pct"]:.1f}% / 零引 {d["bare_turn_pct"]:.1f}% / 言说冒号 {d["explicit_colon_pct"]:.1f}% / 动作冒号 {d["action_colon_pct"]:.1f}% / 独立成段 {d["standalone_pct"]:.1f}%）'
+            f' ｜ 基准 中位 {bd["p50_pct"]:.1f}%（句号 {bd["period_action_pct"]:.1f}% / 零引 {bd["bare_turn_pct"]:.1f}% / 言说冒号 {bd["explicit_colon_pct"]:.1f}% / 动作冒号 {bd["action_colon_pct"]:.1f}% / 独立成段 {bd["standalone_pct"]:.1f}%）'
         )
         print(f'  标点呼吸万字 : 省略号 {pu["ellipsis_per_10k"]:.1f} / 破折号 {pu["dash_per_10k"]:.1f} / 问号 {pu["question_per_10k"]:.1f} / 叹号 {pu["excl_per_10k"]:.1f} ｜ 基准 省略号 {bpu["ellipsis_per_10k"]:.1f} / 破折号 {bpu["dash_per_10k"]:.1f} / 问号 {bpu["question_per_10k"]:.1f} / 叹号 {bpu["excl_per_10k"]:.1f}')
         print(f'  章首起手形态 : 时间气象打卡 {op["time_weather_pct"]:.1f}%, 对白直入 {op["dialogue_open_pct"]:.1f}% ｜ 基准 打卡 {bop["time_weather_pct"]:.1f}%, 对白直入 {bop["dialogue_open_pct"]:.1f}%')
@@ -961,24 +1017,31 @@ def stats(book: Path, args) -> int:
     avg_fq = total_fq // max(len(files), 1)
 
     compare_span = getattr(args, 'compare', None)
+    if getattr(args, 'compare_dir', None) and not compare_span:
+        raise WorkbenchError('--compare-dir 须与 --compare 基准章区同时使用')
     want_profile = bool(getattr(args, 'profile', False) or compare_span)
     prof_data = compute_rhythm_profile(raw_texts) if want_profile else None
     base_prof_data = None
     cmp_data = None
     phrase_shift_data = None
+    base_missing: list[int] = []
     if compare_span:
         base_dir = getattr(args, 'compare_dir', None)
         if base_dir:
-            base_files, _ = chapters(book, base_dir, compare_span)
+            base_files, base_missing = chapters(book, base_dir, compare_span)
         else:
             default_ch_dir = str(cfg.get('chapters_dir') or '正文') if not getattr(args, 'no_config', False) else '正文'
             try_files, try_missing = chapters(book, directory, compare_span)
             if try_files and not try_missing:
-                base_files = try_files
+                base_files, base_missing = try_files, try_missing
             elif default_ch_dir != directory and (book / default_ch_dir).is_dir():
-                base_files, _ = chapters(book, default_ch_dir, compare_span)
+                fb_files, fb_missing = chapters(book, default_ch_dir, compare_span)
+                if len(fb_files) > len(try_files):
+                    base_files, base_missing = fb_files, fb_missing
+                else:
+                    base_files, base_missing = try_files, try_missing
             else:
-                base_files = try_files
+                base_files, base_missing = try_files, try_missing
         if not base_files:
             raise WorkbenchError(f'基准章区无可用章节：{compare_span}')
         base_texts = [read(p) for p in base_files.values()]
@@ -1032,6 +1095,7 @@ def stats(book: Path, args) -> int:
             payload['profile'] = prof_data
         if base_prof_data is not None:
             payload['baseline_profile'] = base_prof_data
+            payload['baseline_missing'] = base_missing
             payload['comparison'] = cmp_data
         if phrase_shift_data is not None:
             payload['phrase_shift'] = phrase_shift_data
@@ -1071,6 +1135,11 @@ def stats(book: Path, args) -> int:
                 f'纯汉字 {stock_info["days_han"]:.1f} 天 / 番茄口径 {stock_info["days_fanqie"]:.1f} 天'
             )
     if prof_data is not None:
+        if base_missing:
+            print(
+                f'注意：基准章区 {compare_span} 缺 {len(base_missing)} 章（{short_ranges(base_missing)}），'
+                f'仅按实有 {base_prof_data["chapter_count"]} 章比对'
+            )
         _print_profile_block(
             prof_data,
             base=base_prof_data,
@@ -1205,14 +1274,18 @@ def _detect_panel_regressions(matches: list[dict[str, Any]]) -> list[dict[str, A
     anomalies: list[dict[str, Any]] = []
     for m in matches:
         snip = m.get('_raw_line', m['snippet'])
+        scope = m['_scope'] if '_scope' in m else (m['file'].split('/', 1)[0] if '/' in m['file'] else '')
         for km in _PANEL_METRIC_RE.finditer(snip):
             raw_key = km.group(1).strip()
+            raw_key_up = raw_key.upper()
             lv_tag = km.group(2) or km.group(3) or ''
-            val = float(km.group(4))
-            unit = km.group(5) or ('Lv' if lv_tag else '')
-            if any(v in raw_key for v in _PANEL_VOLATILE_KEYS):
+            if _PANEL_VOLATILE_UNIT_RE.match(snip, km.end()) or any(v.upper() in raw_key_up for v in _PANEL_VOLATILE_KEYS):
                 continue
-            metric_key = f'{raw_key}({unit})' if unit else raw_key
+            val = float(km.group(4).replace(',', ''))
+            if km.group(5):
+                val *= 10000
+            unit = km.group(6) or ('Lv' if lv_tag else '')
+            metric_key = f'{scope}::{raw_key}({unit})' if unit else f'{scope}::{raw_key}'
             if metric_key in last_seen:
                 prev_val, prev_file, prev_line, _ = last_seen[metric_key]
                 if val < prev_val:
@@ -1243,10 +1316,13 @@ def trace(book: Path, args) -> int:
     lo_hi = span(raw_chapters) if raw_chapters else None
 
     paths: set[Path] = set()
-    if getattr(args, 'chapters_only', False) or (panels_mode and not args.dir):
+    path_scope: dict[Path, str] = {}
+    if args.dir:
+        scan_dirs = args.dir
+    elif getattr(args, 'chapters_only', False) or panels_mode or lo_hi:
         scan_dirs = [ch_dir]
     else:
-        scan_dirs = args.dir or ([ch_dir] if lo_hi else [ch_dir, '设定', '记忆', '大纲'])
+        scan_dirs = [ch_dir, '设定', '记忆', '大纲']
 
     for directory in scan_dirs:
         folder = in_book(book, directory)
@@ -1254,6 +1330,7 @@ def trace(book: Path, args) -> int:
             continue
         if not folder.is_dir():
             raise WorkbenchError(f'检索目录不存在：{directory}')
+        scope_name = folder.relative_to(book).as_posix() if folder != book else ''
         for p in folder.rglob('*'):
             if p.is_file() and p.suffix.lower() in ('.md', '.txt'):
                 resolved_p = p.resolve()
@@ -1265,22 +1342,28 @@ def trace(book: Path, args) -> int:
                     n_ch = chapter_number(p)
                     if n_ch is None or not (lo_hi[0] <= n_ch <= lo_hi[1]):
                         continue
-                paths.add(in_book(book, p))
+                rp = in_book(book, p)
+                paths.add(rp)
+                prev_scope = path_scope.get(rp)
+                if prev_scope is None or len(scope_name) > len(prev_scope):
+                    path_scope[rp] = scope_name
     if not args.dir and not lo_hi and not getattr(args, 'chapters_only', False) and not panels_mode:
-        paths.update(
-            in_book(book, p)
-            for p in book.iterdir()
-            if p.is_file() and p.suffix.lower() in ('.md', '.txt')
-        )
+        for p in book.iterdir():
+            if p.is_file() and p.suffix.lower() in ('.md', '.txt'):
+                rp = in_book(book, p)
+                paths.add(rp)
+                path_scope.setdefault(rp, '')
 
     def sort_key(p):
+        # 同一扫描目录/顶层目录内先按章号排序，再按子目录与文件名
         n = chapter_number(p)
-        return (str(p.parent.relative_to(book)), n is None, n or 0, p.name)
+        return (path_scope.get(p, ''), n is None, n or 0, str(p.parent.relative_to(book)), p.name)
 
     matches: list[dict[str, Any]] = []
     for p in sorted(paths, key=sort_key):
         rel_p = p.relative_to(book).as_posix()
-        for i, line in enumerate(read(p).splitlines(), 1):
+        cur_scope = path_scope.get(p, '')
+        for i, line in enumerate(read(p).split('\n'), 1):
             if panels_mode:
                 sline = line.strip()
                 if not (sline.startswith('【') and PANEL_BLOCK_RE.search(sline)):
@@ -1292,7 +1375,7 @@ def trace(book: Path, args) -> int:
                 snippet = sline
                 if len(snippet) > 160:
                     snippet = snippet[:160] + '…'
-                matches.append({'file': rel_p, 'line': i, 'snippet': snippet, '_raw_line': sline})
+                matches.append({'file': rel_p, 'line': i, 'snippet': snippet, '_raw_line': sline, '_scope': cur_scope})
             else:
                 folded = line.casefold()
                 locations = [folded.find(w) for w in words if w in folded]
@@ -1303,13 +1386,24 @@ def trace(book: Path, args) -> int:
                     matches.append({'file': rel_p, 'line': i, 'snippet': snippet})
 
     panel_anomalies = _detect_panel_regressions(matches) if panels_mode else []
+    long_panels: list[dict[str, Any]] = []
+    if panels_mode:
+        for m in matches:
+            raw = m.get('_raw_line', m['snippet'])
+            if _PANEL_LONG_EXEMPT_RE.match(raw):
+                continue
+            ph = sum(count_han(b) for b in PANEL_BLOCK_RE.findall(raw))
+            if ph > PANEL_LONG_LIMIT:
+                long_panels.append({'file': m['file'], 'line': m['line'], 'han': ph})
     for m in matches:
         m.pop('_raw_line', None)
+        m.pop('_scope', None)
 
     if getattr(args, 'json', False):
         payload: dict[str, Any] = {'hit_count': len(matches), 'panels_mode': panels_mode, 'matches': matches}
         if panels_mode:
             payload['panel_anomalies'] = panel_anomalies
+            payload['long_panels'] = long_panels
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
@@ -1319,6 +1413,10 @@ def trace(book: Path, args) -> int:
         print(f'疑似面板数值回退提示（共 {len(panel_anomalies)} 处，请结合上下文复核）：')
         for a in panel_anomalies:
             print(f'  - {a["message"]}')
+    if long_panels:
+        print(f'面板偏长提示（超过 {PANEL_LONG_LIMIT} 字共 {len(long_panels)} 条；短信、信函、公告与守则类不计）：')
+        for lp in long_panels:
+            print(f'  - {lp["file"]}:{lp["line"]}（{lp["han"]}字）')
     tail = '共抽取 {0} 条面板行；请核查数值与子技能单调守恒。' if panels_mode else '共命中 {0} 行；请回读相关原文。'
     print(tail.format(len(matches)))
     return 0
@@ -1374,7 +1472,7 @@ def scan_overflow_refs(book: Path, max_chapter: int, include_future_plans: bool 
     for p in targets:
         rel = p.relative_to(book).as_posix()
         foreshadow_level: int | None = None
-        for line_no, line in enumerate(read(p).splitlines(), 1):
+        for line_no, line in enumerate(read(p).split('\n'), 1):
             stripped = line.strip()
             if not include_future_plans and stripped.startswith('#'):
                 hm = re.match(r'^(#{1,6})\s+', stripped)
@@ -1412,7 +1510,7 @@ def scan_valid_refs_summary(
     grouped: dict[int, list[dict[str, Any]]] = collections.defaultdict(list)
     for p in targets:
         rel = p.relative_to(book).as_posix()
-        for line_no, line in enumerate(read(p).splitlines(), 1):
+        for line_no, line in enumerate(read(p).split('\n'), 1):
             seen_in_line: set[int] = set()
             for m in CHAPTER_REF.finditer(line):
                 raw_num = m.group(1) or m.group(2)
@@ -1525,7 +1623,11 @@ def export(book: Path, args) -> int:
         print('空稿或疑似施工残留：' + short_ranges(bad), file=sys.stderr)
     if hints:
         print('复核提示：' + short_ranges(hints), file=sys.stderr)
-    if (missing or bad) and not args.preview:
+    if args.preview:
+        print('\n\n'.join(parts))
+        print(f'预览 {len(parts)} 章（仅输出到标准输出，未写入任何文件）', file=sys.stderr)
+        return int(bool(missing or bad))
+    if missing or bad:
         print('未导出；核对稿件，或使用 --preview 预览。', file=sys.stderr)
         return 1
     dest = resolve_export_dest(book, args.out, allow_outside=getattr(args, 'allow_outside', False))
@@ -1534,20 +1636,27 @@ def export(book: Path, args) -> int:
         raise WorkbenchError('输出须为独立 TXT 文件，不能放在输入稿件目录内')
     if dest.is_relative_to(book) and any(dest.is_relative_to(book / name) for name in PROTECTED_BOOK_DIRS):
         raise WorkbenchError('请将输出放在独立导出目录')
+    overwrite = getattr(args, 'overwrite', False)
+    if overwrite and dest.exists() and not dest.is_relative_to((book / '导出').resolve()):
+        raise WorkbenchError(
+            f'--overwrite 仅允许覆盖作品目录 导出/ 下的旧导出文件；{dest} 已存在且不在 导出/ 内'
+            '（可能是生肉原稿或其他稿件），请改用新文件名或手动移走后再导出'
+        )
     dest.parent.mkdir(parents=True, exist_ok=True)
-    mode = 'w' if getattr(args, 'overwrite', False) else 'x'
+    mode = 'w' if overwrite else 'x'
     created = False
     try:
         with dest.open(mode, encoding='utf-8', newline='\n') as f:
             created = (mode == 'x')
             f.write('\n\n'.join(parts) + '\n')
     except FileExistsError:
-        raise WorkbenchError(f'目标文件已存在：{dest}（为防覆盖旧导出，请更换 --out 文件名或显式加 --overwrite）')
+        hint = '为防覆盖旧导出，请更换 --out 文件名或显式加 --overwrite' if dest.is_relative_to((book / '导出').resolve()) else '请更换 --out 文件名或先手动移走已有文件'
+        raise WorkbenchError(f'目标文件已存在：{dest}（{hint}）')
     except BaseException:
         if created:
             dest.unlink(missing_ok=True)
         raise
-    print(f'已{"预览" if args.preview else "导出"} {len(parts)} 章：{dest}')
+    print(f'已导出 {len(parts)} 章：{dest}')
     return 0
 
 
@@ -1555,41 +1664,38 @@ def parse_raw_txt_chapters(text: str) -> dict[str, Any]:
     """Parse a single raw TXT novel into chapter records without modifying the source."""
     volumes: list[dict[str, Any]] = []
     preface_lines: list[str] = []
+    zero_chapters: list[dict[str, Any]] = []
     entries: list[dict[str, Any]] = []
-    current: dict[str, Any] | None = None
+    sink: list[str] = preface_lines
     cur_volume = ''
 
-    for line_no, raw_line in enumerate(text.splitlines(), 1):
+    norm_text = text.replace('\r\n', '\n').replace('\r', '\n')
+    for line_no, raw_line in enumerate(norm_text.split('\n'), 1):
         stripped = raw_line.strip()
         if stripped and len(stripped) <= 50 and '。' not in stripped and '……' not in stripped:
             vm = SPLIT_VOLUME_RE.match(stripped)
             if vm:
-                cur_volume = stripped.lstrip('#').strip()
-                volumes.append({'line': line_no, 'label': cur_volume})
-                continue
+                vol_title = (vm.group(2) or '').strip()
+                if stripped.startswith('#') or not vol_title or plain_title_ok(vol_title, separated=True):
+                    cur_volume = stripped.lstrip('#').strip()
+                    volumes.append({'line': line_no, 'label': cur_volume, 'lines': []})
+                    sink = volumes[-1]['lines']
+                    continue
             cm = SPLIT_CHAPTER_RE.match(stripped)
             if cm:
-                raw_num = cm.group(1) or cm.group(2)
-                num = parse_cn_int(raw_num)
-                if num is not None and num > 0:
-                    if current is not None:
-                        entries.append(current)
-                    current = {
-                        'chapter': num,
-                        'title': (cm.group(3) or '').strip(),
-                        'volume': cur_volume,
-                        'line': line_no,
-                        'lines': [],
-                    }
-                    continue
-        if current is None:
-            if stripped:
-                preface_lines.append(raw_line)
-        else:
-            current['lines'].append(raw_line)
-
-    if current is not None:
-        entries.append(current)
+                if not stripped.startswith('#') and re.match(rf'^第\s*(?:\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*节', stripped):
+                    pass
+                else:
+                    title = (cm.group(3) or '').strip()
+                    separated = cm.start(3) == 0 or stripped[cm.start(3) - 1] not in '章节回'
+                    num = parse_cn_int(cm.group(1) or cm.group(2))
+                    if num is not None and (stripped.startswith('#') or plain_title_ok(title, separated)):
+                        rec = {'chapter': num, 'title': title, 'volume': cur_volume, 'line': line_no, 'lines': []}
+                        (zero_chapters if num == 0 else entries).append(rec)
+                        sink = rec['lines']
+                        continue
+        if sink is not preface_lines or stripped:
+            sink.append(raw_line)
 
     seen_counts: collections.Counter[int] = collections.Counter(e['chapter'] for e in entries)
     duplicates = sorted(n for n, c in seen_counts.items() if c > 1)
@@ -1597,15 +1703,18 @@ def parse_raw_txt_chapters(text: str) -> dict[str, Any]:
     missing = [n for n in range(unique_nums[0], unique_nums[-1] + 1) if n not in seen_counts] if unique_nums else []
     garble_count = text.count('\ufffd')
 
-    for e in entries:
+    for e in entries + zero_chapters:
         body = '\n'.join(e['lines']).strip('\n')
         e['body'] = body
         e['han'] = count_han(body)
         del e['lines']
+    for v in volumes:
+        v['preface_han'] = count_han('\n'.join(v.pop('lines')))
 
     return {
         'volumes': volumes,
         'preface_han': count_han('\n'.join(preface_lines)),
+        'zero_chapters': [{'line': z['line'], 'title': z['title'], 'han': z['han']} for z in zero_chapters],
         'entries': entries,
         'duplicates': duplicates,
         'missing': missing,
@@ -1626,13 +1735,17 @@ def split_raw_txt(book: Path, args) -> int:
     if not entries:
         raise WorkbenchError(f'未能从 {src.name} 识别到任何标准章节标题（如“第一章 标题”或“C001 标题”）')
 
-    out_rel = args.out or '正文'
+    cfg = _load_book_cfg(book, args)
+    out_rel = args.out or str(cfg.get('chapters_dir') or '正文').strip() or '正文'
     out_dir = in_book(book, out_rel)
     if out_dir.resolve() == book.resolve():
         raise WorkbenchError('切分输出请指向书内独立章节子目录（如 正文）')
     if any(out_dir.is_relative_to(book / name) for name in ('设定', '记忆', '大纲', '参考')):
         raise WorkbenchError(f'切分目标不能指向非正文目录：{out_rel}')
+    if out_dir.exists() and not out_dir.is_dir():
+        raise WorkbenchError(f'切分目标不是目录：{out_rel}')
 
+    first_num = min(e['chapter'] for e in entries)
     max_num = max(e['chapter'] for e in entries)
     pad = max(3, len(str(max_num)))
     total_han = sum(e['han'] for e in entries)
@@ -1640,24 +1753,34 @@ def split_raw_txt(book: Path, args) -> int:
 
     written = 0
     if not args.dry_run and not has_blocking:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        conflicts = [
-            out_dir / f'C{e["chapter"]:0{pad}d}.md'
-            for e in entries
-            if (out_dir / f'C{e["chapter"]:0{pad}d}.md').exists()
-        ]
-        if conflicts and not args.overwrite:
+        new_names = {e['chapter']: f'C{e["chapter"]:0{pad}d}.md' for e in entries}
+        if any((out_dir / name).resolve() == src for name in new_names.values()):
+            raise WorkbenchError(f'切分目标文件与原始输入文件重合（{src.name}），禁止覆写原件；请更换 --out 目录')
+        same_name, other_name = [], []
+        if out_dir.is_dir():
+            for p in sorted(out_dir.iterdir()):
+                n_old = chapter_number(p) if p.is_file() and p.suffix.lower() in ('.md', '.txt') else None
+                if n_old in new_names:
+                    (same_name if p.name == new_names[n_old] else other_name).append(p.name)
+        if other_name:
             raise WorkbenchError(
-                f'目标目录已存在 {len(conflicts)} 个同名章节文件（如 {conflicts[0].name}），'
+                f'目标目录已有 {len(other_name)} 个同章号但不同文件名的章节文件（如 {other_name[0]}），'
+                '写入会造成重复章号（--overwrite 也不处理）；请更换 --out 或先移走旧稿'
+            )
+        if same_name and not args.overwrite:
+            raise WorkbenchError(
+                f'目标目录已存在 {len(same_name)} 个同名章节文件（如 {same_name[0]}），'
                 '为防覆盖旧稿请更换 --out 或显式加 --overwrite'
             )
+        out_dir.mkdir(parents=True, exist_ok=True)
         for e in entries:
-            dest_file = out_dir / f'C{e["chapter"]:0{pad}d}.md'
+            dest_file = out_dir / new_names[e['chapter']]
             heading = f'# 第{e["chapter"]}章' + (f' {e["title"]}' if e['title'] else '')
             content = heading + '\n\n' + (e['body'] + '\n' if e['body'] else '')
             dest_file.write_text(content, encoding='utf-8', newline='\n')
             written += 1
 
+    vol_prefaces = [v for v in parsed['volumes'] if v['preface_han']]
     if getattr(args, 'json', False):
         payload = {
             'source': str(src),
@@ -1665,10 +1788,12 @@ def split_raw_txt(book: Path, args) -> int:
             'dry_run': bool(args.dry_run),
             'out_dir': out_dir.relative_to(book).as_posix(),
             'chapter_count': len(entries),
-            'first_chapter': entries[0]['chapter'],
-            'last_chapter': entries[-1]['chapter'],
+            'first_chapter': first_num,
+            'last_chapter': max_num,
             'total_han': total_han,
             'preface_han': parsed['preface_han'],
+            'volume_preface_han': sum(v['preface_han'] for v in parsed['volumes']),
+            'zero_chapters': parsed['zero_chapters'],
             'volumes': parsed['volumes'],
             'duplicates': parsed['duplicates'],
             'missing': parsed['missing'],
@@ -1680,11 +1805,15 @@ def split_raw_txt(book: Path, args) -> int:
 
     tag = '预演' if args.dry_run else ('已拒绝切分' if has_blocking else '已切分')
     print(
-        f'{tag} {len(entries)} 章（{cid(entries[0]["chapter"])}–{cid(entries[-1]["chapter"])}）｜'
+        f'{tag} {len(entries)} 章（{cid(first_num)}–{cid(max_num)}）｜'
         f'编码 {encoding}｜总汉字 {total_han:,}｜识别卷标 {len(parsed["volumes"])} 个'
     )
     if parsed['preface_han']:
         print(f'  卷首序言/简介跳过：{parsed["preface_han"]} 汉字')
+    if vol_prefaces:
+        print('  卷标后引言跳过（未并入任何章）：' + '；'.join(f'{v["label"]} {v["preface_han"]} 汉字' for v in vol_prefaces))
+    for z in parsed['zero_chapters']:
+        print(f'  第0章/楔子跳过（第{z["line"]}行，{z["han"]} 汉字；章号从1起，请手动另存为 楔子.md 或并入 C001）')
     if parsed['missing']:
         print('  缺章提醒：' + short_ranges(parsed['missing']))
     if parsed['duplicates']:
@@ -1726,7 +1855,7 @@ def main(argv=None):
     epilog_text = (
         '退出码约定：\n'
         '  0  成功（qa 仍可能输出基础格式与指标提示）\n'
-        '  1  缺章、空稿、施工乱码残留、溢出旧章号或切分缺重号拦截\n'
+        '  1  缺章、空稿、施工乱码残留、溢出旧章号或切分缺号预警或重号拦截\n'
         '  2  参数或路径非法、文件错误或目标已存在\n\n'
         '契约：绝不修改已有正文与原始生肉；stats / qa / trace / audit-refs / split 支持 --json。'
     )
@@ -1763,8 +1892,8 @@ def main(argv=None):
             s.add_argument('--json', action='store_true', help='输出结构化 JSON')
         if name == 'export':
             s.add_argument('--out', default='导出/成稿.txt')
-            s.add_argument('--preview', action='store_true')
-            s.add_argument('--overwrite', action='store_true', help='显式允许覆盖同名导出文件')
+            s.add_argument('--preview', action='store_true', help='仅把合并成稿打印到标准输出，不写文件（有缺章或残留时退出码 1）')
+            s.add_argument('--overwrite', action='store_true', help='显式允许覆盖 导出/ 目录下的同名旧导出文件（其他位置已存在的文件一律拒绝）')
             s.add_argument('--allow-outside', action='store_true', help='允许导出至作品目录之外的独立交付路径')
             s.add_argument('--number-format', choices=['chinese', 'arabic'], default='chinese')
             s.add_argument('--rhythm', choices=VALID_RHYTHMS, default=None)
@@ -1776,7 +1905,7 @@ def main(argv=None):
     s_trace.add_argument('--keyword', action='append', default=[])
     s_trace.add_argument('--panels', action='store_true', help='按章序抽取全部【…】面板/提示框行并提示疑似数值倒退')
     s_trace.add_argument('--dir', '--chapters-dir', dest='dir', action='append')
-    s_trace.add_argument('--chapters-only', action='store_true', help='仅检索正文目录')
+    s_trace.add_argument('--chapters-only', action='store_true', help='仅检索正文目录（与 --dir 同用时检索所给目录，且不扫书根文件）')
     s_trace.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
     s_trace.add_argument('--json', action='store_true', help='输出结构化 JSON')
 
@@ -1792,9 +1921,10 @@ def main(argv=None):
     s_split = sub.add_parser('split', help='只读切分单文件生肉 TXT 至书内章节目录（原件零修改）')
     s_split.set_defaults(func=split_raw_txt)
     s_split.add_argument('source', help='原始生肉 TXT 路径（只读不动，可位于作品目录外）')
-    s_split.add_argument('--out', default='正文', help='书内目标章节目录（默认 正文）')
+    s_split.add_argument('--out', default=None, help='书内目标章节目录（默认读取 book.yaml 的 chapters_dir，否则 正文）')
     s_split.add_argument('--dry-run', action='store_true', help='仅预演编码、章数、卷标与缺重号，不写文件')
-    s_split.add_argument('--overwrite', action='store_true', help='显式允许覆盖目标目录同名章文件')
+    s_split.add_argument('--overwrite', action='store_true', help='显式允许覆盖目标目录同名章文件（同章号异名文件始终拒绝）')
+    s_split.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
     s_split.add_argument('--json', action='store_true', help='输出结构化 JSON')
 
     args = p.parse_args(argv)

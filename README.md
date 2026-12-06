@@ -37,7 +37,7 @@ fanqie-workbench/
 │   ├── writer/                 # 架构一：作家内核、深潜、35 类题材、技法、诊所与 9 篇样稿
 │   └── workbench/              # 架构二：五大场景简图、工程底座与番茄平台红线
 ├── scripts/workbench.py        # Python 3.10+ 纯标准库只读 CLI（6 子命令）
-└── tests/                      # 27 项自动化回归与卫生校验（文档/样稿/CLI）
+└── tests/                      # 42 项自动化回归与卫生校验（文档/样稿/CLI）
 ```
 
 ---
@@ -58,21 +58,21 @@ fanqie-workbench/
 > Windows 若默认 `python` 指向商店别名，可改用 `py -3` 或 `uv run python`。所有命令自动读取 `book.yaml`（`--no-config` 禁用），命令行参数优先，`--dir` 兼容 `--chapters-dir`；`stats` / `qa` / `trace` / `audit-refs` / `split` 均支持 `--json`。
 
 ```bash
-# 1. 双口径计字、逐章明细、存稿推演，以及结构呼吸画像 / 阶段偏移对比
+# 1. 双口径计字、逐章明细、存稿推演，以及结构呼吸画像（含 >=60 字长段、对白独立成段）/ 阶段偏移对比
 python3 scripts/workbench.py -C 我的小说 stats --per-chapter --published C020 --daily 6000
 python3 scripts/workbench.py -C 我的小说 stats C051-C060 --compare C021-C050
 
 # 2. 机械硬伤、排版泄漏、第四面墙复核 + --seams 去章题接缝直连预览
 python3 scripts/workbench.py -C 我的小说 qa C001-C020 --brief --seams
 
-# 3. 跨文件关键词追踪，或 --panels 抽取全部【…】面板并预警疑似数值回退（自动跳过旧版/）
+# 3. 跨文件关键词追踪，或 --panels 抽取全部【…】面板，按目录预警疑似数值回退并提示超长面板（自动跳过旧版/）
 python3 scripts/workbench.py -C 我的小说 trace 钥匙 C050-C100 --keyword 青霜剑
 python3 scripts/workbench.py -C 我的小说 trace --panels C050-C100
 
 # 4. 溢出旧章号审计与 book.yaml 键名校验（自动跳过外部拆书笔记 参考/借用*；完本加 --mode complete）
 python3 scripts/workbench.py -C 我的小说 audit-refs --mode complete --summary
 
-# 5. 无损合并纯净 TXT 成稿（支持中文/阿拉伯章号、裸 H1 标题、--overwrite 与 --allow-outside）
+# 5. 无损合并纯净 TXT 成稿（支持中文/阿拉伯章号、裸 H1 标题、--preview 仅输出、--overwrite 仅限 导出/ 与 --allow-outside）
 python3 scripts/workbench.py -C 我的小说 export --number-format arabic --out 导出/成稿.txt
 
 # 6. 单文件生肉 TXT 无损只读切分（兼容无空格章题，原件零修改；先 --dry-run 预演编码、卷标与缺重号）
