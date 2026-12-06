@@ -694,9 +694,11 @@ class WorkbenchCliFlowTest(unittest.TestCase):
         self.assertIn('punct', c2_types)
         self.assertIn('（命中：砰。）', c2_types['punct'])
 
-        # Fast rhythm still flags solo '咚。' with snippet
-        q_fast = workbench.inspect_detailed('# 第1章\n\n咚。\n', rhythm='fast')
-        self.assertEqual([h['message'] for h in q_fast['hints'] if h['type'] == 'punct'], ['第3行标点待复核（命中：咚。）'])
+        # Fast rhythm also exempts cold solo SFX lines and rhythmic '、' chains, while still flagging inline '砰。'
+        q_fast_exempt = workbench.inspect_detailed('# 第1章\n\n咚。\n\n啪、啪、啪。\n\n“咚、咚。”他敲响话筒。\n', rhythm='fast')
+        self.assertEqual([h['message'] for h in q_fast_exempt['hints'] if h['type'] == 'punct'], [])
+        q_fast_inline = workbench.inspect_detailed('# 第1章\n\n砰。门锁裂开！\n', rhythm='fast')
+        self.assertEqual([h['message'] for h in q_fast_inline['hints'] if h['type'] == 'punct'], ['第3行标点待复核（命中：砰。）'])
 
         # Export strips bare H1 cleanly without leaking '# '
         ex_code, _, _ = self._run('export', '--out', '导出/裸标题检查.txt')

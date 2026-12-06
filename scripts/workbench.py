@@ -71,7 +71,7 @@ RESIDUE = re.compile(
 INLINE_MARKDOWN_LEAK_RE = re.compile(r'`[^`\n]+`|^\s*#{2,6}\s+\S|^\s*[-*+]\s+\S')
 PUNCT_BAD = re.compile(r'？。|！。|——。')
 PUNCT_SFX = re.compile(
-    r'(?<![\u4e00-\u9fff])(?:轰+|咔嚓|砰|轰隆+|嗡|铮|当|嗤|噗嗤|噗|啪|咚|哗啦|唰)。'
+    r'(?<![\u4e00-\u9fff、])(?:轰+|咔嚓|砰|轰隆+|嗡|铮|当|嗤|噗嗤|噗|啪|咚|哗啦|唰)。'
 )
 BOLD = re.compile(r'\*\*[^*\n]+\*\*|__[^_\n]+__')
 _TRAILING_SINGLE_QUOTE_SPAN_RE = re.compile(r"(?:‘[^’。！？!?…\n]{1,30}’|'[^'。！？!?…\n]{1,30}')$")
@@ -439,7 +439,7 @@ def inspect_detailed(text: str, rhythm: str = 'fast') -> dict[str, Any]:
         pm = PUNCT_BAD.search(line)
         if pm is None:
             sfx_m = PUNCT_SFX.search(line)
-            if sfx_m is not None and not (rhythm in ('layered', 'steady', 'slow') and stripped == sfx_m.group(0)):
+            if sfx_m is not None and stripped != sfx_m.group(0):
                 pm = sfx_m
         if pm is not None:
             hints.append({'line': i, 'type': 'punct', 'message': f'第{i}行标点待复核（命中：{pm.group(0)}）'})
