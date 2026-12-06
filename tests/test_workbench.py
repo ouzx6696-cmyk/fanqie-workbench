@@ -343,6 +343,19 @@ class WorkbenchCliFlowTest(unittest.TestCase):
         self.assertEqual(code_ch, 0)
         self.assertEqual(len(json.loads(out_ch)['matches']), 4)
 
+        # trace with explicit --dir AND chapter span filters correctly (e.g. draft act folders)
+        draft_act = self.book / '草稿/act_02'
+        draft_act.mkdir(parents=True, exist_ok=True)
+        for idx in (11, 12, 13):
+            (draft_act / f'C{idx:03d}.md').write_text(
+                f'# 第{idx}章 演练\n\n青霜剑出鞘。\n【剑意熟练度：{idx}.0%】\n',
+                encoding='utf-8',
+            )
+        code_dr, out_dr, _ = self._run('trace', '--panels', 'C011-C012', '--dir', '草稿/act_02', '--json')
+        self.assertEqual(code_dr, 0)
+        dr_files = [m['file'] for m in json.loads(out_dr)['matches']]
+        self.assertEqual(dr_files, ['草稿/act_02/C011.md', '草稿/act_02/C012.md'])
+
     def test_chapter_ref_avoids_vitamin_c_and_memory_audit(self):
         (self.book / '正文/C001.md').write_text('# 第1章 试验\n\n他喝下热水。\n', encoding='utf-8')
         (self.book / '设定/规则.md').write_text(
@@ -640,6 +653,10 @@ class WorkbenchCliFlowTest(unittest.TestCase):
         bad_raw.write_text('第一章 一\n甲\n第一章 二\n乙\n', encoding='utf-8')
         sb_code, _, _ = self._run('split', str(bad_raw), '--out', '草稿/bad_in')
         self.assertEqual(sb_code, 2)
+
+        # split --out . (book root) is blocked even when source raw TXT lives outside the book
+        sr_code, _, _ = self._run('split', str(raw_txt), '--out', '.')
+        self.assertEqual(sr_code, 2)
 
     def test_bare_h1_legal_clause_punct_snippet_and_per_chapter_stats(self):
         # 1. Bare H1 '# 标题' supported cleanly in split_title & export, while '## 副标题' is NOT a title

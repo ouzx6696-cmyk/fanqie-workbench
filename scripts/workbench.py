@@ -1236,7 +1236,7 @@ def trace(book: Path, args) -> int:
             if p.is_file() and p.suffix.lower() in ('.md', '.txt'):
                 if not args.dir and '旧版' in p.relative_to(folder).parts:
                     continue
-                if lo_hi is not None and folder == in_book(book, ch_dir):
+                if lo_hi is not None:
                     n_ch = chapter_number(p)
                     if n_ch is None or not (lo_hi[0] <= n_ch <= lo_hi[1]):
                         continue
@@ -1594,7 +1594,7 @@ def split_raw_txt(book: Path, args) -> int:
 
     out_rel = args.out or '正文'
     out_dir = in_book(book, out_rel)
-    if out_dir.resolve() == src.parent.resolve() and out_dir.resolve() == book.resolve():
+    if out_dir.resolve() == book.resolve():
         raise WorkbenchError('切分输出请指向书内独立章节子目录（如 正文）')
     if any(out_dir.is_relative_to(book / name) for name in ('设定', '记忆', '大纲', '参考')):
         raise WorkbenchError(f'切分目标不能指向非正文目录：{out_rel}')

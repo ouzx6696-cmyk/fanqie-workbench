@@ -46,7 +46,7 @@ FIRST_ORDER_CLICHES = (
 
 SECOND_ORDER_CLICHES = (
     '猛地', '猛然', '骤然', '瞬间', '彻底', '冷笑', '冷哼', '挑眉',
-    '死死盯', '死死望', '死死钉', '眼皮一跳', '刷地白', '刷地发白',
+    '死死盯', '死死望', '死死钉', '死死瞪', '眼皮一跳', '刷地白', '刷地发白',
     '从牙缝里挤出', '恰在此时', '差点笑出声', '差点乐出声', '双腿一软', '双膝一软',
     '手抖得像筛糠', '筛糠',
 )
@@ -289,6 +289,7 @@ class WorkbenchSkillDocsTest(unittest.TestCase):
         # Zero legacy names or changelog scars outside tests/
         forbidden_tokens = (
             'fanqie-novel-studio-pro', 'novel.py', 'references/engineering/', 'craft-deep.md',
+            'longform.md', 'story-bible.md', 'memory-state.md', 'story-plan.md',
             '核心升级亮点', '彻底重制', '跳出旧套路', '零一/二阶套词', '消除跨文件多跳瀑布',
         )
         for p in sorted(ROOT.rglob('*')):
