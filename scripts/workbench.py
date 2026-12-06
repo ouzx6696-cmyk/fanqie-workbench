@@ -23,25 +23,25 @@ CN_NUM_CHARS = r'零〇一二两三四五六七八九十百千万'
 CHAPTER = re.compile(
     rf'^(?:'
     rf'(?:(?:第\s*[{CN_NUM_CHARS}0-9]+\s*卷|卷\s*[{CN_NUM_CHARS}0-9]+|v(?:ol)?\.?\s*\d+)[\s_\-—:：]+)?'
-    rf'(?:C?(\d{{1,5}})(?:[\s_：:、.\-].*)?|第\s*(\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*[章节回](?:[\s_：:、.\-].*)?)'
+    rf'(?:C?(\d{{1,5}})(?:[\s_：:、.\-].*)?|第\s*(\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*(?:[章节].*|回(?:[\s_：:、.\-].*)?))'
     rf'|[\[\【]C?(\d{{1,5}})[\]\】](?:.*)?)$',
     re.I,
 )
 TITLE = re.compile(
-    rf'^\s*(?:#{{1,6}}\s*(?:C\d{{1,5}}(?!\d)|第\s*[{CN_NUM_CHARS}0-9]+\s*[章节回])\s*[:：、.\-]?\s*(.*)|'
-    rf'(?:C\d{{1,5}}(?!\d)|第\s*[{CN_NUM_CHARS}0-9]+\s*[章节回])(?:\s*[:：、.\-]\s*|\s+|$)\s*(.*))$',
+    rf'^\s*(?:#{{1,6}}\s*(?:C\d{{1,5}}(?!\d)\s*[:：、.\-]?\s*|第\s*[{CN_NUM_CHARS}0-9]+\s*(?:[章节]\s*[:：、.\-]?\s*|回(?:\s*[:：、.\-]\s*|\s+|$)))(.*)|'
+    rf'(?:C\d{{1,5}}(?!\d)(?:\s*[:：、.\-]\s*|\s+|$)|第\s*[{CN_NUM_CHARS}0-9]+\s*(?:[章节](?!程|节|宗|案|法|礼|规)(?:\s*[:：、.\-]\s*|\s*)|回(?:\s*[:：、.\-]\s*|\s+|$)))(.*))$',
     re.I,
 )
 BARE_H1_TITLE = re.compile(r'^\s*#\s+(.+?)\s*$')
 CHAPTER_REF = re.compile(
-    rf'(?<![A-Za-z0-9_\u4e00-\u9fff])C(\d{{1,5}})(?!\d)|第\s*(\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*[章回]',
+    rf'(?<![A-Za-z0-9_\u4e00-\u9fff])C(\d{{1,5}})(?!\d)|第\s*(\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*[章回](?!程|节|合|法|礼|规)',
     re.I,
 )
 SPLIT_VOLUME_RE = re.compile(
     rf'^\s*(?:#{{1,3}}\s*)?第\s*(\d{{1,4}}|[{CN_NUM_CHARS}]+)\s*卷(?:[\s：:、.\-]+(.*))?$',
 )
 SPLIT_CHAPTER_RE = re.compile(
-    rf'^\s*(?:#{{1,6}}\s*)?(?:第\s*(\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*[章节回]|C(\d{{1,5}})(?!\d))(?:\s*[:：、.\-]\s*|\s+|$)\s*(.*)$',
+    rf'^\s*(?:#{{1,6}}\s*)?(?:第\s*(\d{{1,5}}|[{CN_NUM_CHARS}]+)\s*(?:[章节](?!程|节|宗|案|法|礼|规)(?:\s*[:：、.\-]\s*|\s*)|回(?:\s*[:：、.\-]\s*|\s+|$))|C(\d{{1,5}})(?!\d)(?:\s*[:：、.\-]\s*|\s+|$))(.*)$',
     re.I,
 )
 FOURTH_WALL_RE = re.compile(
@@ -50,11 +50,13 @@ FOURTH_WALL_RE = re.compile(
     rf'|全书(?:最|第|终|完|核心|唯一|大结局)',
 )
 _PANEL_METRIC_RE = re.compile(
-    r'([\u4e00-\u9fffA-Za-z]{2,12})\s*(?:[:：]|Lv\.?)\s*(\d+(?:\.\d+)?)\s*(%|级|层|阶|点)?',
+    r'([\u4e00-\u9fffA-Za-z]{2,12})\s*'
+    r'(?:[:：]\s*(?:(Lv\.?)\s*|[\u4e00-\u9fff]{0,4})|(Lv\.?)\s*)'
+    r'(\d+(?:\.\d+)?)(?!\s*/)\s*(%|级|层|阶|点)?',
     re.I,
 )
 _PANEL_VOLATILE_KEYS = (
-    '剩余', '次数', '今日', '冷却', '倒计时', '余额', '铜钱', '灵石', '银两', '现金', '元', '块', '天', '小时', '分钟', '秒', '距离',
+    '剩余', '次数', '今日', '冷却', '倒计时', '余额', '铜钱', '灵石', '银两', '现金', '元', '块', '天', '小时', '分钟', '秒', '距离', '进度',
 )
 QUOTES = re.compile(r'“[^”\n]*”|「[^」\n]*」|『[^』\n]*』|"[^"\n]*"')
 PANEL_BLOCK_RE = re.compile(r'【[^】\n]+】')
@@ -66,9 +68,9 @@ RESIDUE = re.compile(
     r'<!--|^\s*(?:```|~~~)|\b(?:TODO|TBD|FIXME)\b'
     r'|【\s*(?:待补|待写|待续|待修改|施工|占位)[^】]*】|\[\s*(?:待补|待写|占位)[^\]]*\]'
     r'|\ufffd|<\s*i\s+class\s*=|<\s*/\s*i\s*>',
-    re.I,
+    re.I | re.M,
 )
-INLINE_MARKDOWN_LEAK_RE = re.compile(r'`[^`\n]+`|^\s*#{2,6}\s+\S|^\s*[-*+]\s+\S')
+INLINE_MARKDOWN_LEAK_RE = re.compile(r'`[^`\n]+`|^\s*#{1,6}\s+\S|^\s*[-*+]\s+\S')
 PUNCT_BAD = re.compile(r'？。|！。|——。')
 PUNCT_SFX = re.compile(
     r'(?<![\u4e00-\u9fff、])(?:轰+|咔嚓|砰|轰隆+|嗡|铮|当|嗤|噗嗤|噗|啪|咚|哗啦|唰)。'
@@ -201,8 +203,9 @@ def _parse_yaml_scalar(val: str) -> str:
             return ''.join(chars_out)
         end = val.find("'", 1)
         return val[1:end] if end != -1 else val[1:]
-    if ' #' in val:
-        return val.split(' #', 1)[0].strip()
+    cm = re.search(r'[ \t]#', val)
+    if cm:
+        return val[:cm.start()].strip()
     return '' if val.startswith('#') else val
 
 
@@ -212,6 +215,8 @@ def load_book_config(book: Path) -> dict[str, Any]:
         return {}
     cfg: dict[str, Any] = {}
     for raw_line in read(cfg_path).splitlines():
+        if raw_line[:1] in (' ', '\t'):
+            continue
         line = raw_line.strip()
         if not line or line.startswith('#') or ':' not in line:
             continue
@@ -295,7 +300,9 @@ def short_ranges(nums) -> str:
     return '、'.join(cid(a) if a == b else f'{cid(a)}-{cid(b)}' for a, b in runs)
 
 
-def chapters(book: Path, directory: str, selected: str | None) -> tuple[dict[int, Path], list[int]]:
+def chapters(
+    book: Path, directory: str, selected: str | None, *, start_from_one: bool = True
+) -> tuple[dict[int, Path], list[int]]:
     folder = in_book(book, directory)
     if not folder.is_dir():
         raise WorkbenchError(f'稿件目录不存在：{directory}')
@@ -315,7 +322,7 @@ def chapters(book: Path, directory: str, selected: str | None) -> tuple[dict[int
         print('未识别章号（未纳入）：' + '、'.join(ignored), file=sys.stderr)
     if not found and not selected:
         raise WorkbenchError(f'{directory} 没有可识别的章节文件')
-    lo, hi = span(selected) if selected else (1, max(found))
+    lo, hi = span(selected) if selected else ((1 if start_from_one else min(found)), max(found))
     return (
         {n: found[n] for n in sorted(found) if lo <= n <= hi},
         [n for n in range(lo, hi + 1) if n not in found],
@@ -377,8 +384,12 @@ def _check_para_mechanical_punct(stripped: str, para_han: int) -> str | None:
     """Detect unclosed quotes/brackets or mid-sentence chopped paragraphs without terminal punctuation."""
     if stripped.count('“') != stripped.count('”'):
         return '双引号未闭合待复核'
+    if stripped.count('「') != stripped.count('」') or stripped.count('『') != stripped.count('』'):
+        return '直角引号未闭合待复核'
     if stripped.count('【') != stripped.count('】'):
         return '方头括号未闭合待复核'
+    if stripped.count('《') != stripped.count('》'):
+        return '书名号未闭合待复核'
     if (stripped.count('"') % 2) != 0:
         return '直引号未闭合待复核'
     if stripped[-1] in _DANGLING_END_CHARS:
@@ -443,10 +454,9 @@ def inspect_detailed(text: str, rhythm: str = 'fast') -> dict[str, Any]:
                 pm = sfx_m
         if pm is not None:
             hints.append({'line': i, 'type': 'punct', 'message': f'第{i}行标点待复核（命中：{pm.group(0)}）'})
-        else:
-            mech_issue = _check_para_mechanical_punct(stripped, para_han)
-            if mech_issue:
-                hints.append({'line': i, 'type': 'punct', 'message': f'第{i}行{mech_issue}'})
+        mech_issue = _check_para_mechanical_punct(stripped, para_han)
+        if mech_issue:
+            hints.append({'line': i, 'type': 'punct', 'message': f'第{i}行{mech_issue}'})
 
         if para_han > WALL_OF_TEXT_LIMIT:
             long_paragraphs.append({'line': i, 'han': para_han})
@@ -922,10 +932,19 @@ def _resolve_dir(args, cfg: dict[str, Any]) -> str:
     return '正文'
 
 
+def _is_default_chapters_dir(args, cfg: dict[str, Any], directory: str) -> bool:
+    if not getattr(args, 'dir', None):
+        return True
+    default_ch_dir = str(cfg.get('chapters_dir') or '正文') if not getattr(args, 'no_config', False) else '正文'
+    return Path(directory) == Path(default_ch_dir)
+
+
 def stats(book: Path, args) -> int:
     cfg = _load_book_cfg(book, args)
     directory = _resolve_dir(args, cfg)
-    files, missing = chapters(book, directory, args.chapters)
+    files, missing = chapters(
+        book, directory, args.chapters, start_from_one=_is_default_chapters_dir(args, cfg, directory)
+    )
     han_sizes: dict[int, int] = {}
     fq_sizes: dict[int, int] = {}
     raw_texts: list[str] = []
@@ -1109,7 +1128,9 @@ def qa(book: Path, args) -> int:
     cfg = _load_book_cfg(book, args)
     directory = _resolve_dir(args, cfg)
     rhythm = _resolve_rhythm(args, cfg)
-    files, missing = chapters(book, directory, args.chapters)
+    files, missing = chapters(
+        book, directory, args.chapters, start_from_one=_is_default_chapters_dir(args, cfg, directory)
+    )
     hard_found = bool(missing)
     rows = []
     tot_han, tot_fq, sum_q, sum_e = 0, 0, 0.0, 0.0
@@ -1183,11 +1204,12 @@ def _detect_panel_regressions(matches: list[dict[str, Any]]) -> list[dict[str, A
     last_seen: dict[str, tuple[float, str, int, str]] = {}
     anomalies: list[dict[str, Any]] = []
     for m in matches:
-        snip = m['snippet']
+        snip = m.get('_raw_line', m['snippet'])
         for km in _PANEL_METRIC_RE.finditer(snip):
             raw_key = km.group(1).strip()
-            val = float(km.group(2))
-            unit = km.group(3) or ''
+            lv_tag = km.group(2) or km.group(3) or ''
+            val = float(km.group(4))
+            unit = km.group(5) or ('Lv' if lv_tag else '')
             if any(v in raw_key for v in _PANEL_VOLATILE_KEYS):
                 continue
             metric_key = f'{raw_key}({unit})' if unit else raw_key
@@ -1234,7 +1256,10 @@ def trace(book: Path, args) -> int:
             raise WorkbenchError(f'检索目录不存在：{directory}')
         for p in folder.rglob('*'):
             if p.is_file() and p.suffix.lower() in ('.md', '.txt'):
-                if not args.dir and '旧版' in p.relative_to(folder).parts:
+                resolved_p = p.resolve()
+                if resolved_p.is_relative_to(ROOT):
+                    continue
+                if '旧版' in p.relative_to(folder).parts:
                     continue
                 if lo_hi is not None:
                     n_ch = chapter_number(p)
@@ -1267,7 +1292,7 @@ def trace(book: Path, args) -> int:
                 snippet = sline
                 if len(snippet) > 160:
                     snippet = snippet[:160] + '…'
-                matches.append({'file': rel_p, 'line': i, 'snippet': snippet})
+                matches.append({'file': rel_p, 'line': i, 'snippet': snippet, '_raw_line': sline})
             else:
                 folded = line.casefold()
                 locations = [folded.find(w) for w in words if w in folded]
@@ -1278,6 +1303,8 @@ def trace(book: Path, args) -> int:
                     matches.append({'file': rel_p, 'line': i, 'snippet': snippet})
 
     panel_anomalies = _detect_panel_regressions(matches) if panels_mode else []
+    for m in matches:
+        m.pop('_raw_line', None)
 
     if getattr(args, 'json', False):
         payload: dict[str, Any] = {'hit_count': len(matches), 'panels_mode': panels_mode, 'matches': matches}
@@ -1323,6 +1350,8 @@ def _collect_audit_targets(book: Path, include_future_plans: bool = False) -> li
                 if p.is_file() and p.suffix.lower() in ('.md', '.txt', '.yaml', '.yml'):
                     if '旧版' in p.relative_to(folder).parts:
                         continue
+                    if folder_name == '参考' and '借用' in p.name:
+                        continue
                     if not include_future_plans and _is_standalone_foreshadow_file(p):
                         continue
                     targets.append(in_book(book, p))
@@ -1344,16 +1373,19 @@ def scan_overflow_refs(book: Path, max_chapter: int, include_future_plans: bool 
     findings: list[dict[str, Any]] = []
     for p in targets:
         rel = p.relative_to(book).as_posix()
-        in_foreshadow_section = False
+        foreshadow_level: int | None = None
         for line_no, line in enumerate(read(p).splitlines(), 1):
             stripped = line.strip()
             if not include_future_plans and stripped.startswith('#'):
-                if stripped.startswith('##') and '伏笔' in stripped:
-                    in_foreshadow_section = True
-                    continue
-                if stripped.startswith(('## ', '### ')):
-                    in_foreshadow_section = False
-            if in_foreshadow_section:
+                hm = re.match(r'^(#{1,6})\s+', stripped)
+                if hm:
+                    level = len(hm.group(1))
+                    if level >= 2 and '伏笔' in stripped:
+                        foreshadow_level = level
+                        continue
+                    if foreshadow_level is not None and level <= foreshadow_level:
+                        foreshadow_level = None
+            if foreshadow_level is not None:
                 continue
             for m in CHAPTER_REF.finditer(line):
                 raw_num = m.group(1) or m.group(2)
@@ -1468,7 +1500,9 @@ def export(book: Path, args) -> int:
     cfg = _load_book_cfg(book, args)
     directory = _resolve_dir(args, cfg)
     rhythm = _resolve_rhythm(args, cfg)
-    files, missing = chapters(book, directory, args.chapters)
+    files, missing = chapters(
+        book, directory, args.chapters, start_from_one=_is_default_chapters_dir(args, cfg, directory)
+    )
     if not files:
         raise WorkbenchError('指定范围内无实际章节')
     bad, hints, parts = [], [], []
@@ -1605,9 +1639,7 @@ def split_raw_txt(book: Path, args) -> int:
     has_blocking = bool(parsed['duplicates'])
 
     written = 0
-    if not args.dry_run:
-        if has_blocking:
-            raise WorkbenchError('检测到重复章号，已拒绝盲切：' + short_ranges(parsed['duplicates']))
+    if not args.dry_run and not has_blocking:
         out_dir.mkdir(parents=True, exist_ok=True)
         conflicts = [
             out_dir / f'C{e["chapter"]:0{pad}d}.md'
@@ -1646,7 +1678,7 @@ def split_raw_txt(book: Path, args) -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return int(has_blocking or bool(parsed['missing']))
 
-    tag = '预演' if args.dry_run else '已切分'
+    tag = '预演' if args.dry_run else ('已拒绝切分' if has_blocking else '已切分')
     print(
         f'{tag} {len(entries)} 章（{cid(entries[0]["chapter"])}–{cid(entries[-1]["chapter"])}）｜'
         f'编码 {encoding}｜总汉字 {total_han:,}｜识别卷标 {len(parsed["volumes"])} 个'
@@ -1656,10 +1688,11 @@ def split_raw_txt(book: Path, args) -> int:
     if parsed['missing']:
         print('  缺章提醒：' + short_ranges(parsed['missing']))
     if parsed['duplicates']:
-        print('  重复章号拦截：' + short_ranges(parsed['duplicates']))
+        suffix = '（已拒绝写入）' if not args.dry_run else ''
+        print(f'  重复章号拦截{suffix}：' + short_ranges(parsed['duplicates']))
     if parsed['garble_count']:
         print(f'  乱码残字提醒：检测到 {parsed["garble_count"]} 处 U+FFFD，请结合上下文定点补全')
-    if not args.dry_run:
+    if not args.dry_run and not has_blocking:
         print(f'  已安全写入：{out_dir.relative_to(book).as_posix()}（原始生肉文件只读零修改）')
     return int(has_blocking or bool(parsed['missing']))
 

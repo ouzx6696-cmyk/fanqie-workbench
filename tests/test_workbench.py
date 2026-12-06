@@ -377,7 +377,9 @@ class WorkbenchCliFlowTest(unittest.TestCase):
 
         code_cmp, out_cmp, _ = self._run('audit-refs', '--mode', 'complete', '--json')
         self.assertEqual(code_cmp, 1)
-        self.assertEqual(json.loads(out_cmp)['overflow_count'], 3)
+        cmp_data = json.loads(out_cmp)
+        self.assertEqual(cmp_data['overflow_count'], 2)
+        self.assertFalse(any('借用' in f['file'] for f in cmp_data['findings']))
 
     def test_profile_telemetry_phrase_shift_panels_and_book_yaml_warnings(self):
         # 5 baseline chapters with varied length (higher CV), ellipsis breathing, and natural openers
@@ -648,11 +650,15 @@ class WorkbenchCliFlowTest(unittest.TestCase):
         sp_ovw, _, _ = self._run('split', str(raw_txt), '--out', '草稿/raw_in', '--overwrite')
         self.assertEqual(sp_ovw, 0)
 
-        # Duplicate chapter numbers in raw TXT are blocked
+        # Duplicate chapter numbers in raw TXT are blocked with unified exit code 1 & JSON contract
         bad_raw = Path(self.tmp.name) / 'dup_book.txt'
         bad_raw.write_text('第一章 一\n甲\n第一章 二\n乙\n', encoding='utf-8')
-        sb_code, _, _ = self._run('split', str(bad_raw), '--out', '草稿/bad_in')
-        self.assertEqual(sb_code, 2)
+        sb_code, sb_out, _ = self._run('split', str(bad_raw), '--out', '草稿/bad_in', '--json')
+        self.assertEqual(sb_code, 1)
+        sbj = json.loads(sb_out)
+        self.assertEqual(sbj['written'], 0)
+        self.assertEqual(sbj['duplicates'], [1])
+        self.assertFalse((self.book / '草稿/bad_in').exists())
 
         # split --out . (book root) is blocked even when source raw TXT lives outside the book
         sr_code, _, _ = self._run('split', str(raw_txt), '--out', '.')
@@ -721,6 +727,94 @@ class WorkbenchCliFlowTest(unittest.TestCase):
         ar_code, ar_txt, _ = self._run('audit-refs', '--mode', 'serialized')
         self.assertEqual(ar_code, 1)
         self.assertIn('提示：状态账热态区', ar_txt)
+
+    def test_audit_fixes_regression_suite(self):
+        # 1. No-space chapter headings in split and filenames, while ignoring story phrases
+        parsed = workbench.parse_raw_txt_chapters(
+            '第一章破晓\n第一回合开始了。\n第一章程如下。\n第2章开局\n炉火亮了。\n'
+        )
+        self.assertEqual([(e['chapter'], e['title']) for e in parsed['entries']], [(1, '破晓'), (2, '开局')])
+        self.assertEqual(workbench.chapter_number(Path('第一章破晓.md')), 1)
+        self.assertEqual(workbench.chapter_number(Path('第12章破晓.md')), 12)
+        self.assertEqual(workbench.split_title('第一章破晓\n正文。')[0], '破晓')
+
+        # 2. audit-refs: ### subheadings inside ## 三、伏笔台账 stay skipped; 第50回合/第30章程 ignored
+        (self.book / '正文/C001.md').write_text('# 第1章 试炉\n\n他推开铁门。\n', encoding='utf-8')
+        (self.book / '记忆/状态账.md').write_text(
+            '# 状态账\n'
+            '## 一、热态区\n'
+            '- 按协议第30章程办理，第50回合分出胜负。\n'
+            '## 三、伏笔台账\n'
+            '### 第一卷待收\n'
+            '- F01：计划 C050 回收。\n'
+            '## 四、阶段快照\n'
+            '- 正常截至 C001。\n',
+            encoding='utf-8',
+        )
+        ar_code, ar_out, _ = self._run('audit-refs', '--mode', 'serialized', '--json')
+        self.assertEqual(ar_code, 0, ar_out)
+        self.assertEqual(json.loads(ar_out)['overflow_count'], 0)
+
+        # 3. trace --panels: Lv./tier/long-line regression, fraction progress exempt, --dir 正文 excludes 旧版/
+        old_dir = self.book / '正文/旧版'
+        old_dir.mkdir(parents=True, exist_ok=True)
+        (old_dir / 'C001.md').write_text('# 第1章 旧\n\n【战力：999】\n', encoding='utf-8')
+        long_pad = '说明' * 90
+        (self.book / '正文/C001.md').write_text(
+            '# 第1章 一\n\n'
+            '【技能：Lv.3｜境界：炼气4层｜技能熟练度：大师25.5%+0.1%｜实话听诊 Lv.2 进度：1/2】\n'
+            f'【{long_pad}｜隐藏分：80】\n',
+            encoding='utf-8',
+        )
+        (self.book / '正文/C002.md').write_text(
+            '# 第2章 二\n\n'
+            '【技能：Lv.2｜境界：炼气3层｜技能熟练度：大师21.0%+0.1%｜实话听诊 Lv.3 进度：0/5】\n'
+            f'【{long_pad}｜隐藏分：70】\n',
+            encoding='utf-8',
+        )
+        tp_code, tp_out, _ = self._run('trace', '--panels', '--dir', '正文', '--json')
+        self.assertEqual(tp_code, 0)
+        tpj = json.loads(tp_out)
+        self.assertFalse(any('旧版' in m['file'] for m in tpj['matches']))
+        reg_metrics = {a['metric'] for a in tpj['panel_anomalies']}
+        self.assertEqual(reg_metrics, {'技能', '境界', '技能熟练度', '隐藏分'})
+
+        # 4. qa: inline PUNCT_SFX does not mask unclosed quotes; bare H1 inside body & 「」/《》 caught; multiline RESIDUE
+        det = workbench.inspect_detailed(
+            '# 第1章 合并\n\n'
+            '砰。他喊道：“快跑\n\n'
+            '# 门框后的空腔\n\n'
+            '他心里嘀咕「不对。\n\n'
+            '他翻开《残卷。\n',
+            rhythm='fast',
+        )
+        msgs = [h['message'] for h in det['hints']]
+        self.assertTrue(any('命中：砰。' in m for m in msgs), msgs)
+        self.assertTrue(any('双引号未闭合' in m for m in msgs), msgs)
+        self.assertTrue(any(h['type'] == 'markdown_leak' and h['line'] == 5 for h in det['hints']), det['hints'])
+        self.assertTrue(any('直角引号未闭合' in m for m in msgs), msgs)
+        self.assertTrue(any('书名号未闭合' in m for m in msgs), msgs)
+        self.assertIsNotNone(workbench.RESIDUE.search('正文首行\n```python\npass\n'))
+
+        # 5. Non-default --dir without chapter span starts continuity check from min(found), not 1
+        act2 = self.book / '草稿/act_02'
+        act2.mkdir(parents=True, exist_ok=True)
+        (act2 / 'C051.md').write_text('# 第51章 起\n\n他推开门，风声灌进屋里。\n', encoding='utf-8')
+        (act2 / 'C052.md').write_text('# 第52章 承\n\n灶火刚亮，锅盖响了一声。\n', encoding='utf-8')
+        q2_code, q2_out, _ = self._run('qa', '--dir', '草稿/act_02', '--json')
+        self.assertEqual(q2_code, 0, q2_out)
+        self.assertEqual(json.loads(q2_out)['summary']['missing'], [])
+
+        # 6. load_book_config ignores indented nested keys and tab-delimited comments
+        (self.book / 'book.yaml').write_text(
+            'rhythm: fast\t# 快爽\n'
+            'meta:\n'
+            '  nested_key: foo\n',
+            encoding='utf-8',
+        )
+        cfg = workbench.load_book_config(self.book)
+        self.assertEqual(cfg.get('rhythm'), 'fast')
+        self.assertNotIn('nested_key', cfg)
 
 
 if __name__ == '__main__':
