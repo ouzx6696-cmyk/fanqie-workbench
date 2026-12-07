@@ -1,7 +1,7 @@
 interface:
   display_name: "番茄工作台"
-  short_description: "双架构中文长篇网文工作台：唤醒活人作家内核 + 百万字长篇只读工程托底"
-  default_prompt: "使用 $fanqie-workbench，以作家内核唤醒活人创作直觉，按需以长篇工作台托底连载与接管，完成脑洞起书、黄金三章、连载续写、旧书接管或精修导出。"
+  short_description: "三结构中文长篇网文技能：设定层搭建 + 作家写作内核 + 轻量项目管理"
+  default_prompt: "使用 $fanqie-workbench，按「设定层搭建（卷/幕/章纲与按幕动态状态）→ 作家写作内核（全量实读本幕正文与召唤清单切片）→ 项目管理（卷末重构与极简脚本）」完成网文起书、连载续写、旧书接管或精修导出。"
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"
 policy:

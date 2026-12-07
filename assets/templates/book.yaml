@@ -1,17 +1,16 @@
-# 作品元信息配置（可选起点，存放于：作品根目录/book.yaml）
-# 供作者、Agent 与 scripts/workbench.py 协同读取；命令行显式传参始终优先。
+# 作品配置（可选，放于：作品根目录/book.yaml；CLI 显式传参优先）
 
 # --- 作品基础信息 ---
 title: 作品名称
 genre: 题材分类（如：玄幻快爽 / 都市脑洞 / 女频宅斗 / 规则怪谈）
 perspective: 第三人称限制视角
-target_chapter_words: 3000  # 仅供人读的均章参考（番茄主流 2000–3000 字），脚本不读取；单章字数服从戏剧呼吸
+rhythm: fast                # fast | steady | slow | layered
+target_chapter_words: 2800  # 均章参考（番茄主流 2000–3000 字），脚本不强制
 total_volumes: 3
-notes: 静态基因、唯一换算公式与原生样段统一保存在 设定/作品设定.md
+status: 连载中              # 筹备中 | 试写中 | 连载中 | 精修中 | 已完本
+notes: 设定集归 设定/作品设定.md 与 设定/人物.md；动态状态按幕更新归 记忆/状态账.md
 
-# --- CLI 读取配置（workbench.py 自动读取，可用 --no-config 禁用） ---
-rhythm: fast                # fast（快爽）| steady（稳推）| slow（慢燃）| layered（叠档）
+# --- CLI 读取配置（workbench.py 读取，--no-config 可禁用） ---
 chapters_dir: 正文
 daily_target: 6000
-published_chapter: 0        # 0 表示未公开发布；已发布章节严禁改号合章
-status: 连载中              # 筹备中 | 试写中 | 连载中 | 精修中 | 已完本
+published_chapter: 0        # 0 表示未发布；已发布章节严禁改号合章
