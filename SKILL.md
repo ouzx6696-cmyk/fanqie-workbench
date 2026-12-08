@@ -1,47 +1,40 @@
 ---
 name: fanqie-workbench
 description: >-
-  番茄小说中文长篇网文创作、审改与长篇工程工作台技能，以番茄快爽与完读率契约为主战场，兼容稳推、慢燃、叠档、女频、规则怪谈与多视角。
-  凡涉及网文脑洞起书、起书名简介、写黄金三章、连载续写、整卷按幕推进、旧书与生肉TXT接管、去AI腔精修、诊毒点、未发布存稿合章、完本导出或拆书换血，即使未明言调用技能也应启用。
+  番茄小说中文长篇网文创作、审改与百万字长篇工程工作台技能，以番茄快爽与完读率契约为主战场，兼容稳推、慢燃、叠档、女频、规则怪谈与黑色幽默。
+  凡涉及网文脑洞起书、起书名简介、黄金三章、连载续写、整卷按幕推进、旧书与生肉TXT接管、去AI腔精修、诊毒点、未发存稿合章、完本导出或拆书换血，即使未明言调用技能也应启用。
   不用于非虚构公文、技术文档、学术写作或单纯提取外部作者量化文风指纹。
 license: MIT
-compatibility: "Optional read-only CLI helper (scripts/workbench.py) requires Python 3.10+ (stdlib only); no network required."
+compatibility: "Optional read-only-on-prose CLI toolkit (scripts/workbench.py) requires Python 3.10+ (stdlib only); no network required."
 metadata:
   author: 番茄工作台
-  version: "2.0.0"
+  version: "3.1.0"
 ---
 
-# 番茄工作台
+# 番茄工作台（v3.1）
 
-- **轻任务快车道**（脑洞、起书名简介、人设、单段润色、诊毒点、短篇试写）：直接读 [作家内核](references/writer/core.md) 开写（起书名简介另看 [设定层方法论](references/setting/methodology.md)，诊毒点另看 [审改诊所](references/writer/clinic.md)），不建工程目录。
-- **三层记忆执行规则**：同一幕内**全量实读本幕已落稿正文**（接上幕首章含上幕终章）；**每写完一幕**更新一次动态状态；**每写完一卷**以已落稿正文为唯一真源全量重构设定集与动态状态。
-- **硬底线**：原始输入只读不动；正文与分析分离；大改先留前版、靠实读重写；已发布章节严禁合章、拆章或改号。
+## 意图路由协议（先判场景，按最小集加载）
 
-## 一、设定层搭建
+| 用户意图 | 必读文档（见下方三支柱） | 确定性工具 | 交付与门禁 |
+|---|---|---|---|
+| **1. 轻任务**（脑洞/书名简介/人设/润色/试写） | 写作内核（脑洞/起名加架构蓝图，诊毒加审改诊所） | 不运行，**零建档** | 正文与分析分离直出 |
+| **2. 新书立项与黄金三章** | 架构蓝图 + 写作内核 | `ref genre`/`example`；`init --stage seed`；锁样后 `init --stage serial` | 三章过 `check --brief --seams`，定稿锁原生样段 |
+| **3. 日常连载续写（幕内）** | 写作内核（重场/多视角加现场写戏） | `pack Cxxx`（大幕用 `--no-prose` 或 `--out 草稿/pack.md` 防截断） | 落稿入 `正文/`，幕内不重算大账 |
+| **4. 幕末结算与卷末重构** | 长篇记忆 | `check <章区> --brief --seams --hygiene` | 幕末刷 `状态账.md`；卷末先备份再**以正文重构** `设定/` 与 `记忆/` |
+| **5. 旧书与生肉 TXT 接管** | 项目作战流 + 长篇记忆 | `split <原件.txt> --dry-run` 切分 + `init --stage serial` | 原件不动；抽样段、建人物卡、向后配平状态账 |
+| **6. 事后审改、合章与导出** | 审改诊所 + 平台红线（合章/改设加项目作战流） | `check --brief --seams --hygiene` / `export` | 先留前版再实读逐段重写；严守已发禁改号 |
+| **7. 拆书提炼与跨题材换血** | 项目作战流（场景五）+ 品味导读 | `ref tech` 按机制检索 | 绑定章号原句，剥壳换血记入 `参考/借用.md` |
 
-| 触发时机 | 参考文档 |
-|---|---|
-| 对话定方向、立项检验、卷/幕/章纲及「本场召唤清单」写法 | [设定层方法论](references/setting/methodology.md) |
-| 持久化设定集规范、三层记忆、幕末结算与卷末按正文重构 | [设定与动态状态](references/setting/lore-and-state.md) |
+## 四条全局硬底线（SSOT）
 
-## 二、作家写作内核
+1. **原始输入零修改**：生肉 TXT 与外部参考稿只读不动。
+2. **正文与分析分离**：交稿时纯正文与说明、自检严格隔离，写作术语不入正文。
+3. **先留前版、实读重写**：正文大改备份至 `草稿/` 或 `正文/旧版/`，卷末重构先备份旧档至 `记忆/归档/`，禁正则盲替。
+4. **已发章节不可逆**：已发布章节严禁合章、拆章或改号；未发存稿合章须核对中缝与状态账。
 
-| 触发时机 | 参考文档 |
-|---|---|
-| 日常落笔必读：写前四件套、设定入肉四律与活人创作四钥匙 | [作家内核](references/writer/core.md) |
-| 重点主戏翻转、钩子轮换、大场面控场、反应块五锁与知情边界 | [现场写戏与视角](references/writer/scene-craft.md) |
-| 开书定位赛道：番茄35类题材读者期待、切口与防腻清单 | [题材契约](references/writer/genres.md) |
-| 卡壳按症状查：9类叙事撬动机制与失效边界（顺手时不硬塞） | [叙事技法](references/writer/techniques.md) |
-| 事后审改（写前不读）：30秒盲审、四类出戏手术与活人对照 | [审改诊所](references/writer/clinic.md) |
-| 反套壳红黑对照与9篇多声线样稿索引 | [品味导读](references/writer/examples/guide.md) |
+## 三支柱与工具箱
 
-样稿标尺（按赛道选读1篇）：[都市手艺](references/writer/examples/urban-craft.md)、[系统喜剧](references/writer/examples/system-humor.md)、[玄幻强对抗](references/writer/examples/xuanhuan-blade.md)、[女频快爽](references/writer/examples/female-revenge.md)、[规则微恐](references/writer/examples/weird-rules.md)、[黑幽默脑洞](references/writer/examples/dark-comedy.md)、[稳推悬疑](references/writer/examples/steady-mystery.md)、[慢燃关系](references/writer/examples/slow-burn.md)、[第一人称](references/writer/examples/first-person.md)。
-
-## 三、项目管理
-
-| 触发时机 | 参考文档 |
-|---|---|
-| 渐进目录、五大场景作业流、多幕并发与4命令脚本速查 | [项目管理与作战流](references/project/workflow.md) |
-| 番茄分级签约、8万验证与10万首秀红线、AI合规与已发边界 | [平台生态红线](references/project/platform.md) |
-
-辅助脚本（对正文与原件只读）：[scripts/workbench.py](scripts/workbench.py)（`stats` / `check` / `export` / `split`，**直接命令行调用，不读源码**）。
+- **一、架构层**：[架构蓝图](references/architecture/blueprint.md)｜[长篇记忆](references/architecture/memory.md)
+- **二、写作内核**：[写作内核](references/craft/voice.md)｜[现场写戏](references/craft/scenes.md)｜[题材契约](references/craft/genres.md)｜[叙事技法](references/craft/techniques.md)｜[审改诊所](references/craft/clinic.md)｜[品味导读](references/craft/examples/guide.md)
+  - 样稿（按赛道选 1 篇）：[都市手艺](references/craft/examples/urban-craft.md)、[系统喜剧](references/craft/examples/system-humor.md)、[玄幻强对抗](references/craft/examples/xuanhuan-blade.md)、[女频快爽](references/craft/examples/female-revenge.md)、[规则微恐](references/craft/examples/weird-rules.md)、[黑幽默脑洞](references/craft/examples/dark-comedy.md)、[稳推悬疑](references/craft/examples/steady-mystery.md)、[慢燃关系](references/craft/examples/slow-burn.md)、[第一人称](references/craft/examples/first-person.md)
+- **三、项目管理**：[项目作战流](references/project/playbook.md)｜[平台红线](references/project/platform.md)｜[scripts/workbench.py](scripts/workbench.py)（对已有正文与原始生肉只读，不读源码直调：`init` / `pack` / `ref` / `stats` / `check` / `export` / `split`）

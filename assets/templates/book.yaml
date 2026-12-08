@@ -1,16 +1,16 @@
-# 作品配置（可选，放于：作品根目录/book.yaml；CLI 显式传参优先）
+# 作品配置（放于：作品根目录/book.yaml；CLI 显式传参优先，--no-config 可禁用）
 
-# --- 作品基础信息 ---
+# --- 作品基因 ---
 title: 作品名称
-genre: 题材分类（如：玄幻快爽 / 都市脑洞 / 女频宅斗 / 规则怪谈）
+genre: 题材分类（如：都市脑洞 / 玄幻快爽 / 女频宅斗 / 规则怪谈）
 perspective: 第三人称限制视角
 rhythm: fast                # fast | steady | slow | layered
-target_chapter_words: 2800  # 均章参考（番茄主流 2000–3000 字），脚本不强制
+target_chapter_words: 2000  # 均章参考（番茄主力档约 2000 字，稳推/历史 2200-3000 字）
 total_volumes: 3
-status: 连载中              # 筹备中 | 试写中 | 连载中 | 精修中 | 已完本
-notes: 设定集归 设定/作品设定.md 与 设定/人物.md；动态状态按幕更新归 记忆/状态账.md
+status: 筹备中              # 筹备中 | 试写中 | 连载中 | 精修中 | 已完本
 
-# --- CLI 读取配置（workbench.py 读取，--no-config 可禁用） ---
+# --- 工具箱读取字段（workbench.py 自动读取） ---
 chapters_dir: 正文
 daily_target: 6000
-published_chapter: 0        # 0 表示未发布；已发布章节严禁改号合章
+published_chapter: 0        # 0 表示未发布；已发布章节严禁改号、合章或拆章
+# ignore_names: 老周,建国    # 可选：check --hygiene 豁免的本书既有角色名

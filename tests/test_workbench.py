@@ -1,273 +1,419 @@
 #!/usr/bin/env python3
-"""Lean automated test suite for scripts/workbench.py (stdlib unittest)."""
+"""v3.0 comprehensive deterministic CLI regression suite covering all 7 commands, edge cases, and security guards."""
 from __future__ import annotations
 
-import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts/workbench.py'
 sys.path.insert(0, str(ROOT / 'scripts'))
-import workbench  # noqa: E402
+from _wb.common import parse_cn_int  # noqa: E402
 
 
-class _BookTestCase(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.book = Path(self.tmp.name) / 'demo_book'
-        for d in ('正文', '设定', '大纲', '记忆', '参考'):
-            (self.book / d).mkdir(parents=True, exist_ok=True)
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def _run(self, *cli_args: str) -> tuple[int, str, str]:
-        out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            code = workbench.main(['-C', str(self.book), *cli_args])
-        return code, out.getvalue(), err.getvalue()
-
-    def _raw(self, name: str, content: str) -> Path:
-        p = Path(self.tmp.name) / name
-        p.write_text(content, encoding='utf-8')
-        return p
+def run_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, '-B', str(SCRIPT), *args],
+        cwd=str(cwd) if cwd else None,
+        capture_output=True,
+        text=True,
+        encoding='utf-8',
+    )
 
 
-class WorkbenchHelpersTest(unittest.TestCase):
-    def test_cn_int_dual_count_and_chapter_filenames(self):
-        for token, expected in (
-            ('一', 1), ('十一', 11), ('一百零五', 105), ('一百十一', 111), ('一百十二', 112),
-            ('二百十', 210), ('两百三十四', 234), ('一千零十', 1010), ('一千零十二', 1012), ('007', 7),
-        ):
-            self.assertEqual(workbench.parse_cn_int(token), expected, token)
-        for bad_unit in ('百', '千', '万'):
-            self.assertIsNone(workbench.parse_cn_int(bad_unit))
-        for n in (1, 10, 105, 9999):
-            self.assertEqual(workbench.parse_cn_int(workbench.chinese(n)), n)
+class WorkbenchCLITest(unittest.TestCase):
+    def test_parse_cn_int_valid_and_invalid_forms(self):
+        self.assertEqual(parse_cn_int('12'), 12)
+        self.assertEqual(parse_cn_int('十'), 10)
+        self.assertEqual(parse_cn_int('十一'), 11)
+        self.assertEqual(parse_cn_int('一百十一'), 111)
+        self.assertEqual(parse_cn_int('一千零十二'), 1012)
+        self.assertEqual(parse_cn_int('一万零二十'), 10020)
+        self.assertEqual(parse_cn_int('二零二六'), 2026)
+        for bad in ('', '一二十', '十十', '零十', '二百三百', '二千零', '万', '²', '2²'):
+            self.assertIsNone(parse_cn_int(bad), f'Should reject invalid numeral: {bad}')
 
-        res = workbench.check_chapter('# 第1章 开炉\n\n裴铮举起大锤，“砰！”123块碎渣落地。\n')
-        self.assertEqual(res['title'], '开炉')
-        self.assertGreater(res['fanqie'], res['han'])
+    def test_init_progressive_non_overwriting_and_occupied_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '新书'
+            r_dry = run_cli('-C', str(book), 'init', '--stage', 'seed', '--dry-run', '--json')
+            self.assertEqual(r_dry.returncode, 0, r_dry.stderr)
+            self.assertFalse(book.exists())
 
-        for fname, exp in (
-            ('C001.md', 1), ('第一卷_第012章 破局.md', 12), ('Vol2_009_尾声.md', 9),
-            ('【033】换灯.txt', 33), ('第一章破晓.md', 1),
-        ):
-            self.assertEqual(workbench.chapter_number(Path(fname)), exp, fname)
+            r_seed = run_cli('-C', str(book), 'init', '--stage', 'seed', '--json')
+            self.assertEqual(r_seed.returncode, 0, r_seed.stderr)
+            self.assertEqual(set(json.loads(r_seed.stdout)['created_files']), {'设定/作品设定.md', '设定/人物.md', '大纲/全书规划.md'})
 
-    def test_split_title_and_plain_title_guard(self):
-        self.assertEqual(workbench.split_title('# 第一章 谁敢来？\n正文。')[:2], ('谁敢来？', '正文。'))
-        self.assertEqual(workbench.split_title('第一章 退婚？你也配！\n正文。')[0], '退婚？你也配！')
-        self.assertEqual(workbench.split_title('第一章破晓\n正文。')[0], '破晓')
-        self.assertEqual(workbench.split_title('# 签字，或者赔十四万\n\n冷风灌进脖子。')[:2], ('签字，或者赔十四万', '\n冷风灌进脖子。'))
-        self.assertEqual(workbench.split_title('## 残留小标题\n\n正文。')[0], '')
-        for prose in ('第一节课下课铃响了，他还趴在桌上！', '第三章的内容…', '第一节 回忆', '第十二章 他说完，'):
-            t, body, off = workbench.split_title(prose + '\n他抬起头。')
-            self.assertEqual((t, off), ('', 1), prose)
-            self.assertIn(prose, body)
+            bible = book / '设定/作品设定.md'
+            bible.write_text('# 自定义设定\n', encoding='utf-8')
+            r_ser = run_cli('-C', str(book), 'init', '--stage', 'serial', '--json')
+            self.assertEqual(r_ser.returncode, 0, r_ser.stderr)
+            sdata = json.loads(r_ser.stdout)
+            self.assertIn('设定/作品设定.md', sdata['skipped_files'])
+            self.assertEqual(set(sdata['created_files']), {'记忆/状态账.md', 'book.yaml'})
+            self.assertEqual(bible.read_text(encoding='utf-8'), '# 自定义设定\n')
 
-    def test_check_chapter_mechanical_detectors_and_scene_breaks(self):
-        det = workbench.check_chapter(
-            '# C001 测试\n\n'
-            '他拿起 `2` 枚硬币，**冷笑**转身，这里有【待补】。\n'
-            '## 残留小标题\n'
-            '他说\x0c完了，\u2028又停住。\n'
-            '他心里嘀咕「不对\n'
-            '（全章完，\n'
-        )
-        self.assertEqual([(h['type'], h['line']) for h in det['hard']], [('residue', 3)])
-        self.assertEqual({h['type'] for h in det['hints']}, {'bold', 'markdown_leak', 'punct'})
-        self.assertEqual([h['line'] for h in det['hints'] if h['type'] == 'punct'], [6, 7])
+            # Occupied directory path by regular file & target file occupied by dir must fail
+            book2 = Path(tmp) / '占坑书'
+            book2.mkdir()
+            (book2 / '正文').write_text('not a dir', encoding='utf-8')
+            self.assertEqual(run_cli('-C', str(book2), 'init', '--stage', 'seed').returncode, 2)
+            book3 = Path(tmp) / '目录占文件书'
+            (book3 / '设定/作品设定.md').mkdir(parents=True)
+            self.assertEqual(run_cli('-C', str(book3), 'init', '--stage', 'seed').returncode, 2)
+            # Symlink target file guard in init (when OS permits symlinks)
+            book4 = Path(tmp) / '软链初始化书'
+            (book4 / '设定').mkdir(parents=True)
+            try:
+                os.symlink(book4 / '正文/C001.md', book4 / '设定/作品设定.md')
+            except OSError:
+                pass
+            else:
+                self.assertEqual(run_cli('-C', str(book4), 'init', '--stage', 'seed').returncode, 2)
+            # Reject Skill root
+            self.assertEqual(run_cli('-C', str(ROOT), 'init', '--stage', 'seed').returncode, 2)
 
-        # Lowercase todo/tbd and scene breaks are NOT flagged; empty body is hard blocked
-        self.assertEqual(workbench.check_chapter('# 第1章\n\n他扔掉 todo 与 tbd 标签。\n\n* * *\n\n……\n')['hard'], [])
-        self.assertEqual(workbench.check_chapter('# 第2章\n\n   \n')['hard'][0]['type'], 'empty')
+    def test_pack_cold_start_precision_layers_and_degradation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '书库'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'seed').returncode, 0)
+            # Cold-start pack on empty 正文/ right after init --stage seed must NOT crash
+            (book / '大纲/全书规划.md').write_text(
+                '# 全书规划\n\n'
+                '### 第1幕 起势（C001-C002）\n'
+                '- **幕初→幕末状态变更合同**：推 3 日，拿到三仓腰牌。\n\n'
+                '### C001-C003 黄金三章汇总\n'
+                '- 不应被当成单章 C001。\n\n'
+                '### C001初遇\n'
+                '- 核心主戏：仓门验封条。\n'
+                '- **本场召唤清单**：出场人物：周明（冷面、仓吏）｜关联伏笔：F01\n',
+                encoding='utf-8',
+            )
+            r_cold = run_cli('-C', str(book), 'pack', 'C001', '--json')
+            self.assertEqual(r_cold.returncode, 0, r_cold.stderr)
+            cold_data = json.loads(r_cold.stdout)
+            self.assertTrue(cold_data['meta']['cold_start'])
+            self.assertFalse(cold_data['meta']['state_initialized'])
+            # Cold-start without state.md must NOT raise false missing_foreshadowing warning
+            self.assertNotIn('missing_foreshadowing', cold_data['meta']['warnings'])
+            self.assertEqual(cold_data['meta']['included_chapters'], [])
+            self.assertTrue(cold_data['meta']['has_act_contract'])
+            self.assertEqual(cold_data['meta']['manifest']['characters'], ['周明'])
+            l5_cold = dict((x['id'], x['content']) for x in cold_data['layers'])['L5_TARGET_CHAPTER_OUTLINE']
+            self.assertIn('仓门验封条', l5_cold)
+            self.assertNotIn('不应被当成单章', l5_cold)
 
+            # Reject --act-start 0 and escaping --dir
+            self.assertEqual(run_cli('-C', str(book), 'pack', 'C001', '--act-start', '0').returncode, 2)
+            self.assertEqual(run_cli('-C', str(book), 'pack', 'C001', '--dir', '../outside').returncode, 2)
 
-class WorkbenchCliTest(_BookTestCase):
-    def test_skill_root_guard_unknown_cmds_and_book_yaml(self):
-        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            self.assertEqual(workbench.main(['-C', str(ROOT), 'stats']), 2)
-        for removed in ('qa', 'trace', 'audit-refs'):
-            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit) as cm:
-                    workbench.main(['-C', str(self.book), removed])
-                self.assertEqual(cm.exception.code, 2)
+            # Upgrade to serial & verify L0 multi-line scale + locked boundary + no unsummoned rule leak
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial').returncode, 0)
+            (book / '设定/作品设定.md').write_text(
+                '# 持久化设定集\n\n'
+                '## 一、创作基因与锁定边界\n'
+                '- 锁定边界：全书禁修仙超凡，统一分节符 ***。\n\n'
+                '## 二、世界刻度与硬规则\n'
+                '- **唯一换算公式**：\n'
+                '  - 银钱：1 两白银 = 1000 文铜钱\n'
+                '  - 官阶：从九品典史 < 正八品县丞\n\n'
+                '### 验仓封条规矩\n'
+                '- 触发条件与作用范围：开仓必须核对骑缝朱印。\n\n'
+                '### 绝密私盐税则\n'
+                '- 货币折算与境界禁令：本条未被召唤，绝不能漏入 L0。\n\n'
+                '## 三、本书原生品味样段\n'
+                '### 切片 1（来源：C001）\n'
+                '灯油结了焦花，曹德昌把账册往桌角一推。\n',
+                encoding='utf-8',
+            )
+            (book / '设定/人物.md').write_text(
+                '# 持久化人物库\n\n'
+                '## 一、核心人物与主要对手\n\n'
+                '### 周明远（主角）\n- 身份：县衙仓吏。\n\n'
+                '### 周明（堂弟）\n- 身份：绸缎铺学徒。\n\n'
+                '## 二、常驻小人物名录\n\n'
+                '| 姓名与称呼 | 身份与营生 | 在乎什么 | 说话特征 |\n'
+                '|---|---|---|---|\n'
+                '| 钱老栓 | 守仓老卒 | 怕断冬炭 | 提过周明 |\n'
+                '| 孙三 | 门房 | 怕丢差事 | 爱打听 |\n',
+                encoding='utf-8',
+            )
+            (book / '记忆/状态账.md').write_text(
+                '# 动态状态账\n\n'
+                '## 一、本幕热态基线\n'
+                '- 截至章号：C002\n\n'
+                '## 二、不可逆后果与里程碑\n\n'
+                '| 事实 | 来源 | 影响 | 变动 |\n|---|---|---|---|\n'
+                '| 曹德昌交出三仓钥匙 | C002 | 实权易手 | |\n\n'
+                '## 三、伏笔台账\n\n'
+                '| ID | 内容 | 埋设章 | 谁知道 | 预计回收 | 实际回收 |\n|---|---|---|---|---|---|\n'
+                '| F01 | 气窗暗缝谷糠 | C001 | 读者与周明远 | 1卷2幕 | |\n'
+                '| F010 | 府城私印 | C002 | 仅反派 | 2卷 | |\n\n'
+                '## 四、阶段快照\n\n'
+                '### 截至 C002（第1卷第1幕末）\n'
+                '- 阶段关键选择与不可逆后果：公堂劈封条立威。\n\n'
+                '### 截至 C000（预留空白模板）\n'
+                '- 阶段关键选择与不可逆后果：\n',
+                encoding='utf-8',
+            )
+            # Abandoned outline file should be ignored in favor of 第1卷.md
+            (book / '大纲/废弃第1卷.md').write_text('### C003\n- 废弃内容\n', encoding='utf-8')
+            (book / '大纲/第1卷.md').write_text(
+                '# 第1卷\n\n'
+                '## 三、单幕幕纲\n\n'
+                '### 第1幕 三百石陈米（C001-C002）\n- 略\n\n'
+                '### 第2幕 府城暗账（C003-C004）\n'
+                '- **幕初→幕末状态变更合同**：跨 5 日，禁提前揭晓知府身份。\n\n'
+                '## 四、单章轻章纲与本场召唤清单\n\n'
+                '### C003（第1卷 第2幕）\n'
+                '- 核心主戏：周明与钱老栓暗查气窗。\n'
+                '- **本场召唤清单**：\n'
+                '  - 出场人物：周明（设定/人物.md）、钱老栓、不存在的甲\n'
+                '  - 动用规则与器物：验仓封条规矩、缺席规则\n'
+                '  - 关联伏笔：F01、F99\n'
+                '  - **状态关注：**身无分文\n',
+                encoding='utf-8',
+            )
+            for idx in (1, 2):
+                (book / '正文' / f'C00{idx}.md').write_text(f'# 第{idx}章 标题{idx}\n\n仓门铁锁咔哒一声。\n', encoding='utf-8')
 
-        (self.book / 'book.yaml').write_text(
-            'title: "死炉\\"开锋\\""\nchapters_dir: 草稿/act_1\nmeta:\n  nested: foo\n', encoding='utf-8'
-        )
-        cfg = workbench.load_book_config(self.book)
-        self.assertEqual((cfg['title'], cfg['chapters_dir']), ('死炉"开锋"', '草稿/act_1'))
-        self.assertNotIn('nested', cfg)
+            r = run_cli('-C', str(book), 'pack', 'C003', '--format', 'json')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            payload = json.loads(r.stdout)
+            meta = payload['meta']
+            lmap = {x['id']: x['content'] for x in payload['layers']}
+            self.assertFalse(meta['cold_start'])
+            self.assertEqual(meta['act_start'], 'C003')
+            self.assertEqual(meta['included_chapters'], ['C002'])
+            self.assertEqual(meta['manifest']['state_focus'], '身无分文')
+            self.assertEqual(meta['warnings']['missing_characters'], ['不存在的甲'])
+            self.assertEqual(meta['warnings']['missing_rules'], ['缺席规则'])
+            self.assertEqual(meta['warnings']['missing_foreshadowing'], ['F99'])
+            # L0 checks: locked boundary + multi-line scale present; unsummoned rule NOT leaked
+            self.assertIn('全书禁修仙超凡', lmap['L0_STATIC_STYLE_AND_SCALE'])
+            self.assertIn('1 两白银 = 1000 文铜钱', lmap['L0_STATIC_STYLE_AND_SCALE'])
+            self.assertNotIn('绝密私盐税则', lmap['L0_STATIC_STYLE_AND_SCALE'])
+            # L3 checks: exact 周明 matched (not 周明远)
+            self.assertIn('### 周明（堂弟）', lmap['L3_SUMMONED_LORE_AND_CAST'])
+            self.assertNotIn('### 周明远（主角）', lmap['L3_SUMMONED_LORE_AND_CAST'])
+            # L4 checks: act contract + irreversible log + snapshot + exact F01 (not F010)
+            self.assertIn('禁提前揭晓知府身份', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
+            self.assertIn('曹德昌交出三仓钥匙', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
+            self.assertIn('公堂劈封条立威', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
+            self.assertIn('F01', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
+            self.assertNotIn('F010', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
 
-        act1 = self.book / '草稿/act_1'
-        act1.mkdir(parents=True)
-        (act1 / 'C001.md').write_text('# 第1章 起\n\n他推开门。\n', encoding='utf-8')
-        c1, o1, _ = self._run('stats', '--json')
-        self.assertEqual((c1, json.loads(o1)['chapter_count']), (0, 1))
-        (self.book / '正文/C001.md').write_text('# 第1章 正\n\n进门。\n', encoding='utf-8')
-        (self.book / '正文/C002.md').write_text('# 第2章 续\n\n关门。\n', encoding='utf-8')
-        c2, o2, _ = self._run('stats', '--no-config', '--json')
-        self.assertEqual((c2, json.loads(o2)['chapter_count']), (0, 2))
+            # Ultra-long act degradation with accurate loaded_han vs total_act_han
+            for idx in range(3, 11):
+                (book / '正文' / f'C{idx:03d}.md').write_text(f'# 第{idx}章\n\n' + '一二三四五六七八九十。' * 30 + '\n', encoding='utf-8')
+            r_deg = run_cli('-C', str(book), 'pack', 'C011', '--act-start', 'C001', '--max-act-han', '1000', '--json')
+            self.assertEqual(r_deg.returncode, 0, r_deg.stderr)
+            dmeta = json.loads(r_deg.stdout)['meta']
+            self.assertTrue(dmeta['degraded'])
+            self.assertLess(dmeta['loaded_han'], dmeta['total_act_han'])
+            self.assertEqual(len(dmeta['included_chapters']), 6)
 
-    def test_stats_dual_count_per_chapter_and_stock(self):
-        (self.book / 'book.yaml').write_text('published_chapter: C001\ndaily_target: 10\n', encoding='utf-8')
-        (self.book / '正文/C001.md').write_text('# 第1章 甲\n\n裴铮砸向铁胎。\n', encoding='utf-8')
-        (self.book / '正文/C002.md').write_text('# 第2章 乙\n\n老蒯拉满风箱，地火窜出三尺高！\n', encoding='utf-8')
+            # v3.1: --no-prose omits full prose body while listing chapter file paths
+            r_np = run_cli('-C', str(book), 'pack', 'C003', '--no-prose', '--json')
+            self.assertEqual(r_np.returncode, 0, r_np.stderr)
+            np_data = json.loads(r_np.stdout)
+            self.assertTrue(np_data['meta']['no_prose'])
+            self.assertEqual(np_data['meta']['loaded_han'], 0)
+            self.assertEqual(np_data['meta']['prose_files'], ['正文/C002.md'])
+            np_layers = {x['id']: x['content'] for x in np_data['layers']}
+            self.assertIn('正文/C002.md', np_layers['L1_ACT_EARLIER_PROSE'])
+            self.assertEqual(np_layers['L2_PREVIOUS_CHAPTER'], '')
 
-        code, out, _ = self._run('stats', '--per-chapter', '--json')
-        self.assertEqual(code, 0)
-        data = json.loads(out)
-        self.assertEqual(data['chapter_count'], 2)
-        self.assertEqual(data['stock']['published'], 1)
-        self.assertEqual(data['stock']['continuous_chapters'], 1)
-        self.assertEqual([x['cid'] for x in data['per_chapter']], ['C001', 'C002'])
+            # v3.1: --out writes losslessly inside 草稿/ and blocks writing outside 草稿/
+            r_out = run_cli('-C', str(book), 'pack', 'C003', '--out', '草稿/pack_C003.md', '--json')
+            self.assertEqual(r_out.returncode, 0, r_out.stderr)
+            out_meta = json.loads(r_out.stdout)['meta']
+            self.assertEqual(out_meta['out'], '草稿/pack_C003.md')
+            pack_txt = (book / '草稿/pack_C003.md').read_text(encoding='utf-8')
+            self.assertIn('<!-- L0_STATIC_STYLE_AND_SCALE -->', pack_txt)
+            self.assertIn('<!-- L5_TARGET_CHAPTER_OUTLINE -->', pack_txt)
+            self.assertEqual(run_cli('-C', str(book), 'pack', 'C003', '--out', '正文/bad_pack.md').returncode, 2)
 
-        # daily_target alone triggers stock; non-default --dir does not inherit published_chapter; span + stock flags exit 2; empty halts stock
-        (self.book / 'book.yaml').write_text('daily_target: 10\n', encoding='utf-8')
-        dc, do, _ = self._run('stats', '--json')
-        self.assertEqual((dc, json.loads(do)['stock']['published'], json.loads(do)['stock']['continuous_chapters']), (0, 0, 2))
-        act = self.book / '草稿/act_x'
-        act.mkdir(parents=True)
-        (act / 'C010.md').write_text('# 第10章 孤\n\n独章。\n', encoding='utf-8')
-        nc, no, _ = self._run('stats', '--dir', '草稿/act_x', '--json')
-        self.assertEqual((nc, json.loads(no)['stock']), (0, None))
-        self.assertEqual(self._run('stats', 'C001', '--daily', '10')[0], 2)
-        (self.book / '正文/C004.md').write_text('# 第4章 断\n\n四。\n', encoding='utf-8')
-        self.assertEqual(self._run('stats', '--json')[0], 1)
-        (self.book / '正文/C003.md').write_text('# 第3章 空\n\n  \n', encoding='utf-8')
-        (self.book / '正文/C002.md').write_text('# 第2章 停\n\n二。\n', encoding='utf-8')
-        self.assertEqual(json.loads(self._run('stats', '--json')[1])['stock']['continuous_chapters'], 2)
+            # v3.1: L0 native sample hygiene lint catches 2nd-order & colon dialogue contamination
+            bible_p = book / '设定/作品设定.md'
+            bible_p.write_text(
+                bible_p.read_text(encoding='utf-8')
+                + '\n冷气瞬间消散。他拍桌道：“账目不对！”\n她冷声道：“你敢查？”\n',
+                encoding='utf-8',
+            )
+            r_sh = run_cli('-C', str(book), 'pack', 'C003', '--no-prose', '--json')
+            self.assertEqual(r_sh.returncode, 0, r_sh.stderr)
+            sh_warns = json.loads(r_sh.stdout)['meta']['warnings'].get('sample_hygiene', [])
+            self.assertTrue(any('瞬间' in w for w in sh_warns))
+            self.assertTrue(any('冒号对白' in w for w in sh_warns))
 
-    def test_check_non_default_dir_c000_guard_and_seams(self):
-        act2 = self.book / '草稿/act_02'
-        act2.mkdir(parents=True)
-        (act2 / 'C051.md').write_text('# 第51章 起\n\n韩烬砸裂契书。\n* * *\n……\n', encoding='utf-8')
-        (act2 / 'C052.md').write_text('# 第52章 承\n\n老耿扛着\u2028风箱进院。\n', encoding='utf-8')
+    def test_ref_precision_and_tech_mixed_hits(self):
+        # Precision tier-1 matching eliminates cross-genre noise
+        rg = run_cli('ref', 'genre', '规则', '--json')
+        self.assertEqual(rg.returncode, 0, rg.stderr)
+        self.assertEqual(json.loads(rg.stdout)['count'], 1)
+        rg_xh = run_cli('ref', 'genre', '玄幻', '--json')
+        self.assertEqual(json.loads(rg_xh.stdout)['count'], 2)
 
-        code, out, _ = self._run('check', '--chapters-dir', '草稿/act_02', '--seams', '--json')
-        self.assertEqual(code, 0, out)
-        data = json.loads(out)
-        self.assertEqual(data['summary']['missing'], [])
-        self.assertEqual(data['seams'][0]['tail'], ['韩烬砸裂契书。'])
-        self.assertEqual(data['seams'][0]['head'], ['老耿扛着\u2028风箱进院。'])
+        re_xy = run_cli('ref', 'example', '悬疑', '--json')
+        self.assertEqual(re_xy.returncode, 0, re_xy.stderr)
+        ex_list = json.loads(re_xy.stdout)['examples']
+        self.assertEqual([e['slug'] for e in ex_list], ['steady-mystery'])
 
-        # Hard residue exits 1 and --brief omits clean chapters
-        (act2 / 'C053.md').write_text('# 第53章 残\n\n这里有 TODO 待补。\n', encoding='utf-8')
-        bc, bo, _ = self._run('check', '--dir', '草稿/act_02', '--brief', '--json')
-        self.assertEqual(bc, 1)
-        self.assertEqual([c['cid'] for c in json.loads(bo)['chapters']], ['C053'])
+        # Mixed title + row hit in ref tech renders clean separated Markdown with zero duplicates
+        rt_mix = run_cli('ref', 'tech', '反转')
+        self.assertEqual(rt_mix.returncode, 0, rt_mix.stderr)
+        self.assertIn('## 六、揭秘与反转', rt_mix.stdout)
+        self.assertIn('| 技法 | 生效机制 | 适用与失效边界 |', rt_mix.stdout)
+        rt_json = json.loads(run_cli('ref', 'tech', '反转', '--json').stdout)
+        sec_joined = '\n'.join(rt_json['sections'])
+        for row in rt_json['techniques']:
+            self.assertNotIn(row, sec_joined)
 
-        # ../ path traversal rejected across commands
-        for bad_cmd in (
-            ('stats', '--dir', '../outside'),
-            ('check', '--dir', '../outside'),
-            ('export', '--dir', '../outside'),
-            ('split', str(self._raw('t.txt', '第一章 一\n甲\n')), '--out', '../outside'),
-        ):
-            self.assertEqual(self._run(*bad_cmd)[0], 2)
+        # Querying 症状 populates symptoms, not techniques
+        rt_sym = json.loads(run_cli('ref', 'tech', '症状', '--json').stdout)
+        self.assertGreaterEqual(len(rt_sym['symptoms']), 5)
+        self.assertEqual(rt_sym['techniques'], [])
+        # Unmatched query returns exit 2
+        self.assertEqual(run_cli('ref', 'genre', '不存在的题材XYZ').returncode, 2)
 
-        (self.book / '正文/C000.md').write_text('# 楔子\n\n雨夜。\n', encoding='utf-8')
-        for cmd in ('stats', 'check', 'export'):
-            c, _, err = self._run(cmd)
-            self.assertEqual(c, 2)
-            self.assertIn('章号 0 不纳入章节序列', err)
+    def test_stats_check_hygiene_title_unicode_yaml_and_merge_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '连载'
+            (book / '正文').mkdir(parents=True)
+            # Unicode superscript in book.yaml must not crash with ValueError
+            (book / 'book.yaml').write_text(
+                'title: ²\nchapters_dir: 正文\ndaily_target: 100\npublished_chapter: C001\nignore_names: 老周\n',
+                encoding='utf-8',
+            )
+            (book / '正文/C001.md').write_text('# 第1章 开场\n\n老周把账本拍在柜台上。\n\n“三十两。”\n', encoding='utf-8')
+            (book / '正文/C002.md').write_text(
+                '# 第2章 第一卷陆沉归来\n\n他唇角勾起，说这不是误会而是陷阱。\n\nTODO待补\n\n“未闭合引号\n',
+                encoding='utf-8',
+            )
+            (book / '正文/C004.md').write_text('# 第4章 跳章\n\n正文四。\n', encoding='utf-8')
+            (book / '正文/C005.md').write_text(
+                '# 第5章 遥测检验\n\n'
+                '冷气瞬间消散，门锁瞬间弹开。\n\n'
+                '甲说道：“第一句。”\n'
+                '乙问道：“第二句？”\n'
+                '丙笑道：“第三句。”\n'
+                '“第四句。”\n'
+                '“第五句。”\n',
+                encoding='utf-8',
+            )
 
-    def test_export_preview_bare_h1_and_overwrite_guard(self):
-        (self.book / '正文/C001.md').write_text('# 少了八十四公分\n\n裴铮举起玄铁重锤。\n', encoding='utf-8')
-        (self.book / '正文/C002.md').write_text('第一节课下课铃响了！\n同桌推了他一把。\n', encoding='utf-8')
+            # stats detects missing C003 (exit 1) and rejects span + --published (exit 2)
+            rs = run_cli('-C', str(book), 'stats', '--per-chapter', '--json')
+            self.assertEqual(rs.returncode, 1)
+            self.assertEqual(json.loads(rs.stdout)['missing'], [3])
+            self.assertEqual(run_cli('-C', str(book), 'stats', 'C001-C002', '--published', '1').returncode, 2)
 
-        p_code, p_out, _ = self._run('export', '--preview')
-        self.assertEqual(p_code, 0)
-        self.assertIn('第一章 少了八十四公分\n\n裴铮举起玄铁重锤。', p_out)
-        self.assertFalse((self.book / '导出').exists())
+            # check catches title fourth_wall + title AI name + 唇角勾起 + residue + unclosed quote
+            rc = run_cli('-C', str(book), 'check', 'C001-C002', '--seams', '--hygiene', '--json')
+            self.assertEqual(rc.returncode, 1)  # TODO residue hard error
+            cdata = json.loads(rc.stdout)
+            self.assertEqual(cdata['chapters'][0]['hygiene']['issues'], [])
+            hyg_c2 = cdata['chapters'][1]['hygiene']['issues']
+            self.assertIn(('first_order_cliche', '唇角勾起'), {(x['type'], x['match']) for x in hyg_c2})
+            self.assertIn(('fourth_wall', '第一卷'), {(x['type'], x['match']) for x in hyg_c2})
+            self.assertIn(('ai_collapsed_name', '陆沉'), {(x['type'], x['match']) for x in hyg_c2})
 
-        self.assertEqual(self._run('export', '--out', '设定/bad.txt')[0], 2)
-        self.assertEqual(self._run('export', '--out', '导出/成稿.txt')[0], 0)
-        self.assertEqual(self._run('export', '--out', '导出/成稿.txt')[0], 2)
-        self.assertEqual(self._run('export', '--out', '导出/成稿.txt', '--overwrite', '--number-format', 'arabic')[0], 0)
-        self.assertIn('第1章 少了八十四公分', (self.book / '导出/成稿.txt').read_text('utf-8'))
+            # v3.1: check --hygiene objective telemetry for 2nd-order repeats & high colon dialogue (exit 0)
+            rc5 = run_cli('-C', str(book), 'check', 'C005', '--hygiene', '--json')
+            self.assertEqual(rc5.returncode, 0, rc5.stderr)
+            hyg5 = json.loads(rc5.stdout)['chapters'][0]['hygiene']
+            hyg5_types = {x['type'] for x in hyg5['issues']}
+            self.assertIn('second_order_density', hyg5_types)
+            self.assertIn('colon_dialogue_high', hyg5_types)
+            self.assertEqual(hyg5['rhythm']['second_order_count'], 2)
+            self.assertEqual(hyg5['rhythm']['colon_dialogue_pct'], 60.0)
 
-        raw = self.book / '原稿.txt'
-        raw.write_text('原文。', encoding='utf-8')
-        self.assertEqual(self._run('export', '--out', '原稿.txt', '--overwrite')[0], 2)
-        self.assertEqual(raw.read_text('utf-8'), '原文。')
+            # --merge-dirs with --dir rejected; conflict reports exact file paths & respects chapter span
+            (book / '草稿/act_01').mkdir(parents=True)
+            (book / '草稿/act_02').mkdir(parents=True)
+            (book / '草稿/act_01/C010.md').write_text('# 第10章 甲\n\n推门入室。\n', encoding='utf-8')
+            (book / '草稿/act_02/C010.md').write_text('# 第10章 冲突\n\n重号。\n', encoding='utf-8')
+            (book / '草稿/act_02/C011.md').write_text('# 第11章 乙\n\n灯火通明。\n', encoding='utf-8')
+            self.assertEqual(run_cli('-C', str(book), 'check', '--dir', '正文', '--merge-dirs', '草稿/act_01').returncode, 2)
+            # Filtering to C011-C011 excludes out-of-range duplicate C010
+            self.assertEqual(run_cli('-C', str(book), 'check', 'C011-C011', '--merge-dirs', '草稿/act_01', '草稿/act_02').returncode, 0)
+            rm_dup = run_cli('-C', str(book), 'check', '--merge-dirs', '草稿/act_01', '草稿/act_02', '--json')
+            self.assertEqual(rm_dup.returncode, 1)
+            dup_map = json.loads(rm_dup.stdout)['summary']['duplicate_files']
+            self.assertEqual(dup_map['C010'], ['草稿/act_01/C010.md', '草稿/act_02/C010.md'])
 
-        ext = Path(self.tmp.name) / 'out.txt'
-        self.assertEqual(self._run('export', '--out', str(ext))[0], 2)
-        self.assertEqual(self._run('export', '--out', str(ext), '--allow-outside')[0], 0)
-        ext.write_text('外部原件。', encoding='utf-8')
-        self.assertEqual(self._run('export', '--out', str(ext), '--allow-outside', '--overwrite')[0], 2)
-        self.assertEqual(ext.read_text('utf-8'), '外部原件。')
+    def test_export_and_split_security_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            book = tmp_p / '完本'
+            (book / '正文').mkdir(parents=True)
+            (book / '正文/C001.md').write_text('# 破晓\n\n第一句正文。\n', encoding='utf-8')
+            (book / '正文/C002.md').write_text('# 第2章 夜雨\n\n第二句正文。\n', encoding='utf-8')
 
-        # Missing chapter or hard residue blocks export and returns 1 in --preview
-        (self.book / '正文/C004.md').write_text('# 第4章 缺\n\n四。\n', encoding='utf-8')
-        self.assertEqual(self._run('export', '--out', '导出/fail.txt')[0], 1)
-        self.assertFalse((self.book / '导出/fail.txt').exists())
-        self.assertEqual(self._run('export', '--preview')[0], 1)
+            # Export JSON + preview conflict + preview output + atomic overwrite
+            self.assertEqual(run_cli('-C', str(book), 'export', '--preview', '--json').returncode, 2)
+            r_prev = run_cli('-C', str(book), 'export', '--preview')
+            self.assertEqual(r_prev.returncode, 0, r_prev.stderr)
+            self.assertIn('第一章 破晓', r_prev.stdout)
 
-    def test_split_gb18030_immutability_heuristics_and_conflict_guards(self):
-        raw_txt = Path(self.tmp.name) / 'raw.txt'
-        raw_bytes = (
-            '序言简介。\n\n第0章 楔子\n雨夜。\n\n第一卷 孤峡起炉\n引言跳过。\n'
-            '第一章破晓\n第三节课开始了，\n第一节 回忆\n炉火亮了。\n'
-            '第2章开局\n老耿抬来风箱。\n'
-        ).encode('gb18030')
-        raw_txt.write_bytes(raw_bytes)
+            r_ej = run_cli('-C', str(book), 'export', '--number-format', 'arabic', '--out', '导出/成稿.txt', '--json')
+            self.assertEqual(r_ej.returncode, 0, r_ej.stderr)
+            self.assertTrue(json.loads(r_ej.stdout)['exported'])
+            self.assertEqual(run_cli('-C', str(book), 'export', '--out', '导出/成稿.txt', '--overwrite').returncode, 0)
+            self.assertEqual(run_cli('-C', str(book), 'export', '--out', '正文/坏导出.txt').returncode, 2)
 
-        dc, do, _ = self._run('split', str(raw_txt), '--out', '草稿/raw_in', '--dry-run', '--json')
-        self.assertEqual(dc, 0)
-        dj = json.loads(do)
-        self.assertEqual((dj['encoding'], dj['chapter_count'], dj['written']), ('gb18030', 2, 0))
-        self.assertEqual(len(dj['zero_chapters']), 1)
-        self.assertGreater(dj['volume_preface_han'], 0)
-        self.assertFalse((self.book / '草稿/raw_in').exists())
+            # Raw GB18030 TXT: C3 货架 & C4 炸药 must NOT be mis-split as chapters; CWD fallback works
+            raw_path = tmp_p / 'raw_gb.txt'
+            raw_content = (
+                '简介内容。\n'
+                '第0章 楔子\n楔子文字。\n'
+                '第一卷 初出茅庐\n'
+                '第一章 起势\n正文一。\nC3 货架\nC4 炸药\n'
+                '第三章 跳号\n正文三。\n'
+            )
+            raw_bytes = raw_content.encode('gb18030')
+            raw_path.write_bytes(raw_bytes)
 
-        dt_c, dt_o, _ = self._run('split', str(raw_txt), '--out', '草稿/raw_in', '--dry-run')
-        self.assertEqual(dt_c, 0)
-        self.assertIn('第0章/楔子跳过', dt_o)
-        self.assertIn('卷标后引言跳过', dt_o)
+            r_sp = run_cli('-C', str(book), 'split', 'raw_gb.txt', '--out', '草稿/切分', '--json', cwd=tmp_p)
+            self.assertEqual(r_sp.returncode, 1)  # missing C002
+            sdata = json.loads(r_sp.stdout)
+            self.assertEqual(sdata['chapter_count'], 2)
+            self.assertEqual(sdata['written'], 2)
+            c1_txt = (book / '草稿/切分/C001.md').read_text(encoding='utf-8')
+            self.assertIn('C3 货架', c1_txt)
+            self.assertIn('C4 炸药', c1_txt)
+            self.assertEqual(raw_path.read_bytes(), raw_bytes)
 
-        sc, so, _ = self._run('split', str(raw_txt), '--out', '草稿/raw_in', '--json')
-        self.assertEqual(sc, 0)
-        self.assertEqual(json.loads(so)['written'], 2)
-        self.assertIn('# 第1章 破晓', (self.book / '草稿/raw_in/C001.md').read_text('utf-8'))
-        self.assertEqual(raw_txt.read_bytes(), raw_bytes)
+            # Duplicate chapters in raw TXT must block with zero files written
+            dup_raw = tmp_p / 'dup.txt'
+            dup_raw.write_text('第一章 甲\n内容一。\n第一章 乙\n内容二。\n', encoding='utf-8')
+            r_dup = run_cli('-C', str(book), 'split', str(dup_raw), '--out', '草稿/重号测试', '--json')
+            self.assertEqual(r_dup.returncode, 1)
+            self.assertEqual(json.loads(r_dup.stdout)['written'], 0)
+            self.assertFalse((book / '草稿/重号测试').exists())
 
-        # Duplicate chapter numbers blocked (exit 1, zero writes); --out . and same-chapter-diff-name rejected (exit 2)
-        dup_raw = self._raw('dup.txt', '第一章 一\n甲\n第一章 二\n乙\n')
-        bc, bo, _ = self._run('split', str(dup_raw), '--out', '草稿/bad', '--json')
-        self.assertEqual((bc, json.loads(bo)['written']), (1, 0))
-        self.assertFalse((self.book / '草稿/bad').exists())
-        self.assertEqual(self._run('split', str(raw_txt), '--out', '.')[0], 2)
+            # Target filename occupied by subdirectory must be blocked cleanly before writing
+            (book / '草稿/子目录冲突/C001.md').mkdir(parents=True)
+            self.assertEqual(run_cli('-C', str(book), 'split', str(raw_path), '--out', '草稿/子目录冲突', '--overwrite').returncode, 2)
 
-        conflict_dir = self.book / '草稿/conflict'
-        conflict_dir.mkdir(parents=True)
-        (conflict_dir / '第1章.md').write_text('# 第1章 旧\n\n旧。\n', encoding='utf-8')
-        self.assertEqual(self._run('split', str(raw_txt), '--out', '草稿/conflict', '--overwrite')[0], 2)
-
-        # Inline volume+chapter, ellipsis in # heading, --overwrite restricted to 草稿/, forbidden dirs, self-overwrite, Skill-dir source, missing exits 1
-        inline_raw = self._raw('inline.txt', '第一卷 第一章 破晓\n一。\n# 第2章 等一下……\n二。\n第4章 跳号\n四。\n')
-        ic, io_json, _ = self._run('split', str(inline_raw), '--out', '草稿/inline', '--json')
-        self.assertEqual(ic, 1)
-        ij = json.loads(io_json)
-        self.assertEqual((ij['chapter_count'], ij['volume_preface_han'], ij['missing']), (3, 0, [3]))
-        self.assertIn('一。', (self.book / '草稿/inline/C001.md').read_text('utf-8'))
-        self.assertEqual(self._run('split', str(inline_raw), '--out', '草稿/inline')[0], 2)
-        self.assertEqual(self._run('split', str(inline_raw), '--out', '草稿/inline', '--overwrite')[0], 1)
-
-        (self.book / '正文/C001.md').write_text('# 第1章 已有正文\n\n不可覆盖。\n', encoding='utf-8')
-        self.assertEqual(self._run('split', str(raw_txt), '--out', '正文', '--overwrite')[0], 2)
-        self.assertIn('不可覆盖。', (self.book / '正文/C001.md').read_text('utf-8'))
-        for forbidden in ('导出', '设定', '记忆', '大纲', '参考'):
-            self.assertEqual(self._run('split', str(raw_txt), '--out', forbidden)[0], 2)
-        self.assertEqual(self._run('split', '草稿/inline/C001.md', '--out', '草稿/inline', '--overwrite')[0], 2)
-        self.assertEqual(self._run('split', str(ROOT / 'SKILL.md'), '--out', '草稿/s')[0], 2)
+            # Symlink overwrite guard (executed when platform allows creating symlinks)
+            sym_dir = book / '草稿/软链测试'
+            sym_dir.mkdir(parents=True)
+            sym_target = sym_dir / 'C001.md'
+            try:
+                os.symlink(book / '正文/C001.md', sym_target)
+            except OSError:
+                pass
+            else:
+                r_sym = run_cli('-C', str(book), 'split', str(raw_path), '--out', '草稿/软链测试', '--overwrite')
+                self.assertEqual(r_sym.returncode, 2)
+                self.assertIn('第一句正文', (book / '正文/C001.md').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':
