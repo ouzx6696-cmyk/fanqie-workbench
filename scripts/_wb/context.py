@@ -331,7 +331,7 @@ def _has_real_native_samples(section_text: str) -> bool:
 
 
 def _lint_native_samples(section_text: str) -> list[str]:
-    """Check L0 native samples for cliches/colon-dialogue that would amplify across the whole book."""
+    """Check L0 native samples for cliches that would amplify across the whole book."""
     notes: list[str] = []
     if not section_text:
         return notes
@@ -342,15 +342,12 @@ def _lint_native_samples(section_text: str) -> list[str]:
     fo = sorted({m.group(0) for m in _SAMPLE_FO_RE.finditer(body)})
     so = sorted({m.group(0) for m in _SAMPLE_SO_RE.finditer(body)})
     sym = [m.group(0) for m in SYMMETRIC_CLICHE_RE.finditer(body)]
-    colon_cnt = sum(1 for ln in body.split('\n') if '：“' in ln)
     if fo:
         notes.append(f'L0样段含一阶套话（{"、".join(fo)}），易全书放大')
     if sym:
         notes.append(f'L0样段含对称解释句（{sym[0]}），易全书放大')
     if so:
         notes.append(f'L0样段含二阶套词（{"、".join(so)}），易被后续章节高频复读')
-    if colon_cnt >= 2:
-        notes.append(f'L0样段含 {colon_cnt} 处冒号对白（：“），易拉高全书冒号对白占比')
     return notes
 
 

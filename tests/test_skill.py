@@ -93,8 +93,9 @@ class SkillContractTest(unittest.TestCase):
             self.assertIn(md.relative_to(ROOT).as_posix(), direct_links)
 
         voice_txt = (refs / 'craft/voice.md').read_text(encoding='utf-8')
-        self.assertLessEqual(len(voice_txt), 2600)
+        self.assertLessEqual(len(voice_txt), 1900)
         self.assertIn('视角人物离场，镜头必须跟走', voice_txt)
+        self.assertIn('反派自利铁律', voice_txt)
         self.assertIn('references/project/platform.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
 
     def test_genres_example_sync_and_template_contracts(self):

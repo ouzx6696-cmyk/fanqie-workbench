@@ -205,51 +205,25 @@ def inspect_hygiene(
         })
 
     colon_pct = round(colon_dialogue_lines * 100.0 / dialogue_lines, 1) if dialogue_lines else 0.0
-    if dialogue_lines >= 3 and colon_pct > 25.0:
-        issues.append({
-            'line': 0,
-            'type': 'colon_dialogue_high',
-            'colon_count': colon_dialogue_lines,
-            'dialogue_lines': dialogue_lines,
-            'pct': colon_pct,
-            'message': f'冒号归因对白偏高（{colon_pct}%，{colon_dialogue_lines}/{dialogue_lines} 段），建议改用零引导裸引号或动作独立成段',
-        })
-
     p_cnt = len(para_hans)
     tot_body_han = sum(para_hans)
     avg_p = round(tot_body_han / p_cnt, 1) if p_cnt else 0.0
     avg_s = round(sum(sent_hans) / len(sent_hans), 1) if sent_hans else 0.0
     short_pct = round(sum(1 for h in para_hans if h <= 35) * 100.0 / p_cnt, 1) if p_cnt else 0.0
     long_pct = round(sum(1 for h in para_hans if h >= 60) * 100.0 / p_cnt, 1) if p_cnt else 0.0
+    ultra_long_pct = round(sum(1 for h in para_hans if h >= 80) * 100.0 / p_cnt, 1) if p_cnt else 0.0
     q_cnt = body.count('？') + body.count('?')
     q_per_1k = round(q_cnt * 1000.0 / tot_body_han, 2) if tot_body_han else 0.0
     dash_cnt = body.count('——')
 
-    mode = (rhythm_mode or 'fast').strip().lower()
-    if mode == 'slow':
-        max_avg_p, max_long_pct, min_q = 48.0, 25.0, 0.0
-        target_desc = '慢燃档参考段均 ≤48 字、长段 ≤25%'
-    elif mode == 'steady':
-        max_avg_p, max_long_pct, min_q = 42.0, 20.0, 1.5
-        target_desc = '稳推/历史档参考段均 ≤42 字、长段 ≤20%'
-    else:
-        max_avg_p, max_long_pct, min_q = 32.0, 10.0, 2.5
-        target_desc = '番茄主力快爽标尺段均 20–28 字、长段 ≤5%'
-
-    if tot_body_han >= 400 and p_cnt >= 3 and (avg_p > max_avg_p or long_pct > max_long_pct):
+    # v4.0: unshackled from numeric paragraph/question/colon-dialogue KPIs; only flag extreme brick walls.
+    if tot_body_han >= 400 and p_cnt >= 3 and (avg_p > 55.0 or ultra_long_pct > 25.0):
         issues.append({
             'line': 0,
-            'type': 'para_too_dense',
+            'type': 'para_brick_wall',
             'avg_para_han': avg_p,
-            'long_para_pct': long_pct,
-            'message': f'段落偏厚（段均 {avg_p} 字，≥60字长段占 {long_pct}%；{target_desc}）',
-        })
-    if min_q > 0 and tot_body_han >= 1200 and q_per_1k < min_q:
-        issues.append({
-            'line': 0,
-            'type': 'low_micro_questions',
-            'questions_per_1k': q_per_1k,
-            'message': f'场景微疑问偏少（{q_per_1k}/千字；顶流标尺 4.8–7.9/千字），核查是否滑成播报腔（加真实追问，禁把陈述句硬改问号凑数）',
+            'ultra_long_para_pct': ultra_long_pct,
+            'message': f'极端百字大砖块预警（段均 {avg_p} 字，≥80字超长段占 {ultra_long_pct}%），建议按场景呼吸自然换段',
         })
     if dash_cnt >= 4:
         issues.append({
@@ -265,6 +239,7 @@ def inspect_hygiene(
         'avg_sent_han': avg_s,
         'short_para_pct': short_pct,
         'long_para_pct': long_pct,
+        'ultra_long_para_pct': ultra_long_pct,
         'questions_per_1k': q_per_1k,
         'dash_count': dash_cnt,
         'second_order_count': sec2_total,

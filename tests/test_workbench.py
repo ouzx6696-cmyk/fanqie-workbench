@@ -241,7 +241,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn('<!-- L5_TARGET_CHAPTER_OUTLINE -->', pack_txt)
             self.assertEqual(run_cli('-C', str(book), 'pack', 'C003', '--out', '正文/bad_pack.md').returncode, 2)
 
-            # v3.1: L0 native sample hygiene lint catches 2nd-order & colon dialogue contamination
+            # v4.0: L0 native sample hygiene lint catches 1st/2nd-order cliches while allowing natural colon dialogue
             bible_p = book / '设定/作品设定.md'
             bible_p.write_text(
                 bible_p.read_text(encoding='utf-8')
@@ -252,7 +252,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertEqual(r_sh.returncode, 0, r_sh.stderr)
             sh_warns = json.loads(r_sh.stdout)['meta']['warnings'].get('sample_hygiene', [])
             self.assertTrue(any('瞬间' in w for w in sh_warns))
-            self.assertTrue(any('冒号对白' in w for w in sh_warns))
+            self.assertFalse(any('冒号对白' in w for w in sh_warns))
 
     def test_ref_precision_and_tech_mixed_hits(self):
         # Precision tier-1 matching eliminates cross-genre noise
@@ -326,30 +326,25 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn(('fourth_wall', '第一卷'), {(x['type'], x['match']) for x in hyg_c2})
             self.assertIn(('ai_collapsed_name', '陆沉'), {(x['type'], x['match']) for x in hyg_c2})
 
-            # v3.1/v3.2: check --hygiene objective telemetry + rhythm-adaptive thresholds
+            # v4.0: check --hygiene flags 2nd-order repeats while NOT penalizing natural colon dialogue or normal 40-50 han蓄力 paragraphs
             rc5 = run_cli('-C', str(book), 'check', 'C005', '--hygiene', '--json')
             self.assertEqual(rc5.returncode, 0, rc5.stderr)
             hyg5 = json.loads(rc5.stdout)['chapters'][0]['hygiene']
             hyg5_types = {x['type'] for x in hyg5['issues']}
             self.assertIn('second_order_density', hyg5_types)
-            self.assertIn('colon_dialogue_high', hyg5_types)
+            self.assertNotIn('colon_dialogue_high', hyg5_types)
             self.assertEqual(hyg5['rhythm']['second_order_count'], 2)
             self.assertEqual(hyg5['rhythm']['colon_dialogue_pct'], 60.0)
 
-            # Rhythm-adaptive test: ~38 han avg & 16.7% >=60 flag under fast (>32/>10%), pass under steady (<=42/<=20%)
-            dense_paras = ['这是一段约三十三字的稳推历史实务叙事，写清账册墨色与斗斛规矩。'] * 12
-            dense_paras[0] = '这是一段超过六十个汉字的较长历史实务段落，专门用来检验稳推档与快爽档在长段阈值上的自动分档适配机制，确保既管住快爽竖屏节奏又不误伤稳推文气。'
-            dense_paras[1] = dense_paras[0]
-            (book / '正文/C006.md').write_text('# 第6章 稳推分档\n\n' + '\n\n'.join(dense_paras) + '\n', encoding='utf-8')
-            rc6_fast = run_cli('-C', str(book), 'check', 'C006', '--hygiene', '--no-config', '--json')
-            t_fast = {x['type'] for x in json.loads(rc6_fast.stdout)['chapters'][0]['hygiene']['issues']}
-            self.assertIn('para_too_dense', t_fast)
-            (book / 'book.yaml').write_text('chapters_dir: 正文\nrhythm: steady\n', encoding='utf-8')
-            rc6_steady = run_cli('-C', str(book), 'check', 'C006', '--hygiene', '--json')
-            t_steady = {x['type'] for x in json.loads(rc6_steady.stdout)['chapters'][0]['hygiene']['issues']}
-            self.assertNotIn('para_too_dense', t_steady)
+            # Natural 40-50 han buildup paragraphs pass cleanly without numeric paragraph tax
+            natural_paras = ['这是一段约四十五字的自然蓄力叙事段落，先把市井人情与现场气味写透写顺，不硬切成干瘪电报。'] * 12
+            (book / '正文/C006.md').write_text('# 第6章 自然蓄力\n\n' + '\n\n'.join(natural_paras) + '\n', encoding='utf-8')
+            rc6 = run_cli('-C', str(book), 'check', 'C006', '--hygiene', '--no-config', '--json')
+            t6 = {x['type'] for x in json.loads(rc6.stdout)['chapters'][0]['hygiene']['issues']}
+            self.assertNotIn('para_brick_wall', t6)
+            self.assertNotIn('low_micro_questions', t6)
 
-            # v3.3: short brick-wall chapter (<10 paras), 3/3 colon dialogue, 死死, dash_dense, 承接上章, avg_sent_han
+            # Extreme brick-wall chapter (>55 avg or >25% >=80 han), 死死, dash_dense, 承接上章, avg_sent_han
             brick = '这是一段超过百字的厚砖块生肉正文，写着主角在雨夜里死死攥着欠条又死死摁住抽屉，承接上章继续把整条老街的拆迁底细、银行流水、家族恩怨与商铺地契全塞进同一个长段里反复交代——第一夹注——第二夹注——第三夹注——第四夹注。'
             (book / '正文/C007.md').write_text(
                 '# 第7章 过渡水章\n\n'
@@ -360,11 +355,11 @@ class WorkbenchCLITest(unittest.TestCase):
             rc7 = run_cli('-C', str(book), 'check', 'C007', '--hygiene', '--no-config', '--json')
             hyg7 = json.loads(rc7.stdout)['chapters'][0]['hygiene']
             t7 = {x['type'] for x in hyg7['issues']}
-            self.assertIn('para_too_dense', t7)
-            self.assertIn('colon_dialogue_high', t7)
+            self.assertIn('para_brick_wall', t7)
             self.assertIn('second_order_density', t7)
             self.assertIn('dash_dense', t7)
             self.assertIn('fourth_wall', t7)
+            self.assertNotIn('colon_dialogue_high', t7)
             self.assertGreater(hyg7['rhythm']['avg_sent_han'], 0)
 
             # --merge-dirs with --dir rejected; conflict reports exact file paths & respects chapter span

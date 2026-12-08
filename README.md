@@ -1,4 +1,4 @@
-# 番茄工作台（Fanqie Workbench v3.3）
+# 番茄工作台（Fanqie Workbench v4.0）
 
 面向前沿 AI Agent 的中文长篇网文创作、审改与百万字工程工作台 Skill。以番茄小说快爽与完读率契约为主战场，兼容稳推、慢燃、叠档、女频、规则怪谈与黑色幽默。
 
@@ -22,7 +22,7 @@
 
 ```text
 fanqie-workbench/
-├── SKILL.md                    # v3.3 7场景意图路由协议 + 4条全局硬底线
+├── SKILL.md                    # v4.0 7场景意图路由协议 + 4条全局硬底线
 ├── DESIGN.md                   # 独立设计白皮书（不参与运行时加载）
 ├── agents/openai.yaml          # OpenAI / Codex 跨宿主元数据
 ├── assets/
@@ -69,7 +69,7 @@ python3 scripts/workbench.py ref example 规则
 # 4. 双口径计字、缺章检测与存稿天数推演
 python3 scripts/workbench.py -C 我的小说 stats --per-chapter --published C020 --daily 6000
 
-# 5. 机械硬伤快检 + 接缝预览 + 按节奏分档的段落/微疑问/二阶词频/对白归因遥测 + 合库预检
+# 5. 机械硬伤快检 + 接缝预览 + 零容忍卫生与极端百字砖块拦截 + 合库预检
 python3 scripts/workbench.py -C 我的小说 check C001-C020 --brief --seams --hygiene
 
 # 6. 流式无损合并纯净 TXT 成稿（--overwrite 仅限 导出/）
