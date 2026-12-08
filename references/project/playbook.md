@@ -38,7 +38,7 @@
 4. 定稿后截取 2–4 段原生品味样段存入 `设定/作品设定.md`，跑 `init --stage serial` 启用 `记忆/状态账.md`（写完第 1 幕完成首次幕末结算）。
 
 ### 场景二：连载推进、幕末结算与卷末重构
-1. **幕内连写**：只读 [写作内核](../craft/voice.md)，跑 `workbench.py -C 我的小说 pack Cxxx` 一次装配写前上下文（本幕已写超 2 章优先用 `--no-prose` 或 `--out 草稿/pack_Cxxx.md` 防终端截断），直接顺写，幕内不重算大账。
+1. **幕内连写**：只读 [写作内核](../craft/voice.md)，跑 `workbench.py -C 我的小说 pack Cxxx --out 草稿/pack_Cxxx.md` 落盘，按输出的分层行号索引（`L0`–`L5`）用 `read_file` 无损读取后直接顺写，幕内不重算大账。
 2. **幕末验收结算**：写完本幕后通读整幕正文并跑 `check <章区> --brief --seams --hygiene`，按 [长篇记忆](../architecture/memory.md) 第三节更新 `记忆/状态账.md`。
 3. **卷末全量重构**：写完一整卷后按 [长篇记忆](../architecture/memory.md) 第四节以**已落稿正文为唯一真源**重写 `设定/` 与 `记忆/状态账.md`，刷新原生样段并校准下卷卷纲。
 
@@ -73,9 +73,9 @@
 # 1. 渐进初始化项目骨架（严格非覆写，已有文件自动跳过）
 python3 /path/to/scripts/workbench.py -C 我的小说 init --stage seed   # 或 --stage serial
 
-# 2. 写前上下文确定性装包（大幕优先 --no-prose 或 --out 草稿/pack.md 防终端截断）
-python3 /path/to/scripts/workbench.py -C 我的小说 pack C037 --no-prose
+# 2. 写前上下文确定性装包（推荐 --out 落盘并输出 L0-L5 行号索引，防终端截断；仅需切片加 --no-prose）
 python3 /path/to/scripts/workbench.py -C 我的小说 pack C037 --out 草稿/pack_C037.md
+python3 /path/to/scripts/workbench.py -C 我的小说 pack C037 --no-prose
 
 # 3. 零噪声切片查询 Skill 知识库（无需 -C：genre / tech / example）
 python3 /path/to/scripts/workbench.py ref genre 规则怪谈

@@ -536,7 +536,18 @@ def cmd_pack(book: Path, args) -> int:
     ]
 
     active_warnings = {k: v for k, v in warnings.items() if v}
-    prompt_text = ''.join(f'<!-- {lid} -->\n{content}\n\n' for lid, content in layers if content)
+    prompt_parts: list[str] = []
+    layer_ranges: dict[str, str] = {}
+    cur_line = 1
+    for lid, content in layers:
+        if not content:
+            continue
+        block = f'<!-- {lid} -->\n{content}\n\n'
+        n_lines = block.count('\n')
+        layer_ranges[lid.split('_')[0]] = f'L{cur_line}-L{cur_line + n_lines - 1}'
+        cur_line += n_lines
+        prompt_parts.append(block)
+    prompt_text = ''.join(prompt_parts)
     out_arg = getattr(args, 'out', None)
     written_out: str | None = None
     if out_arg:
@@ -552,6 +563,7 @@ def cmd_pack(book: Path, args) -> int:
         'state_initialized': state_initialized,
         'no_prose': no_prose,
         'out': written_out,
+        'layer_ranges': layer_ranges,
         'included_chapters': [c for _, c, _, _, _ in full_chapters],
         'prose_files': [rel_p for _, _, _, _, rel_p in full_chapters],
         'summarized_chapters': [c for _, c, _, _, _ in (act_chapters[:-6] if degraded else [])],
@@ -570,7 +582,8 @@ def cmd_pack(book: Path, args) -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         if written_out:
-            print(f'已无损写入装包：{written_out}（{len(prompt_text.encode("utf-8")):,} 字节，请用 read_file 读取）')
+            ranges_txt = ' '.join(f'{k}:{v}' for k, v in layer_ranges.items())
+            print(f'已无损写入装包：{written_out}（{len(prompt_text.encode("utf-8")):,} 字节 / {cur_line - 1} 行｜{ranges_txt}）')
         else:
             sys.stdout.write(prompt_text)
         if active_warnings:

@@ -1,4 +1,4 @@
-# 番茄工作台（Fanqie Workbench v3.1）
+# 番茄工作台（Fanqie Workbench v3.2）
 
 面向前沿 AI Agent 的中文长篇网文创作、审改与百万字工程工作台 Skill。以番茄小说快爽与完读率契约为主战场，兼容稳推、慢燃、叠档、女频、规则怪谈与黑色幽默。
 
@@ -22,7 +22,7 @@
 
 ```text
 fanqie-workbench/
-├── SKILL.md                    # v3.0 7场景意图路由协议 + 4条全局硬底线
+├── SKILL.md                    # v3.2 7场景意图路由协议 + 4条全局硬底线
 ├── DESIGN.md                   # 独立设计白皮书（不参与运行时加载）
 ├── agents/openai.yaml          # OpenAI / Codex 跨宿主元数据
 ├── assets/
@@ -58,8 +58,8 @@ fanqie-workbench/
 # 1. 渐进初始化作品骨架（严格非覆写，保留已有文件）
 python3 scripts/workbench.py -C 我的小说 init --stage seed
 
-# 2. 按本场召唤清单一次装配写前上下文（大幕用 --no-prose 或 --out 草稿/pack.md 防终端截断）
-python3 scripts/workbench.py -C 我的小说 pack C037 --no-prose
+# 2. 按本场召唤清单一次装配写前上下文（--out 无损落盘并输出 L0-L5 行号索引，防终端截断）
+python3 scripts/workbench.py -C 我的小说 pack C037 --out 草稿/pack_C037.md
 
 # 3. 零噪声切片查询题材库、技法库与王牌样稿（无需 -C）
 python3 scripts/workbench.py ref genre 规则怪谈
@@ -69,7 +69,7 @@ python3 scripts/workbench.py ref example 规则
 # 4. 双口径计字、缺章检测与存稿天数推演
 python3 scripts/workbench.py -C 我的小说 stats --per-chapter --published C020 --daily 6000
 
-# 5. 机械硬伤快检 + 接缝预览 + 零容忍卫生/段落呼吸/二阶词频/对白归因遥测 + 合库预检
+# 5. 机械硬伤快检 + 接缝预览 + 按节奏分档的段落/微疑问/二阶词频/对白归因遥测 + 合库预检
 python3 scripts/workbench.py -C 我的小说 check C001-C020 --brief --seams --hygiene
 
 # 6. 流式无损合并纯净 TXT 成稿（--overwrite 仅限 导出/）

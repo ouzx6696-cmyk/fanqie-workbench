@@ -1,6 +1,6 @@
 interface:
   display_name: "番茄工作台"
-  short_description: "v3.1 番茄长篇网文技能：作品架构层 + 纯净写作内核 + 软项目管理与确定性工具箱"
+  short_description: "v3.2 番茄长篇网文技能：作品架构层 + 顶流对齐写作内核 + 软项目管理与确定性工具箱"
   default_prompt: "使用 $fanqie-workbench，按 SKILL.md 7 场景意图路由（架构蓝图与三层记忆 / 纯净写作内核 / 软项目管理与 workbench.py 确定性工具箱）完成网文立项、连载续写、幕末卷末重构、旧书接管、审改导出或拆书换血。"
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"

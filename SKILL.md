@@ -8,10 +8,10 @@ license: MIT
 compatibility: "Optional read-only-on-prose CLI toolkit (scripts/workbench.py) requires Python 3.10+ (stdlib only); no network required."
 metadata:
   author: 番茄工作台
-  version: "3.1.0"
+  version: "3.2.0"
 ---
 
-# 番茄工作台（v3.1）
+# 番茄工作台（v3.2）
 
 ## 意图路由协议（先判场景，按最小集加载）
 
@@ -19,7 +19,7 @@ metadata:
 |---|---|---|---|
 | **1. 轻任务**（脑洞/书名简介/人设/润色/试写） | 写作内核（脑洞/起名加架构蓝图，诊毒加审改诊所） | 不运行，**零建档** | 正文与分析分离直出 |
 | **2. 新书立项与黄金三章** | 架构蓝图 + 写作内核 | `ref genre`/`example`；`init --stage seed`；锁样后 `init --stage serial` | 三章过 `check --brief --seams`，定稿锁原生样段 |
-| **3. 日常连载续写（幕内）** | 写作内核（重场/多视角加现场写戏） | `pack Cxxx`（大幕用 `--no-prose` 或 `--out 草稿/pack.md` 防截断） | 落稿入 `正文/`，幕内不重算大账 |
+| **3. 日常连载续写（幕内）** | 写作内核（重场/多视角加现场写戏） | `pack Cxxx --out 草稿/pack_Cxxx.md`（按行号索引 `read_file` 无损读取） | 落稿入 `正文/`，幕内不重算大账 |
 | **4. 幕末结算与卷末重构** | 长篇记忆 | `check <章区> --brief --seams --hygiene` | 幕末刷 `状态账.md`；卷末先备份再**以正文重构** `设定/` 与 `记忆/` |
 | **5. 旧书与生肉 TXT 接管** | 项目作战流 + 长篇记忆 | `split <原件.txt> --dry-run` 切分 + `init --stage serial` | 原件不动；抽样段、建人物卡、向后配平状态账 |
 | **6. 事后审改、合章与导出** | 审改诊所 + 平台红线（合章/改设加项目作战流） | `check --brief --seams --hygiene` / `export` | 先留前版再实读逐段重写；严守已发禁改号 |

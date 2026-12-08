@@ -127,7 +127,12 @@ def check_chapter(text: str) -> dict[str, Any]:
     return inspect_chapter(text)
 
 
-def inspect_hygiene(text: str, *, ignore_names: set[str] | None = None) -> dict[str, Any]:
+def inspect_hygiene(
+    text: str,
+    *,
+    ignore_names: set[str] | None = None,
+    rhythm_mode: str = 'fast',
+) -> dict[str, Any]:
     """Deterministic zero-tolerance hygiene & factual paragraph-length distribution."""
     title, body, offset = split_title(text)
     ignored = ignore_names or set()
@@ -205,11 +210,46 @@ def inspect_hygiene(text: str, *, ignore_names: set[str] | None = None) -> dict[
         })
 
     p_cnt = len(para_hans)
+    tot_body_han = sum(para_hans)
+    avg_p = round(tot_body_han / p_cnt, 1) if p_cnt else 0.0
+    short_pct = round(sum(1 for h in para_hans if h <= 35) * 100.0 / p_cnt, 1) if p_cnt else 0.0
+    long_pct = round(sum(1 for h in para_hans if h >= 60) * 100.0 / p_cnt, 1) if p_cnt else 0.0
+    q_cnt = body.count('？') + body.count('?')
+    q_per_1k = round(q_cnt * 1000.0 / tot_body_han, 2) if tot_body_han else 0.0
+
+    mode = (rhythm_mode or 'fast').strip().lower()
+    if mode == 'slow':
+        max_avg_p, max_long_pct, min_q = 48.0, 25.0, 0.0
+        target_desc = '慢燃档参考段均 ≤48 字、长段 ≤25%'
+    elif mode == 'steady':
+        max_avg_p, max_long_pct, min_q = 42.0, 20.0, 2.5
+        target_desc = '稳推/历史档参考段均 ≤42 字、长段 ≤20%'
+    else:
+        max_avg_p, max_long_pct, min_q = 32.0, 10.0, 3.5
+        target_desc = '番茄主力快爽标尺段均 20–28 字、长段 ≤5%'
+
+    if p_cnt >= 10 and (avg_p > max_avg_p or long_pct > max_long_pct):
+        issues.append({
+            'line': 0,
+            'type': 'para_too_dense',
+            'avg_para_han': avg_p,
+            'long_para_pct': long_pct,
+            'message': f'段落偏厚（段均 {avg_p} 字，≥60字长段占 {long_pct}%；{target_desc}）',
+        })
+    if min_q > 0 and tot_body_han >= 1200 and q_per_1k < min_q:
+        issues.append({
+            'line': 0,
+            'type': 'low_micro_questions',
+            'questions_per_1k': q_per_1k,
+            'message': f'场景微疑问偏少（{q_per_1k}/千字；顶流标尺 4.8–7.9/千字），核查是否滑成平铺直叙播报腔',
+        })
+
     rhythm = {
         'para_count': p_cnt,
-        'avg_para_han': round(sum(para_hans) / p_cnt, 1) if p_cnt else 0.0,
-        'short_para_pct': round(sum(1 for h in para_hans if h <= 35) * 100.0 / p_cnt, 1) if p_cnt else 0.0,
-        'long_para_pct': round(sum(1 for h in para_hans if h >= 60) * 100.0 / p_cnt, 1) if p_cnt else 0.0,
+        'avg_para_han': avg_p,
+        'short_para_pct': short_pct,
+        'long_para_pct': long_pct,
+        'questions_per_1k': q_per_1k,
         'second_order_count': sec2_total,
         'dialogue_lines': dialogue_lines,
         'colon_dialogue_pct': colon_pct,
@@ -383,7 +423,11 @@ def cmd_check(book: Path, args) -> int:
             'hints': rec['hints'],
         }
         if want_hygiene:
-            hyg = inspect_hygiene(raw_text, ignore_names=ignore_names)
+            hyg = inspect_hygiene(
+                raw_text,
+                ignore_names=ignore_names,
+                rhythm_mode=str(cfg.get('rhythm') or 'fast'),
+            )
             row['hygiene'] = hyg
             if hyg['issues']:
                 hygiene_flagged += 1

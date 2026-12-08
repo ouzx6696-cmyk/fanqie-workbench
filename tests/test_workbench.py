@@ -229,11 +229,13 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn('正文/C002.md', np_layers['L1_ACT_EARLIER_PROSE'])
             self.assertEqual(np_layers['L2_PREVIOUS_CHAPTER'], '')
 
-            # v3.1: --out writes losslessly inside 草稿/ and blocks writing outside 草稿/
+            # v3.1/v3.2: --out writes losslessly inside 草稿/ with exact layer_ranges and blocks writing outside 草稿/
             r_out = run_cli('-C', str(book), 'pack', 'C003', '--out', '草稿/pack_C003.md', '--json')
             self.assertEqual(r_out.returncode, 0, r_out.stderr)
             out_meta = json.loads(r_out.stdout)['meta']
             self.assertEqual(out_meta['out'], '草稿/pack_C003.md')
+            self.assertIn('L0', out_meta['layer_ranges'])
+            self.assertIn('L5', out_meta['layer_ranges'])
             pack_txt = (book / '草稿/pack_C003.md').read_text(encoding='utf-8')
             self.assertIn('<!-- L0_STATIC_STYLE_AND_SCALE -->', pack_txt)
             self.assertIn('<!-- L5_TARGET_CHAPTER_OUTLINE -->', pack_txt)
@@ -324,7 +326,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn(('fourth_wall', '第一卷'), {(x['type'], x['match']) for x in hyg_c2})
             self.assertIn(('ai_collapsed_name', '陆沉'), {(x['type'], x['match']) for x in hyg_c2})
 
-            # v3.1: check --hygiene objective telemetry for 2nd-order repeats & high colon dialogue (exit 0)
+            # v3.1/v3.2: check --hygiene objective telemetry + rhythm-adaptive thresholds
             rc5 = run_cli('-C', str(book), 'check', 'C005', '--hygiene', '--json')
             self.assertEqual(rc5.returncode, 0, rc5.stderr)
             hyg5 = json.loads(rc5.stdout)['chapters'][0]['hygiene']
@@ -333,6 +335,19 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn('colon_dialogue_high', hyg5_types)
             self.assertEqual(hyg5['rhythm']['second_order_count'], 2)
             self.assertEqual(hyg5['rhythm']['colon_dialogue_pct'], 60.0)
+
+            # Rhythm-adaptive test: ~38 han avg & 16.7% >=60 flag under fast (>32/>10%), pass under steady (<=42/<=20%)
+            dense_paras = ['这是一段约三十三字的稳推历史实务叙事，写清账册墨色与斗斛规矩。'] * 12
+            dense_paras[0] = '这是一段超过六十个汉字的较长历史实务段落，专门用来检验稳推档与快爽档在长段阈值上的自动分档适配机制，确保既管住快爽竖屏节奏又不误伤稳推文气。'
+            dense_paras[1] = dense_paras[0]
+            (book / '正文/C006.md').write_text('# 第6章 稳推分档\n\n' + '\n\n'.join(dense_paras) + '\n', encoding='utf-8')
+            rc6_fast = run_cli('-C', str(book), 'check', 'C006', '--hygiene', '--no-config', '--json')
+            t_fast = {x['type'] for x in json.loads(rc6_fast.stdout)['chapters'][0]['hygiene']['issues']}
+            self.assertIn('para_too_dense', t_fast)
+            (book / 'book.yaml').write_text('chapters_dir: 正文\nrhythm: steady\n', encoding='utf-8')
+            rc6_steady = run_cli('-C', str(book), 'check', 'C006', '--hygiene', '--json')
+            t_steady = {x['type'] for x in json.loads(rc6_steady.stdout)['chapters'][0]['hygiene']['issues']}
+            self.assertNotIn('para_too_dense', t_steady)
 
             # --merge-dirs with --dir rejected; conflict reports exact file paths & respects chapter span
             (book / '草稿/act_01').mkdir(parents=True)
