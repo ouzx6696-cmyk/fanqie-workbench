@@ -33,6 +33,7 @@ _LINK_FILE_RE = re.compile(r'\[([^\]]+\.md)\]\(([^)]+\.md)\)')
 _IGNORED_OUTLINE_TAGS = ('旧版', '废弃', '备份', 'backup', 'old')
 _SAMPLE_FO_RE = re.compile('|'.join(re.escape(x) for x in FIRST_ORDER_CLICHES))
 _SAMPLE_SO_RE = re.compile('|'.join(re.escape(x) for x in SECOND_ORDER_CLICHES))
+_NEW_FS_RE = re.compile(r'([A-Za-z]+\d+)\s*[（(][^）)]*(?:新埋|新建|首埋|新设)[^）)]*[）)]')
 
 
 def _clean_manifest_tokens(raw: str) -> list[str]:
@@ -49,7 +50,7 @@ def _clean_manifest_tokens(raw: str) -> list[str]:
 
 
 def _parse_manifest(block: str) -> dict[str, Any]:
-    manifest: dict[str, Any] = {'characters': [], 'rules': [], 'foreshadowing': [], 'state_focus': ''}
+    manifest: dict[str, Any] = {'characters': [], 'rules': [], 'foreshadowing': [], 'foreshadowing_new': [], 'state_focus': ''}
     expanded: list[str] = []
     for line in block.split('\n'):
         if '本场召唤清单' in line:
@@ -79,6 +80,8 @@ def _parse_manifest(block: str) -> dict[str, Any]:
         elif label.startswith('动用规则'):
             manifest['rules'].extend(_clean_manifest_tokens(val))
         elif label.startswith('关联伏笔'):
+            for nm in _NEW_FS_RE.finditer(val):
+                manifest['foreshadowing_new'].append(nm.group(1))
             ids = []
             for tok in _clean_manifest_tokens(val):
                 fid = re.match(r'^([A-Za-z]+\d+)', tok)
@@ -397,7 +400,7 @@ def cmd_pack(book: Path, args) -> int:
         act_start = target_n
 
     manifest = _parse_manifest(chapter_outline) if chapter_outline else {
-        'characters': [], 'rules': [], 'foreshadowing': [], 'state_focus': ''
+        'characters': [], 'rules': [], 'foreshadowing': [], 'foreshadowing_new': [], 'state_focus': ''
     }
     warnings: dict[str, list[str]] = {
         'missing_outline': [] if chapter_outline else [f'未在 大纲/ 中找到 {cid(target_n)} 的章纲切片'],
@@ -463,9 +466,13 @@ def cmd_pack(book: Path, args) -> int:
                 extract_h2_section(state_txt, '伏笔'), manifest['foreshadowing'], id_mode=True
             )
             summoned_foreshadow = fs_rows
-            warnings['missing_foreshadowing'] = [t for t in manifest['foreshadowing'] if t not in found_fs]
+            new_fs_low = {t.lower() for t in manifest.get('foreshadowing_new', [])}
+            warnings['missing_foreshadowing'] = [
+                t for t in manifest['foreshadowing'] if t not in found_fs and t.lower() not in new_fs_low
+            ]
     elif manifest['foreshadowing'] and not cold_start:
-        warnings['missing_foreshadowing'] = list(manifest['foreshadowing'])
+        new_fs_low = {t.lower() for t in manifest.get('foreshadowing_new', [])}
+        warnings['missing_foreshadowing'] = [t for t in manifest['foreshadowing'] if t.lower() not in new_fs_low]
 
     # L1 & L2 written prose in current act (allows empty prose dir during cold start)
     no_prose = bool(getattr(args, 'no_prose', False))

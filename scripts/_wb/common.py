@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-VERSION = '3.2.0'
+VERSION = '3.3.0'
 ROOT = Path(__file__).resolve().parents[2]
 
 HAN_RUN = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002fa1f]+')
@@ -55,14 +55,14 @@ FIRST_ORDER_CLICHES = (
 )
 SECOND_ORDER_CLICHES = (
     '猛地', '猛然', '骤然', '瞬间', '彻底', '冷笑', '冷哼', '挑眉',
-    '死死盯', '死死望', '死死钉', '死死瞪', '眼皮一跳', '刷地白', '刷地发白',
+    '死死', '眼皮一跳', '刷地白', '刷地发白',
     '从牙缝里挤出', '恰在此时', '差点笑出声', '慢条斯理', '差点乐出声', '双腿一软', '双膝一软',
     '手抖得像筛糠', '筛糠', '嘴角弯起', '唇角弯起', '嘴角弯出', '嘴角扬起', '唇角扬起',
     '心头一震', '心头一颤', '心头一紧', '心头一跳', '心里咯噔', '咯噔一跳', '七上八下', '骨节咔咔',
 )
 AI_COLLAPSED_NAMES = ('陆沉', '林渊', '沈砚', '苏清雪', '顾霆琛', '老周', '老许', '建国', '德海', '阿彪')
 SYMMETRIC_CLICHE_RE = re.compile(r'不是[^。！？\n]{1,20}而是|与其说[^。！？\n]{1,20}不如说')
-FOURTH_WALL_RE = re.compile(r'第[一二三四五六七八九十百千万0-9]+[章卷]|上一幕|全书')
+FOURTH_WALL_RE = re.compile(r'第[一二三四五六七八九十百千万0-9]+[章卷]|上一幕|全书|承接上章|上一章|下一章|过渡水章')
 
 
 class WorkbenchError(Exception):

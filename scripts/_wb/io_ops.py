@@ -46,6 +46,7 @@ _INIT_PLAN: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...]]] = {
     'seed': (
         ('设定', '大纲', '正文'),
         (
+            ('book.yaml', 'book.yaml'),
             ('bible.md', '设定/作品设定.md'),
             ('cast.md', '设定/人物.md'),
             ('outline.md', '大纲/全书规划.md'),

@@ -39,6 +39,7 @@ _SCENE_BREAK_LEAD = frozenset('*＊-※—….')
 _FIRST_ORDER_RE = re.compile('|'.join(re.escape(x) for x in FIRST_ORDER_CLICHES))
 _SECOND_ORDER_RE = re.compile('|'.join(re.escape(x) for x in SECOND_ORDER_CLICHES))
 _AI_NAMES_RE = re.compile('|'.join(re.escape(x) for x in AI_COLLAPSED_NAMES))
+_SENT_SPLIT_RE = re.compile(r'[。！？!?…]+')
 
 
 def inspect_chapter(text: str, *, collect_seams: bool = False) -> dict[str, Any]:
@@ -138,6 +139,7 @@ def inspect_hygiene(
     ignored = ignore_names or set()
     issues: list[dict[str, Any]] = []
     para_hans: list[int] = []
+    sent_hans: list[int] = []
 
     if title:
         title_line = max(1, offset - 1)
@@ -165,6 +167,10 @@ def inspect_hygiene(
         p_han = count_han(stripped)
         if p_han:
             para_hans.append(p_han)
+            for seg in _SENT_SPLIT_RE.split(stripped):
+                sh = count_han(seg)
+                if sh >= 2:
+                    sent_hans.append(sh)
         if '“' in stripped:
             dialogue_lines += 1
             if '：“' in stripped:
@@ -199,7 +205,7 @@ def inspect_hygiene(
         })
 
     colon_pct = round(colon_dialogue_lines * 100.0 / dialogue_lines, 1) if dialogue_lines else 0.0
-    if dialogue_lines >= 5 and colon_pct > 25.0:
+    if dialogue_lines >= 3 and colon_pct > 25.0:
         issues.append({
             'line': 0,
             'type': 'colon_dialogue_high',
@@ -212,23 +218,25 @@ def inspect_hygiene(
     p_cnt = len(para_hans)
     tot_body_han = sum(para_hans)
     avg_p = round(tot_body_han / p_cnt, 1) if p_cnt else 0.0
+    avg_s = round(sum(sent_hans) / len(sent_hans), 1) if sent_hans else 0.0
     short_pct = round(sum(1 for h in para_hans if h <= 35) * 100.0 / p_cnt, 1) if p_cnt else 0.0
     long_pct = round(sum(1 for h in para_hans if h >= 60) * 100.0 / p_cnt, 1) if p_cnt else 0.0
     q_cnt = body.count('？') + body.count('?')
     q_per_1k = round(q_cnt * 1000.0 / tot_body_han, 2) if tot_body_han else 0.0
+    dash_cnt = body.count('——')
 
     mode = (rhythm_mode or 'fast').strip().lower()
     if mode == 'slow':
         max_avg_p, max_long_pct, min_q = 48.0, 25.0, 0.0
         target_desc = '慢燃档参考段均 ≤48 字、长段 ≤25%'
     elif mode == 'steady':
-        max_avg_p, max_long_pct, min_q = 42.0, 20.0, 2.5
+        max_avg_p, max_long_pct, min_q = 42.0, 20.0, 1.5
         target_desc = '稳推/历史档参考段均 ≤42 字、长段 ≤20%'
     else:
-        max_avg_p, max_long_pct, min_q = 32.0, 10.0, 3.5
+        max_avg_p, max_long_pct, min_q = 32.0, 10.0, 2.5
         target_desc = '番茄主力快爽标尺段均 20–28 字、长段 ≤5%'
 
-    if p_cnt >= 10 and (avg_p > max_avg_p or long_pct > max_long_pct):
+    if tot_body_han >= 400 and p_cnt >= 3 and (avg_p > max_avg_p or long_pct > max_long_pct):
         issues.append({
             'line': 0,
             'type': 'para_too_dense',
@@ -241,15 +249,24 @@ def inspect_hygiene(
             'line': 0,
             'type': 'low_micro_questions',
             'questions_per_1k': q_per_1k,
-            'message': f'场景微疑问偏少（{q_per_1k}/千字；顶流标尺 4.8–7.9/千字），核查是否滑成平铺直叙播报腔',
+            'message': f'场景微疑问偏少（{q_per_1k}/千字；顶流标尺 4.8–7.9/千字），核查是否滑成播报腔（加真实追问，禁把陈述句硬改问号凑数）',
+        })
+    if dash_cnt >= 4:
+        issues.append({
+            'line': 0,
+            'type': 'dash_dense',
+            'dash_count': dash_cnt,
+            'message': f'破折号偏密（本章 {dash_cnt} 处），核查是否当成百科夹注滥用',
         })
 
     rhythm = {
         'para_count': p_cnt,
         'avg_para_han': avg_p,
+        'avg_sent_han': avg_s,
         'short_para_pct': short_pct,
         'long_para_pct': long_pct,
         'questions_per_1k': q_per_1k,
+        'dash_count': dash_cnt,
         'second_order_count': sec2_total,
         'dialogue_lines': dialogue_lines,
         'colon_dialogue_pct': colon_pct,
@@ -480,7 +497,7 @@ def cmd_check(book: Path, args) -> int:
         rhythm_tail = ''
         if want_hygiene:
             rh = r['hygiene']['rhythm']
-            rhythm_tail = f'｜段均 {rh["avg_para_han"]}（≤35占{rh["short_para_pct"]}%，≥60占{rh["long_para_pct"]}%，二阶{rh["second_order_count"]}次）'
+            rhythm_tail = f'｜段均 {rh["avg_para_han"]} / 句均 {rh["avg_sent_han"]}（≤35占{rh["short_para_pct"]}%，≥60占{rh["long_para_pct"]}%，二阶{rh["second_order_count"]}次）'
         print(f'{r["cid"]}｜{r["han"]} 汉字（番茄约 {r["fanqie"]}）{rhythm_tail}')
         for issue in r['hard'] + r['hints']:
             print(f'  - {issue["message"]}')

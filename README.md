@@ -1,4 +1,4 @@
-# 番茄工作台（Fanqie Workbench v3.2）
+# 番茄工作台（Fanqie Workbench v3.3）
 
 面向前沿 AI Agent 的中文长篇网文创作、审改与百万字工程工作台 Skill。以番茄小说快爽与完读率契约为主战场，兼容稳推、慢燃、叠档、女频、规则怪谈与黑色幽默。
 
@@ -22,7 +22,7 @@
 
 ```text
 fanqie-workbench/
-├── SKILL.md                    # v3.2 7场景意图路由协议 + 4条全局硬底线
+├── SKILL.md                    # v3.3 7场景意图路由协议 + 4条全局硬底线
 ├── DESIGN.md                   # 独立设计白皮书（不参与运行时加载）
 ├── agents/openai.yaml          # OpenAI / Codex 跨宿主元数据
 ├── assets/

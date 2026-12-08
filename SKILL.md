@@ -8,10 +8,10 @@ license: MIT
 compatibility: "Optional read-only-on-prose CLI toolkit (scripts/workbench.py) requires Python 3.10+ (stdlib only); no network required."
 metadata:
   author: 番茄工作台
-  version: "3.2.0"
+  version: "3.3.0"
 ---
 
-# 番茄工作台（v3.2）
+# 番茄工作台（v3.3）
 
 ## 意图路由协议（先判场景，按最小集加载）
 

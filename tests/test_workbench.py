@@ -47,7 +47,7 @@ class WorkbenchCLITest(unittest.TestCase):
 
             r_seed = run_cli('-C', str(book), 'init', '--stage', 'seed', '--json')
             self.assertEqual(r_seed.returncode, 0, r_seed.stderr)
-            self.assertEqual(set(json.loads(r_seed.stdout)['created_files']), {'设定/作品设定.md', '设定/人物.md', '大纲/全书规划.md'})
+            self.assertEqual(set(json.loads(r_seed.stdout)['created_files']), {'book.yaml', '设定/作品设定.md', '设定/人物.md', '大纲/全书规划.md'})
 
             bible = book / '设定/作品设定.md'
             bible.write_text('# 自定义设定\n', encoding='utf-8')
@@ -55,7 +55,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertEqual(r_ser.returncode, 0, r_ser.stderr)
             sdata = json.loads(r_ser.stdout)
             self.assertIn('设定/作品设定.md', sdata['skipped_files'])
-            self.assertEqual(set(sdata['created_files']), {'记忆/状态账.md', 'book.yaml'})
+            self.assertEqual(set(sdata['created_files']), {'记忆/状态账.md'})
             self.assertEqual(bible.read_text(encoding='utf-8'), '# 自定义设定\n')
 
             # Occupied directory path by regular file & target file occupied by dir must fail
@@ -175,7 +175,7 @@ class WorkbenchCLITest(unittest.TestCase):
                 '- **本场召唤清单**：\n'
                 '  - 出场人物：周明（设定/人物.md）、钱老栓、不存在的甲\n'
                 '  - 动用规则与器物：验仓封条规矩、缺席规则\n'
-                '  - 关联伏笔：F01、F99\n'
+                '  - 关联伏笔：F01、F03（新埋）、F99\n'
                 '  - **状态关注：**身无分文\n',
                 encoding='utf-8',
             )
@@ -348,6 +348,24 @@ class WorkbenchCLITest(unittest.TestCase):
             rc6_steady = run_cli('-C', str(book), 'check', 'C006', '--hygiene', '--json')
             t_steady = {x['type'] for x in json.loads(rc6_steady.stdout)['chapters'][0]['hygiene']['issues']}
             self.assertNotIn('para_too_dense', t_steady)
+
+            # v3.3: short brick-wall chapter (<10 paras), 3/3 colon dialogue, 死死, dash_dense, 承接上章, avg_sent_han
+            brick = '这是一段超过百字的厚砖块生肉正文，写着主角在雨夜里死死攥着欠条又死死摁住抽屉，承接上章继续把整条老街的拆迁底细、银行流水、家族恩怨与商铺地契全塞进同一个长段里反复交代——第一夹注——第二夹注——第三夹注——第四夹注。'
+            (book / '正文/C007.md').write_text(
+                '# 第7章 过渡水章\n\n'
+                + '\n\n'.join([brick] * 5)
+                + '\n\n甲道：“一。”\n乙道：“二。”\n丙道：“三。”\n',
+                encoding='utf-8',
+            )
+            rc7 = run_cli('-C', str(book), 'check', 'C007', '--hygiene', '--no-config', '--json')
+            hyg7 = json.loads(rc7.stdout)['chapters'][0]['hygiene']
+            t7 = {x['type'] for x in hyg7['issues']}
+            self.assertIn('para_too_dense', t7)
+            self.assertIn('colon_dialogue_high', t7)
+            self.assertIn('second_order_density', t7)
+            self.assertIn('dash_dense', t7)
+            self.assertIn('fourth_wall', t7)
+            self.assertGreater(hyg7['rhythm']['avg_sent_han'], 0)
 
             # --merge-dirs with --dir rejected; conflict reports exact file paths & respects chapter span
             (book / '草稿/act_01').mkdir(parents=True)
