@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v4.2 Skill contract suite: minimalist 4-doc topology, anti-bloat caps, anchor hygiene, links, LF, zero fossils, stdlib CLI."""
+"""v4.2 Skill contract suite: minimalist 3-doc + 4 gold-example topology, anti-bloat caps, hygiene, links, LF, zero fossils, stdlib CLI."""
 from __future__ import annotations
 
 import ast
@@ -52,7 +52,7 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], dict[str, str], str]:
 
 
 class SkillContractTest(unittest.TestCase):
-    def test_frontmatter_and_minimalist_4doc_topology(self):
+    def test_frontmatter_and_minimalist_topology(self):
         skill_text = (ROOT / 'SKILL.md').read_text(encoding='utf-8')
         top, meta, body = _parse_frontmatter(skill_text)
         self.assertEqual(top.get('name'), 'fanqie-workbench')
@@ -60,16 +60,20 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('不用于', top.get('description', ''))
         self.assertEqual(meta.get('version'), workbench.VERSION)
         self.assertLessEqual(len(skill_text.splitlines()), 42)
-        self.assertLessEqual(len(skill_text), 1800)
+        self.assertLessEqual(len(skill_text), 1900)
         self.assertIsNone(re.search(r'</?[a-zA-Z_][a-zA-Z0-9_-]*\b[^>]*>', body))
         self.assertNotIn('—', skill_text)
         self.assertNotIn('–', skill_text)
 
         refs = ROOT / 'references'
-        self.assertEqual([p.name for p in refs.iterdir() if p.is_dir()], [])
+        self.assertEqual([p.name for p in refs.iterdir() if p.is_dir()], ['examples'])
         self.assertEqual(
             {p.name for p in refs.glob('*.md')},
-            {'craft.md', 'anchors.md', 'serial.md', 'edit.md'},
+            {'craft.md', 'serial.md', 'edit.md'},
+        )
+        self.assertEqual(
+            {p.name for p in (refs / 'examples').glob('*.md')},
+            {'suspense-game.md', 'wild-comedy.md', 'epic-spark.md', 'history-intrigue.md'},
         )
         self.assertEqual(
             {p.name for p in (ROOT / 'assets/templates').iterdir() if p.is_file()},
@@ -84,13 +88,11 @@ class SkillContractTest(unittest.TestCase):
         for md in sorted(refs.rglob('*.md')):
             self.assertIn(md.relative_to(ROOT).as_posix(), direct_links)
 
-        # Anti-bloat caps on all 4 runtime docs
+        # Anti-bloat caps on all 3 runtime docs
         craft_txt = (refs / 'craft.md').read_text(encoding='utf-8')
-        anchors_txt = (refs / 'anchors.md').read_text(encoding='utf-8')
         serial_txt = (refs / 'serial.md').read_text(encoding='utf-8')
         edit_txt = (refs / 'edit.md').read_text(encoding='utf-8')
         self.assertLessEqual(len(craft_txt), 1950)
-        self.assertLessEqual(len(anchors_txt), 1700)
         self.assertLessEqual(len(serial_txt), 2800)
         self.assertLessEqual(len(edit_txt), 1800)
 
@@ -103,15 +105,14 @@ class SkillContractTest(unittest.TestCase):
         major_minor = '.'.join(workbench.VERSION.split('.')[:2])
         self.assertIn(f'v{major_minor}', (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8'))
 
-    def test_anchors_hygiene_and_template_contracts(self):
-        anchors_txt = (ROOT / 'references/anchors.md').read_text(encoding='utf-8')
-        self.assertIsNone(workbench.RESIDUE.search(anchors_txt))
-        for c in workbench.FIRST_ORDER_CLICHES + workbench.SECOND_ORDER_CLICHES:
-            self.assertNotIn(c, anchors_txt, f'anchors.md: {c}')
-        for n in workbench.AI_COLLAPSED_NAMES:
-            self.assertNotIn(n, anchors_txt, f'anchors.md: {n}')
-        self.assertIsNone(workbench.SYMMETRIC_CLICHE_RE.search(anchors_txt))
-        self.assertEqual(len(re.findall(r'^## ', anchors_txt, re.M)), 4)
+    def test_gold_examples_hygiene_and_template_contracts(self):
+        for p in sorted((ROOT / 'references/examples').glob('*.md')):
+            txt = p.read_text(encoding='utf-8')
+            det = workbench.check_chapter(txt)
+            hyg = workbench.inspect_hygiene(txt)
+            self.assertEqual((det['hard'], det['hints']), ([], []), f'{p.name}: {det}')
+            self.assertEqual(hyg['issues'], [], f'{p.name}: {hyg["issues"]}')
+            self.assertGreaterEqual(det['han'], 2000, f'{p.name}: too short')
 
         tpl = ROOT / 'assets/templates'
         self.assertIn('### 第1幕', (tpl / 'outline.md').read_text('utf-8'))
@@ -122,10 +123,9 @@ class SkillContractTest(unittest.TestCase):
 
     def test_links_lf_and_zero_fossils(self):
         win_pat = re.compile(r'(?:references|scripts|assets|tests)\\')
-        # Ensure zero broken references to retired v3/v4.1 subdirectories or removed commands in runtime docs/code
         runtime_fossil_pat = re.compile(
             r'fanqie-novel-studio-pro|novel\.py|references/(?:workbench|setting|writer|architecture|craft|project)/'
-            r'|ref\s+(?:example|genre|tech|anchor)'
+            r'|references/anchors\.md|ref\s+(?:example|genre|tech|anchor)'
         )
         for p in sorted(ROOT.rglob('*')):
             if not p.is_file() or any(part in IGNORED_DIRS for part in p.parts):

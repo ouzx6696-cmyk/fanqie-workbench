@@ -598,7 +598,7 @@ def cmd_pack(book: Path, args) -> int:
         if active_warnings:
             print('装包校验提示：' + json.dumps(active_warnings, ensure_ascii=False), file=sys.stderr)
         if cold_start:
-            print('冷启动提示：尚未锁定原生品味样段，可从 references/anchors.md 仅选读 1 段 200 字纯场景样片。', file=sys.stderr)
+            print('冷启动提示：尚未锁定原生品味样段，黄金三章定稿后请将 2–4 段洁净正文写入 设定/作品设定.md 锁定 L0。', file=sys.stderr)
         if not state_initialized:
             print('冷启动提示：尚未启用 记忆/状态账.md，黄金三章定稿锁样后运行 init --stage serial 建账。', file=sys.stderr)
         if no_prose:

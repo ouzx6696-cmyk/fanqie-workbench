@@ -262,7 +262,8 @@ class WorkbenchCLITest(unittest.TestCase):
             )
             r_cs = run_cli('-C', str(book), 'pack', 'C003', '--no-prose')
             self.assertEqual(r_cs.returncode, 0, r_cs.stderr)
-            self.assertIn('references/anchors.md', r_cs.stderr)
+            self.assertIn('锁定 L0', r_cs.stderr)
+            self.assertNotIn('examples', r_cs.stderr)
 
             (book / '设定/作品设定.md').write_text(
                 '# 设定\n\n## 三、本书原生品味样段\n\n'

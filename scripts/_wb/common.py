@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-VERSION = '4.2.0'
+VERSION = '4.2.1'
 ROOT = Path(__file__).resolve().parents[2]
 
 HAN_RUN = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002fa1f]+')
