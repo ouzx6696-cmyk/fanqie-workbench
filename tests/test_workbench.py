@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v4.0 comprehensive deterministic CLI regression suite covering all 7 commands, edge cases, and security guards."""
+"""v4.1 comprehensive deterministic CLI regression suite covering all 7 commands, edge cases, and security guards."""
 from __future__ import annotations
 
 import json
@@ -254,7 +254,39 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertTrue(any('瞬间' in w for w in sh_warns))
             self.assertFalse(any('冒号对白' in w for w in sh_warns))
 
+            # v4.1 Bug #1 & #2 regression: plain prose under ## 三、本书原生品味样段 (no ###) MUST load L0;
+            # unfilled placeholder MUST stay cold_start and point to ref anchor (NOT ref example)
+            (book / '设定/作品设定.md').write_text(
+                '# 设定\n\n## 三、本书原生品味样段\n\n（待黄金三章定稿后锁定入库）\n',
+                encoding='utf-8',
+            )
+            r_cs = run_cli('-C', str(book), 'pack', 'C003', '--no-prose')
+            self.assertEqual(r_cs.returncode, 0, r_cs.stderr)
+            self.assertIn('ref anchor', r_cs.stderr)
+            self.assertNotIn('ref example', r_cs.stderr)
+
+            (book / '设定/作品设定.md').write_text(
+                '# 设定\n\n## 三、本书原生品味样段\n\n'
+                '海面早就冻出一层糊涂冰，三号废泊位却自己漂进来一条船。老赵把半包烟拍在柜台上，没多说半句废话。\n',
+                encoding='utf-8',
+            )
+            r_plain_l0 = run_cli('-C', str(book), 'pack', 'C003', '--no-prose', '--json')
+            self.assertEqual(r_plain_l0.returncode, 0, r_plain_l0.stderr)
+            d_plain_l0 = json.loads(r_plain_l0.stdout)
+            self.assertFalse(d_plain_l0['meta']['cold_start'])
+            self.assertTrue(any(l['id'] == 'L0_STATIC_STYLE_AND_SCALE' and '三号废泊位' in l['content'] for l in d_plain_l0['layers']))
+
     def test_ref_precision_and_tech_mixed_hits(self):
+        # v4.1 ref anchor (4 cold-start micro-anchors)
+        ra_list = run_cli('ref', 'anchor', '--list', '--json')
+        self.assertEqual(ra_list.returncode, 0, ra_list.stderr)
+        self.assertEqual(json.loads(ra_list.stdout)['count'], 4)
+        ra_com = run_cli('ref', 'anchor', '喜剧', '--json')
+        self.assertEqual(ra_com.returncode, 0, ra_com.stderr)
+        self.assertEqual(json.loads(ra_com.stdout)['count'], 1)
+        self.assertIn('环保袋', json.loads(ra_com.stdout)['anchors'][0]['body'])
+        self.assertEqual(run_cli('ref', 'anchor', '不存在的体感槽XYZ').returncode, 2)
+
         # Precision tier-1 matching eliminates cross-genre noise
         rg = run_cli('ref', 'genre', '规则', '--json')
         self.assertEqual(rg.returncode, 0, rg.stderr)

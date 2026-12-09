@@ -327,7 +327,14 @@ def _has_real_native_samples(section_text: str) -> bool:
         lines = [ln.strip() for ln in body.split('\n')[1:] if ln.strip() and not ln.strip().startswith('<!--')]
         if lines:
             return True
-    return False
+    # v4.1: also recognize real prose pasted directly under ## 三、本书原生品味样段 (without ### subheadings)
+    prose_lines: list[str] = []
+    for raw in section_text.split('\n')[1:]:
+        s = raw.strip()
+        if not s or s.startswith(('<!--', '#', '- ', '* ', '• ')) or (s.startswith(('（', '(')) and s.endswith(('）', ')'))):
+            continue
+        prose_lines.append(s)
+    return count_han('\n'.join(prose_lines)) >= 30
 
 
 def _lint_native_samples(section_text: str) -> list[str]:
@@ -593,7 +600,7 @@ def cmd_pack(book: Path, args) -> int:
         if active_warnings:
             print('装包校验提示：' + json.dumps(active_warnings, ensure_ascii=False), file=sys.stderr)
         if cold_start:
-            print('冷启动提示：尚未锁定原生品味样段，可先运行 ref example <赛道> 选读 1 篇同赛道样稿。', file=sys.stderr)
+            print('冷启动提示：尚未锁定原生品味样段，可运行 ref anchor <赛道> 选读 1 段 200 字纯场景体感片（写前禁加载长样稿）。', file=sys.stderr)
         if not state_initialized:
             print('冷启动提示：尚未启用 记忆/状态账.md，黄金三章定稿锁样后运行 init --stage serial 建账。', file=sys.stderr)
         if no_prose:
@@ -611,10 +618,28 @@ def cmd_pack(book: Path, args) -> int:
 
 
 def cmd_ref(args) -> int:
-    """Zero-noise slicer for Skill craft references: genre / tech / example."""
+    """Zero-noise slicer for Skill craft references: anchor / genre / tech / example."""
     kind = args.kind
     query = (args.query or '').strip()
     q_low = query.lower()
+
+    if kind == 'anchor':
+        txt = read(ROOT / 'references' / 'craft' / 'anchors.md')
+        sections = split_markdown_sections(txt, level=2)
+        if args.list or not query:
+            titles = [t for t, _ in sections]
+            print(json.dumps({'count': len(titles), 'anchors': titles}, ensure_ascii=False, indent=2) if args.json else '\n'.join(titles))
+            return 0
+        hits = [(t, b) for t, b in sections if q_low in t.lower()]
+        if not hits:
+            hits = [(t, b) for t, b in sections if q_low in b.lower()]
+        if args.json:
+            print(json.dumps({'query': query, 'count': len(hits), 'anchors': [{'title': t, 'body': b} for t, b in hits]}, ensure_ascii=False, indent=2))
+            return 0
+        if not hits:
+            raise WorkbenchError(f'未匹配到微型体感片「{query}」，可用 ref anchor --list 查看全部四槽')
+        print('\n\n'.join(b for _, b in hits))
+        return 0
 
     if kind == 'genre':
         txt = read(ROOT / 'references' / 'craft' / 'genres.md')
@@ -674,7 +699,7 @@ def cmd_ref(args) -> int:
         print('| 样稿 | 题材与声线 | 值得吸收的核心手艺 |\n|---|---|---|')
         for it in hits:
             print(it['raw'])
-        print('\n推荐直读路径：' + '、'.join(it['path'] for it in hits))
+        print('\n拆书参考路径（仅作机制学习与事后对照，新书写前冷启动请改用 ref anchor）：' + '、'.join(it['path'] for it in hits))
         return 0
 
     # kind == 'tech'

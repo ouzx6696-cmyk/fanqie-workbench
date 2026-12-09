@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v4.0 Skill contract suite: topology, SSOT, example hygiene, links, LF, zero fossils, and stdlib-only CLI."""
+"""v4.1 Skill contract suite: topology, SSOT, anchor/example hygiene, links, LF, zero fossils, and stdlib-only CLI."""
 from __future__ import annotations
 
 import ast
@@ -75,7 +75,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertEqual({p.name for p in (refs / 'architecture').glob('*.md')}, {'blueprint.md', 'memory.md'})
         self.assertEqual(
             {p.name for p in (refs / 'craft').glob('*.md')},
-            {'voice.md', 'scenes.md', 'genres.md', 'techniques.md', 'clinic.md'},
+            {'voice.md', 'anchors.md', 'scenes.md', 'genres.md', 'techniques.md', 'clinic.md'},
         )
         self.assertEqual({p.name for p in (refs / 'project').glob('*.md')}, {'playbook.md', 'platform.md'})
         self.assertGreaterEqual(len([p for p in (refs / 'craft/examples').glob('*.md') if p.name != 'guide.md']), 9)
@@ -93,9 +93,18 @@ class SkillContractTest(unittest.TestCase):
             self.assertIn(md.relative_to(ROOT).as_posix(), direct_links)
 
         voice_txt = (refs / 'craft/voice.md').read_text(encoding='utf-8')
-        self.assertLessEqual(len(voice_txt), 1900)
+        self.assertLessEqual(len(voice_txt), 2000)
         self.assertIn('视角人物离场，镜头必须跟走', voice_txt)
         self.assertIn('反派自利铁律', voice_txt)
+        self.assertIn('跨章转述已演剧情一律一句带过', voice_txt)
+
+        anchors_txt = (refs / 'craft/anchors.md').read_text(encoding='utf-8')
+        self.assertLessEqual(len(anchors_txt), 1500)
+        for c in workbench.FIRST_ORDER_CLICHES + workbench.SECOND_ORDER_CLICHES:
+            self.assertNotIn(c, anchors_txt, f'anchors.md: {c}')
+        for n in workbench.AI_COLLAPSED_NAMES:
+            self.assertNotIn(n, anchors_txt, f'anchors.md: {n}')
+        self.assertIsNone(workbench.SYMMETRIC_CLICHE_RE.search(anchors_txt), 'anchors.md: symmetric cliche')
         self.assertIn('references/project/platform.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
         major_minor = '.'.join(workbench.VERSION.split('.')[:2])
         self.assertIn(f'v{major_minor}', (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8'))

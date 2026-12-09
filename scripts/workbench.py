@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional, read-only-on-prose deterministic CLI toolkit for fanqie-workbench v4.0 (Python 3.10+, stdlib only)."""
+"""Optional, read-only-on-prose deterministic CLI toolkit for fanqie-workbench v4.1 (Python 3.10+, stdlib only)."""
 from __future__ import annotations
 
 import argparse
@@ -101,9 +101,9 @@ def build_parser() -> argparse.ArgumentParser:
     s_pack.add_argument('--json', action='store_true', help='输出结构化 JSON（等同 --format json）')
     s_pack.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
 
-    s_ref = sub.add_parser('ref', help='零噪声切片查询 Skill 题材库、技法库与王牌样稿索引')
+    s_ref = sub.add_parser('ref', help='零噪声切片查询 Skill 微型体感库、题材库、技法库与拆书样稿索引')
     s_ref.set_defaults(func=cmd_ref, _no_book=True)
-    s_ref.add_argument('kind', choices=['genre', 'tech', 'example'], help='genre（题材）/ tech（技法症状）/ example（王牌样稿）')
+    s_ref.add_argument('kind', choices=['anchor', 'genre', 'tech', 'example'], help='anchor（冷启动微型体感片）/ genre（题材）/ tech（技法症状）/ example（拆书样稿参考）')
     s_ref.add_argument('query', nargs='?', default='', help='题材、症状、技法或赛道关键词')
     s_ref.add_argument('--list', action='store_true', help='列出全部可选项')
     s_ref.add_argument('--json', action='store_true', help='输出结构化 JSON')

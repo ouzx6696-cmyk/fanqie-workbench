@@ -1,8 +1,8 @@
-# 番茄工作台（Fanqie Workbench v4.0）
+# 番茄工作台（Fanqie Workbench v4.1）
 
 面向前沿 AI Agent 的中文长篇网文创作、审改与百万字工程工作台 Skill。以番茄小说快爽与完读率契约为主战场，兼容稳推、慢燃、叠档、女频、规则怪谈与黑色幽默。
 
-> **核心理念**：用**作品架构层**（三级大纲 + 三层记忆 + 卷末正文重构）撑住百万字不崩，用**纯净写作内核**（设定入肉与反派自利硬防线 + 顶流四大实证引擎 + 150 字跨题材微节律锚 + 9 篇王牌样稿）拉高文学上限，用**软项目管理与精炼确定性小工具箱**把机械活从大模型里卸载出去。
+> **核心理念**：用**作品架构层**（三级大纲 + 幕末连环高潮 + 三层记忆原子锚点 + 卷末正文重构）撑住百万字不崩，用**纯净写作内核**（设定入肉与反派自利硬防线 + 顶流四大实证引擎 + 四槽 200 字冷启动微型体感库 + 跨档分流审改诊所）拉高文学上限，用**软项目管理与精炼确定性小工具箱**把机械活从大模型里卸载出去。
 >
 > 完整的设计思想、三支柱边界原理与演进逻辑见 [DESIGN.md](DESIGN.md)。
 
@@ -12,8 +12,8 @@
 
 | 支柱 | 核心职责 | 文档入口 |
 |---|---|---|
-| **一、作品架构层**<br>`references/architecture/` | 对比选项孵化、立项四问四红灯、番茄包装、卷→幕（含状态合同）→章（含「本场召唤清单」）三级漏斗、静态设定 `###` 切片、三层记忆与卷末以正文为真源的全量重构 | [架构蓝图](references/architecture/blueprint.md) · [长篇记忆](references/architecture/memory.md) |
-| **二、作家写作内核**<br>`references/craft/` | 纯文学与网文手感（零项目管理杂音）：设定入肉与反派自利硬防线、顶流四大实证引擎、150 字跨题材微节律锚、现场写戏与四层知情边界、35 类番茄题材、9 大类症状技法、写后专用审改诊所与 9 篇多声线王牌样稿 | [写作内核](references/craft/voice.md) · [现场写戏](references/craft/scenes.md) · [题材契约](references/craft/genres.md) · [叙事技法](references/craft/techniques.md) · [审改诊所](references/craft/clinic.md) · [品味导读](references/craft/examples/guide.md) |
+| **一、作品架构层**<br>`references/architecture/` | 对比选项孵化、立项四问四红灯、番茄包装、卷→幕（含多元弧线与幕末连环高潮拍位）→章（含「本场召唤清单」）三级漏斗、静态设定 `###` 切片、三层记忆与原子精确锚点、卷末以正文为真源的全量重构 | [架构蓝图](references/architecture/blueprint.md) · [长篇记忆](references/architecture/memory.md) |
+| **二、作家写作内核**<br>`references/craft/` | 纯文学与网文手感（零项目管理杂音）：设定入肉与反派自利硬防线、顶流四大实证引擎、四槽 200 字冷启动微型体感库、幕末连环高潮与三类重场写戏杠杆、35 类番茄题材、9 大类症状技法、写后专用跨档分流审改诊所与 9 篇拆书参考样稿 | [写作内核](references/craft/voice.md) · [微型体感库](references/craft/anchors.md) · [现场写戏](references/craft/scenes.md) · [题材契约](references/craft/genres.md) · [叙事技法](references/craft/techniques.md) · [审改诊所](references/craft/clinic.md) · [品味导读](references/craft/examples/guide.md) |
 | **三、软项目管理与脚手架**<br>`references/project/` + `scripts/` | 7 场景意图路由、轻任务零建档、渐进建档与三层物理隔离、五大长篇作战流、番茄签约/首秀红线、5 个强契约模板与 7 命令纯标准库只读工具箱 | [项目作战流](references/project/playbook.md) · [平台红线](references/project/platform.md) · [workbench.py](scripts/workbench.py) |
 
 ---
@@ -22,7 +22,7 @@
 
 ```text
 fanqie-workbench/
-├── SKILL.md                    # v4.0 7场景意图路由协议 + 4条全局硬底线
+├── SKILL.md                    # v4.1 7场景意图路由协议 + 4条全局硬底线
 ├── DESIGN.md                   # 独立设计白皮书（不参与运行时加载）
 ├── agents/openai.yaml          # OpenAI / Codex 跨宿主元数据
 ├── assets/
@@ -61,7 +61,8 @@ python3 scripts/workbench.py -C 我的小说 init --stage seed
 # 2. 按本场召唤清单一次装配写前上下文（--out 无损落盘并输出 L0-L5 行号索引，防终端截断）
 python3 scripts/workbench.py -C 我的小说 pack C037 --out 草稿/pack_C037.md
 
-# 3. 零噪声切片查询题材库、技法库与王牌样稿（无需 -C）
+# 3. 零噪声切片查询微型体感库、题材库、技法库与拆书样稿（无需 -C）
+python3 scripts/workbench.py ref anchor 喜剧
 python3 scripts/workbench.py ref genre 规则怪谈
 python3 scripts/workbench.py ref tech 开头不抓人
 python3 scripts/workbench.py ref example 规则
