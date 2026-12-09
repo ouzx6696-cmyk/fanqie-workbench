@@ -1,4 +1,4 @@
-"""Modular deterministic toolkit internals for fanqie-workbench v4.1 (stdlib only)."""
+"""Modular deterministic toolkit internals for fanqie-workbench v4.2 (stdlib only)."""
 from .common import (
     AI_COLLAPSED_NAMES,
     FIRST_ORDER_CLICHES,

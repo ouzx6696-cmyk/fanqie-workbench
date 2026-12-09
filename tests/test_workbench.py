@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v4.1 comprehensive deterministic CLI regression suite covering all 7 commands, edge cases, and security guards."""
+"""v4.2 comprehensive deterministic CLI regression suite covering all 6 commands, edge cases, and security guards."""
 from __future__ import annotations
 
 import json
@@ -254,16 +254,15 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertTrue(any('瞬间' in w for w in sh_warns))
             self.assertFalse(any('冒号对白' in w for w in sh_warns))
 
-            # v4.1 Bug #1 & #2 regression: plain prose under ## 三、本书原生品味样段 (no ###) MUST load L0;
-            # unfilled placeholder MUST stay cold_start and point to ref anchor (NOT ref example)
+            # v4.1/v4.2 Bug #1 & #2 regression: plain prose under ## 三、本书原生品味样段 (no ###) MUST load L0;
+            # unfilled placeholder MUST stay cold_start and point to references/anchors.md
             (book / '设定/作品设定.md').write_text(
                 '# 设定\n\n## 三、本书原生品味样段\n\n（待黄金三章定稿后锁定入库）\n',
                 encoding='utf-8',
             )
             r_cs = run_cli('-C', str(book), 'pack', 'C003', '--no-prose')
             self.assertEqual(r_cs.returncode, 0, r_cs.stderr)
-            self.assertIn('ref anchor', r_cs.stderr)
-            self.assertNotIn('ref example', r_cs.stderr)
+            self.assertIn('references/anchors.md', r_cs.stderr)
 
             (book / '设定/作品设定.md').write_text(
                 '# 设定\n\n## 三、本书原生品味样段\n\n'
@@ -275,46 +274,6 @@ class WorkbenchCLITest(unittest.TestCase):
             d_plain_l0 = json.loads(r_plain_l0.stdout)
             self.assertFalse(d_plain_l0['meta']['cold_start'])
             self.assertTrue(any(l['id'] == 'L0_STATIC_STYLE_AND_SCALE' and '三号废泊位' in l['content'] for l in d_plain_l0['layers']))
-
-    def test_ref_precision_and_tech_mixed_hits(self):
-        # v4.1 ref anchor (4 cold-start micro-anchors)
-        ra_list = run_cli('ref', 'anchor', '--list', '--json')
-        self.assertEqual(ra_list.returncode, 0, ra_list.stderr)
-        self.assertEqual(json.loads(ra_list.stdout)['count'], 4)
-        ra_com = run_cli('ref', 'anchor', '喜剧', '--json')
-        self.assertEqual(ra_com.returncode, 0, ra_com.stderr)
-        self.assertEqual(json.loads(ra_com.stdout)['count'], 1)
-        self.assertIn('环保袋', json.loads(ra_com.stdout)['anchors'][0]['body'])
-        self.assertEqual(run_cli('ref', 'anchor', '不存在的体感槽XYZ').returncode, 2)
-
-        # Precision tier-1 matching eliminates cross-genre noise
-        rg = run_cli('ref', 'genre', '规则', '--json')
-        self.assertEqual(rg.returncode, 0, rg.stderr)
-        self.assertEqual(json.loads(rg.stdout)['count'], 1)
-        rg_xh = run_cli('ref', 'genre', '玄幻', '--json')
-        self.assertEqual(json.loads(rg_xh.stdout)['count'], 2)
-
-        re_xy = run_cli('ref', 'example', '悬疑', '--json')
-        self.assertEqual(re_xy.returncode, 0, re_xy.stderr)
-        ex_list = json.loads(re_xy.stdout)['examples']
-        self.assertEqual([e['slug'] for e in ex_list], ['steady-mystery'])
-
-        # Mixed title + row hit in ref tech renders clean separated Markdown with zero duplicates
-        rt_mix = run_cli('ref', 'tech', '反转')
-        self.assertEqual(rt_mix.returncode, 0, rt_mix.stderr)
-        self.assertIn('## 六、揭秘与反转', rt_mix.stdout)
-        self.assertIn('| 技法 | 生效机制 | 适用与失效边界 |', rt_mix.stdout)
-        rt_json = json.loads(run_cli('ref', 'tech', '反转', '--json').stdout)
-        sec_joined = '\n'.join(rt_json['sections'])
-        for row in rt_json['techniques']:
-            self.assertNotIn(row, sec_joined)
-
-        # Querying 症状 populates symptoms, not techniques
-        rt_sym = json.loads(run_cli('ref', 'tech', '症状', '--json').stdout)
-        self.assertGreaterEqual(len(rt_sym['symptoms']), 5)
-        self.assertEqual(rt_sym['techniques'], [])
-        # Unmatched query returns exit 2
-        self.assertEqual(run_cli('ref', 'genre', '不存在的题材XYZ').returncode, 2)
 
     def test_stats_check_hygiene_title_unicode_yaml_and_merge_dirs(self):
         with tempfile.TemporaryDirectory() as tmp:

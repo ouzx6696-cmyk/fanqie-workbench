@@ -1,4 +1,4 @@
-"""Deterministic context compiler (pack) and zero-noise knowledge slicer (ref)."""
+"""Deterministic context compiler (pack) for fanqie-workbench v4.2."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,6 @@ from typing import Any
 
 from .common import (
     FIRST_ORDER_CLICHES,
-    ROOT,
     SECOND_ORDER_CLICHES,
     SYMMETRIC_CLICHE_RE,
     WorkbenchError,
@@ -29,7 +28,6 @@ from .common import (
 
 _ACT_HEADING_SPAN_RE = re.compile(r'第\s*[一二三四五六七八九十百0-9]+\s*幕.*?C(\d{1,5})\s*[-–~～]\s*C(\d{1,5})', re.I)
 _SPAN_RE = re.compile(r'C(\d{1,5})\s*[-–~～]\s*C(\d{1,5})', re.I)
-_LINK_FILE_RE = re.compile(r'\[([^\]]+\.md)\]\(([^)]+\.md)\)')
 _IGNORED_OUTLINE_TAGS = ('旧版', '废弃', '备份', 'backup', 'old')
 _SAMPLE_FO_RE = re.compile('|'.join(re.escape(x) for x in FIRST_ORDER_CLICHES))
 _SAMPLE_SO_RE = re.compile('|'.join(re.escape(x) for x in SECOND_ORDER_CLICHES))
@@ -600,7 +598,7 @@ def cmd_pack(book: Path, args) -> int:
         if active_warnings:
             print('装包校验提示：' + json.dumps(active_warnings, ensure_ascii=False), file=sys.stderr)
         if cold_start:
-            print('冷启动提示：尚未锁定原生品味样段，可运行 ref anchor <赛道> 选读 1 段 200 字纯场景体感片（写前禁加载长样稿）。', file=sys.stderr)
+            print('冷启动提示：尚未锁定原生品味样段，可从 references/anchors.md 仅选读 1 段 200 字纯场景样片。', file=sys.stderr)
         if not state_initialized:
             print('冷启动提示：尚未启用 记忆/状态账.md，黄金三章定稿锁样后运行 init --stage serial 建账。', file=sys.stderr)
         if no_prose:
@@ -614,162 +612,4 @@ def cmd_pack(book: Path, args) -> int:
             + ('｜已触发极长幕降级' if degraded else ''),
             file=sys.stderr,
         )
-    return 0
-
-
-def cmd_ref(args) -> int:
-    """Zero-noise slicer for Skill craft references: anchor / genre / tech / example."""
-    kind = args.kind
-    query = (args.query or '').strip()
-    q_low = query.lower()
-
-    if kind == 'anchor':
-        txt = read(ROOT / 'references' / 'craft' / 'anchors.md')
-        sections = split_markdown_sections(txt, level=2)
-        if args.list or not query:
-            titles = [t for t, _ in sections]
-            print(json.dumps({'count': len(titles), 'anchors': titles}, ensure_ascii=False, indent=2) if args.json else '\n'.join(titles))
-            return 0
-        hits = [(t, b) for t, b in sections if q_low in t.lower()]
-        if not hits:
-            hits = [(t, b) for t, b in sections if q_low in b.lower()]
-        if args.json:
-            print(json.dumps({'query': query, 'count': len(hits), 'anchors': [{'title': t, 'body': b} for t, b in hits]}, ensure_ascii=False, indent=2))
-            return 0
-        if not hits:
-            raise WorkbenchError(f'未匹配到微型体感片「{query}」，可用 ref anchor --list 查看全部四槽')
-        print('\n\n'.join(b for _, b in hits))
-        return 0
-
-    if kind == 'genre':
-        txt = read(ROOT / 'references' / 'craft' / 'genres.md')
-        all_rows = [ln for ln in txt.split('\n') if ln.startswith('| ') and ' · ' in ln]
-        if args.list or not query:
-            names = [ln.split('|')[1].strip() for ln in all_rows]
-            print(json.dumps({'count': len(names), 'genres': names}, ensure_ascii=False, indent=2) if args.json else '\n'.join(names))
-            return 0
-        # Tier 1: match primary genre-name column; fallback to full row only if empty
-        hits = [ln for ln in all_rows if q_low in ln.split('|')[1].lower()]
-        if not hits:
-            hits = [ln for ln in all_rows if q_low in ln.lower()]
-        if args.json:
-            print(json.dumps({'query': query, 'count': len(hits), 'rows': hits}, ensure_ascii=False, indent=2))
-            return 0
-        if not hits:
-            raise WorkbenchError(f'未匹配到题材「{query}」，可用 ref genre --list 查看全部 35 类')
-        print('| 题材与参考节奏 | 核心读者期待（作品承诺） | 可直接开写的场面 | 核心取舍与防腻雷区 |\n|---|---|---|---|\n' + '\n'.join(hits))
-        return 0
-
-    if kind == 'example':
-        guide_path = ROOT / 'references' / 'craft' / 'examples' / 'guide.md'
-        sec1 = extract_h2_section(read(guide_path), '九篇王牌')
-        rows = [ln for ln in sec1.split('\n') if ln.startswith('| [')]
-        parsed: list[dict[str, str]] = []
-        for row in rows:
-            cols = [c.strip() for c in row.strip().strip('|').split('|')]
-            lm = _LINK_FILE_RE.search(cols[0]) if cols else None
-            if lm and len(cols) >= 3:
-                parsed.append({
-                    'slug': Path(lm.group(2)).stem,
-                    'path': f'references/craft/examples/{lm.group(2)}',
-                    'entry': cols[0],
-                    'track': cols[1],
-                    'craft': cols[2],
-                    'raw': row,
-                })
-        if args.list or not query:
-            if args.json:
-                print(json.dumps({'count': len(parsed), 'examples': parsed}, ensure_ascii=False, indent=2))
-            else:
-                for item in parsed:
-                    print(f'{item["slug"]}｜{item["track"]}｜{item["path"]}')
-            return 0
-        # Tier 1: match slug, track, or title entry; fallback to full craft description if empty
-        hits = [
-            it for it in parsed
-            if q_low in it['slug'].lower() or q_low in it['track'].lower() or q_low in it['entry'].lower()
-        ]
-        if not hits:
-            hits = [it for it in parsed if q_low in it['raw'].lower()]
-        if args.json:
-            print(json.dumps({'query': query, 'count': len(hits), 'examples': hits}, ensure_ascii=False, indent=2))
-            return 0
-        if not hits:
-            raise WorkbenchError(f'未匹配到样稿「{query}」，可用 ref example --list 查看全部样稿')
-        print('| 样稿 | 题材与声线 | 值得吸收的核心手艺 |\n|---|---|---|')
-        for it in hits:
-            print(it['raw'])
-        print('\n拆书参考路径（仅作机制学习与事后对照，新书写前冷启动请改用 ref anchor）：' + '、'.join(it['path'] for it in hits))
-        return 0
-
-    # kind == 'tech'
-    txt = read(ROOT / 'references' / 'craft' / 'techniques.md')
-    sections = split_markdown_sections(txt, level=2)
-    if args.list or not query:
-        titles = [t for t, _ in sections]
-        print(json.dumps({'sections': titles}, ensure_ascii=False, indent=2) if args.json else '\n'.join(titles))
-        return 0
-
-    matched_symptoms: list[str] = []
-    matched_sections: list[str] = []
-    matched_rows: list[str] = []
-    covered_rows: set[str] = set()
-    referenced_names: list[str] = []
-
-    for title, body in sections:
-        is_symptom_sec = '按症状' in title
-        if q_low in title.lower():
-            if is_symptom_sec:
-                for ln in body.split('\n'):
-                    if ln.startswith('| ') and not ln.startswith('|---') and '当前症状' not in ln:
-                        matched_symptoms.append(ln)
-            else:
-                matched_sections.append(body)
-                for ln in body.split('\n'):
-                    if ln.startswith('| **'):
-                        covered_rows.add(ln)
-            continue
-        for ln in body.split('\n'):
-            if not ln.startswith('| ') or ln.startswith('|---') or '当前症状' in ln or '生效机制' in ln:
-                continue
-            if q_low in ln.lower():
-                if is_symptom_sec:
-                    matched_symptoms.append(ln)
-                    cols = [c.strip() for c in ln.strip('|').split('|')]
-                    if len(cols) >= 3:
-                        for tok in re.split(r'[、，,；;]+', re.sub(r'\[[^\]]+\]\([^)]+\)', '', cols[2])):
-                            t = tok.strip()
-                            if len(t) >= 2:
-                                referenced_names.append(t)
-                elif ln not in covered_rows:
-                    covered_rows.add(ln)
-                    matched_rows.append(ln)
-
-    if referenced_names:
-        for title, body in sections:
-            if '按症状' in title:
-                continue
-            for ln in body.split('\n'):
-                if ln.startswith('| **') and any(rn in ln for rn in referenced_names) and ln not in covered_rows:
-                    covered_rows.add(ln)
-                    matched_rows.append(ln)
-
-    if args.json:
-        print(json.dumps({
-            'query': query,
-            'symptoms': matched_symptoms,
-            'sections': matched_sections,
-            'techniques': matched_rows,
-        }, ensure_ascii=False, indent=2))
-        return 0
-    if not matched_symptoms and not matched_sections and not matched_rows:
-        raise WorkbenchError(f'未匹配到症状或技法「{query}」，可用 ref tech --list 查看板块')
-    blocks: list[str] = []
-    if matched_symptoms:
-        blocks.append('| 当前症状 | 先判断根因 | 可选机制与去处 |\n|---|---|---|\n' + '\n'.join(matched_symptoms))
-    if matched_sections:
-        blocks.extend(matched_sections)
-    if matched_rows:
-        blocks.append('| 技法 | 生效机制 | 适用与失效边界 |\n|---|---|---|\n' + '\n'.join(matched_rows))
-    print('\n\n'.join(blocks))
     return 0
