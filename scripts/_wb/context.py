@@ -106,7 +106,7 @@ def _infer_act_info(txt: str, target_n: int) -> tuple[int | None, str]:
             m = _SPAN_RE.search(ln)
             if m:
                 lo, hi = int(m.group(1)), int(m.group(2))
-                if lo <= target_n <= hi and (hi - lo) <= 25:
+                if lo <= target_n <= hi and (hi - lo) <= 40:
                     return lo, ''
     # Priority 3: tight span on lines mentioning 幕
     best_width, best_lo = 10**9, None
@@ -115,7 +115,7 @@ def _infer_act_info(txt: str, target_n: int) -> tuple[int | None, str]:
             continue
         for m in _SPAN_RE.finditer(ln):
             lo, hi = int(m.group(1)), int(m.group(2))
-            if lo <= target_n <= hi and (hi - lo) <= 25 and (hi - lo) < best_width:
+            if lo <= target_n <= hi and (hi - lo) <= 40 and (hi - lo) < best_width:
                 best_width, best_lo = hi - lo, lo
     return best_lo, ''
 

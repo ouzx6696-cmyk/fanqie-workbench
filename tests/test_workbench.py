@@ -435,6 +435,69 @@ class WorkbenchCLITest(unittest.TestCase):
                 self.assertEqual(r_sym.returncode, 2)
                 self.assertIn('第一句正文', (book / '正文/C001.md').read_text(encoding='utf-8'))
 
+    def test_builtin_templates_end_to_end_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '模板实测书'
+            r_init = run_cli('-C', str(book), 'init', '--stage', 'serial', '--json')
+            self.assertEqual(r_init.returncode, 0, r_init.stderr)
+
+            # Fill minimal real values directly into generated builtin templates
+            bible_p = book / '设定/作品设定.md'
+            bible_txt = bible_p.read_text(encoding='utf-8')
+            bible_txt = bible_txt.replace(
+                '- 锁定边界（手段物理禁区与代价、战力/写实上限、面板极简口径、全书统一分节符）：',
+                '- 锁定边界：冷库不凭空生粮生水，排热口必须外排，全书统一分节符 ***。',
+            ).replace(
+                '- **唯一换算公式**（纪年、货币、境界或职级序列，全书仅此处锁定一次）：',
+                '- **唯一换算公式**：1 吨纯钢 = 10 单位冷核热容。',
+            ).replace(
+                '### [规则或势力名称]',
+                '### 吞铁排热铁律',
+            ).replace(
+                '- 触发条件与作用范围：',
+                '- 触发条件与作用范围：吞噬金属须保持排风畅通。',
+            )
+            bible_p.write_text(bible_txt, encoding='utf-8')
+
+            cast_p = book / '设定/人物.md'
+            cast_txt = cast_p.read_text(encoding='utf-8').replace(
+                '### [人物姓名]（定位：主角 / 常驻活人搭档 / 首卷贴身宿敌 ｜ 阵营）',
+                '### 许岩（主角）',
+            )
+            cast_p.write_text(cast_txt, encoding='utf-8')
+
+            state_p = book / '记忆/状态账.md'
+            state_txt = state_p.read_text(encoding='utf-8').replace(
+                '- 赛道核心账即时态（承接作品设定中的 1–2 项核心账）：',
+                '- 赛道核心账即时态：一阶冷库 10㎡，距二阶差 15 吨废钢。',
+            )
+            state_p.write_text(state_txt, encoding='utf-8')
+
+            out_p = book / '大纲/全书规划.md'
+            out_txt = out_p.read_text(encoding='utf-8').replace(
+                '  - 出场人物：',
+                '  - 出场人物：许岩',
+            ).replace(
+                '  - 动用规则与器物：',
+                '  - 动用规则与器物：吞铁排热铁律',
+            ).replace(
+                '  - 状态关注：',
+                '  - 状态关注：排热口冒白烟',
+            )
+            out_p.write_text(out_txt, encoding='utf-8')
+
+            rp = run_cli('-C', str(book), 'pack', 'C001', '--json')
+            self.assertEqual(rp.returncode, 0, rp.stderr)
+            pdata = json.loads(rp.stdout)
+            lmap = {x['id']: x['content'] for x in pdata['layers']}
+            self.assertEqual(pdata['meta']['warnings'], {})
+            self.assertIn('冷库不凭空生粮生水', lmap['L0_STATIC_STYLE_AND_SCALE'])
+            self.assertIn('1 吨纯钢 = 10 单位冷核热容', lmap['L0_STATIC_STYLE_AND_SCALE'])
+            self.assertIn('### 吞铁排热铁律', lmap['L3_SUMMONED_LORE_AND_CAST'])
+            self.assertIn('### 许岩（主角）', lmap['L3_SUMMONED_LORE_AND_CAST'])
+            self.assertIn('距二阶差 15 吨废钢', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
+            self.assertIn('### C001', lmap['L5_TARGET_CHAPTER_OUTLINE'])
+
 
 if __name__ == '__main__':
     unittest.main()

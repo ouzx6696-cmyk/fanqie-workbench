@@ -2,11 +2,12 @@
 
 # --- 作品基因 ---
 title: 作品名称
-genre: 题材分类（如：都市脑洞 / 玄幻快爽 / 女频宅斗 / 规则怪谈）
+genre: 题材分类（如：都市脑洞 / 末世纯爽 / 规则副本 / 历史权谋 / 女频拉扯）
+track: 主驱动赛道（滚雪球纯爽 / 分卷升维揭秘 / 规则副本串主线 / 无系统权谋与强情感拉扯）
 perspective: 第三人称限制视角
 rhythm: fast                # fast | steady | slow | layered
-target_chapter_words: 2000  # 均章参考（番茄主力档约 2000 字，稳推/历史 2200-3000 字）
-total_volumes: 3
+target_chapter_words: 2200  # 均章参考（番茄主力档约 2000-2400 字，稳推/历史 2200-3000 字）
+total_volumes: 4
 status: 筹备中              # 筹备中 | 试写中 | 连载中 | 精修中 | 已完本
 
 # --- 工具箱读取字段（workbench.py 自动读取） ---

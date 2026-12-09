@@ -92,13 +92,18 @@ class SkillContractTest(unittest.TestCase):
         craft_txt = (refs / 'craft.md').read_text(encoding='utf-8')
         serial_txt = (refs / 'serial.md').read_text(encoding='utf-8')
         edit_txt = (refs / 'edit.md').read_text(encoding='utf-8')
-        self.assertLessEqual(len(craft_txt), 1950)
-        self.assertLessEqual(len(serial_txt), 2800)
-        self.assertLessEqual(len(edit_txt), 1800)
+        self.assertLessEqual(len(craft_txt), 1900)
+        self.assertLessEqual(len(serial_txt), 3950)
+        self.assertLessEqual(len(edit_txt), 1700)
 
         self.assertIn('视角人物离场，镜头必须跟走', craft_txt)
         self.assertIn('精明对手永远维护自身利益', craft_txt)
         self.assertIn('跨章转述已演剧情一律一句带过', craft_txt)
+        self.assertIn('拒绝单机独角戏', craft_txt)
+        self.assertIn('分卷与平台节点解耦', serial_txt)
+        self.assertIn('四类幕型交替波形', serial_txt)
+        self.assertIn('落盘前必过三核对', serial_txt)
+        self.assertIn('半卷压缩', serial_txt)
         self.assertIn('记忆/归档/', serial_txt)
         self.assertIn('references/serial.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
 
@@ -116,17 +121,26 @@ class SkillContractTest(unittest.TestCase):
             self.assertGreaterEqual(det['han'], 2000, f'{p.name}: too short')
 
         tpl = ROOT / 'assets/templates'
-        self.assertIn('### 第1幕', (tpl / 'outline.md').read_text('utf-8'))
-        self.assertIn('本场召唤清单', (tpl / 'outline.md').read_text('utf-8'))
-        self.assertIn('唯一换算公式', (tpl / 'bible.md').read_text('utf-8'))
-        self.assertIn('本书原生品味样段', (tpl / 'bible.md').read_text('utf-8'))
-        self.assertIn('本幕热态基线', (tpl / 'state.md').read_text('utf-8'))
+        out_tpl = (tpl / 'outline.md').read_text('utf-8')
+        bible_tpl = (tpl / 'bible.md').read_text('utf-8')
+        cast_tpl = (tpl / 'cast.md').read_text('utf-8')
+        state_tpl = (tpl / 'state.md').read_text('utf-8')
+        self.assertIn('### 第1幕', out_tpl)
+        self.assertIn('本场召唤清单', out_tpl)
+        self.assertIn('幕型与玩法标签', out_tpl)
+        self.assertIn('唯一换算公式', bible_tpl)
+        self.assertIn('本书原生品味样段', bible_tpl)
+        self.assertIn('赛道核心账', bible_tpl)
+        self.assertIn('首卷贴身宿敌', cast_tpl)
+        self.assertIn('本幕热态基线', state_tpl)
+        self.assertIn('赛道核心账即时态', state_tpl)
 
     def test_links_lf_and_zero_fossils(self):
         win_pat = re.compile(r'(?:references|scripts|assets|tests)\\')
         runtime_fossil_pat = re.compile(
             r'fanqie-novel-studio-pro|novel\.py|references/(?:workbench|setting|writer|architecture|craft|project)/'
             r'|references/anchors\.md|ref\s+(?:example|genre|tech|anchor)'
+            r'|四齿轮|倒逼锁|跨局铆钉|变量生成矩阵|底盘零件'
         )
         for p in sorted(ROOT.rglob('*')):
             if not p.is_file() or any(part in IGNORED_DIRS for part in p.parts):
