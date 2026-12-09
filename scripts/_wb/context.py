@@ -1,4 +1,4 @@
-"""Deterministic context compiler (pack) for fanqie-workbench v4.2."""
+"""Deterministic context compiler (pack) for fanqie-workbench."""
 from __future__ import annotations
 
 import json
@@ -325,7 +325,7 @@ def _has_real_native_samples(section_text: str) -> bool:
         lines = [ln.strip() for ln in body.split('\n')[1:] if ln.strip() and not ln.strip().startswith('<!--')]
         if lines:
             return True
-    # v4.1: also recognize real prose pasted directly under ## 三、本书原生品味样段 (without ### subheadings)
+    # Also recognize real prose pasted directly under ## 三、本书原生品味样段 (without ### subheadings)
     prose_lines: list[str] = []
     for raw in section_text.split('\n')[1:]:
         s = raw.strip()

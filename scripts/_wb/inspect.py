@@ -216,7 +216,7 @@ def inspect_hygiene(
     q_per_1k = round(q_cnt * 1000.0 / tot_body_han, 2) if tot_body_han else 0.0
     dash_cnt = body.count('——')
 
-    # v4.0: unshackled from numeric paragraph/question/colon-dialogue KPIs; only flag extreme brick walls.
+    # Only flag extreme brick walls rather than enforcing rigid per-paragraph word counts.
     if tot_body_han >= 400 and p_cnt >= 3 and (avg_p > 55.0 or ultra_long_pct > 25.0):
         issues.append({
             'line': 0,

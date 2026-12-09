@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v4.2 comprehensive deterministic CLI regression suite covering all 6 commands, edge cases, and security guards."""
+"""Comprehensive deterministic CLI regression suite covering all 6 commands, edge cases, and security guards."""
 from __future__ import annotations
 
 import json
@@ -218,7 +218,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertLess(dmeta['loaded_han'], dmeta['total_act_han'])
             self.assertEqual(len(dmeta['included_chapters']), 6)
 
-            # v3.1: --no-prose omits full prose body while listing chapter file paths
+            # --no-prose omits full prose body while listing chapter file paths
             r_np = run_cli('-C', str(book), 'pack', 'C003', '--no-prose', '--json')
             self.assertEqual(r_np.returncode, 0, r_np.stderr)
             np_data = json.loads(r_np.stdout)
@@ -229,7 +229,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn('正文/C002.md', np_layers['L1_ACT_EARLIER_PROSE'])
             self.assertEqual(np_layers['L2_PREVIOUS_CHAPTER'], '')
 
-            # v3.1/v3.2: --out writes losslessly inside 草稿/ with exact layer_ranges and blocks writing outside 草稿/
+            # --out writes losslessly inside 草稿/ with exact layer_ranges and blocks writing outside 草稿/
             r_out = run_cli('-C', str(book), 'pack', 'C003', '--out', '草稿/pack_C003.md', '--json')
             self.assertEqual(r_out.returncode, 0, r_out.stderr)
             out_meta = json.loads(r_out.stdout)['meta']
@@ -241,7 +241,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn('<!-- L5_TARGET_CHAPTER_OUTLINE -->', pack_txt)
             self.assertEqual(run_cli('-C', str(book), 'pack', 'C003', '--out', '正文/bad_pack.md').returncode, 2)
 
-            # v4.0: L0 native sample hygiene lint catches 1st/2nd-order cliches while allowing natural colon dialogue
+            # L0 native sample hygiene lint catches 1st/2nd-order cliches while allowing natural colon dialogue
             bible_p = book / '设定/作品设定.md'
             bible_p.write_text(
                 bible_p.read_text(encoding='utf-8')
@@ -254,8 +254,8 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertTrue(any('瞬间' in w for w in sh_warns))
             self.assertFalse(any('冒号对白' in w for w in sh_warns))
 
-            # v4.1/v4.2 Bug #1 & #2 regression: plain prose under ## 三、本书原生品味样段 (no ###) MUST load L0;
-            # unfilled placeholder MUST stay cold_start and point to references/anchors.md
+            # Plain prose under ## 三、本书原生品味样段 (without ###) MUST load L0;
+            # unfilled placeholder MUST stay cold_start without pointing to examples
             (book / '设定/作品设定.md').write_text(
                 '# 设定\n\n## 三、本书原生品味样段\n\n（待黄金三章定稿后锁定入库）\n',
                 encoding='utf-8',
@@ -318,7 +318,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn(('fourth_wall', '第一卷'), {(x['type'], x['match']) for x in hyg_c2})
             self.assertIn(('ai_collapsed_name', '陆沉'), {(x['type'], x['match']) for x in hyg_c2})
 
-            # v4.0: check --hygiene flags 2nd-order repeats while NOT penalizing natural colon dialogue or normal 40-50 han蓄力 paragraphs
+            # check --hygiene flags 2nd-order repeats while allowing natural colon dialogue and normal buildup paragraphs
             rc5 = run_cli('-C', str(book), 'check', 'C005', '--hygiene', '--json')
             self.assertEqual(rc5.returncode, 0, rc5.stderr)
             hyg5 = json.loads(rc5.stdout)['chapters'][0]['hygiene']

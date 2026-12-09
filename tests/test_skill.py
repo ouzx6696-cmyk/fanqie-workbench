@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v4.2 Skill contract suite: minimalist 3-doc + 4 gold-example topology, anti-bloat caps, hygiene, links, LF, zero fossils, stdlib CLI."""
+"""Skill contract suite: 3-doc + 4-example topology, anti-bloat caps, hygiene, links, LF, zero fossils, stdlib CLI."""
 from __future__ import annotations
 
 import ast
@@ -102,8 +102,9 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('记忆/归档/', serial_txt)
         self.assertIn('references/serial.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
 
-        major_minor = '.'.join(workbench.VERSION.split('.')[:2])
-        self.assertIn(f'v{major_minor}', (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8'))
+        openai_yaml = (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8')
+        self.assertIn('fanqie-workbench', openai_yaml)
+        self.assertIn('short_description:', openai_yaml)
 
     def test_gold_examples_hygiene_and_template_contracts(self):
         for p in sorted((ROOT / 'references/examples').glob('*.md')):
@@ -144,7 +145,7 @@ class SkillContractTest(unittest.TestCase):
                     clean = target.split('#', 1)[0]
                     if clean:
                         self.assertTrue((p.parent / clean).resolve().exists(), f'Broken link in {rel}: {target}')
-            if 'tests' not in p.parts and p.name != 'DESIGN.md' and p.suffix.lower() in {'.md', '.py', '.yaml', '.yml', '.txt'}:
+            if 'tests' not in p.parts and p.suffix.lower() in {'.md', '.py', '.yaml', '.yml', '.txt'}:
                 m_f = runtime_fossil_pat.search(p.read_text('utf-8'))
                 self.assertIsNone(m_f, f'Fossil "{m_f.group(0) if m_f else ""}" in {rel}')
 

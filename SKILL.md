@@ -11,7 +11,7 @@ metadata:
   version: "4.2.1"
 ---
 
-# 番茄工作台（v4.2）
+# 番茄工作台
 
 ## 按意图最小加载
 
@@ -32,5 +32,5 @@ metadata:
 ## 全部文档与工具
 
 - **3 份核心文档**：[写作内核](references/craft.md)｜[长篇工程](references/serial.md)｜[审改手术](references/edit.md)
-- **4 篇顶配参考案例**（盲评对标顶流重锻；供品味学习与事后对照，**写前禁载入同题材写手上下文防套壳**）：[悬疑博弈](references/examples/suspense-game.md)｜[荒诞喜剧](references/examples/wild-comedy.md)｜[史诗燃点](references/examples/epic-spark.md)｜[历史权谋](references/examples/history-intrigue.md)
+- **4 篇参考案例**（供品味研读与写后对照；**写前禁载入同题材写手上下文防套壳**）：[悬疑博弈](references/examples/suspense-game.md)｜[荒诞喜剧](references/examples/wild-comedy.md)｜[史诗燃点](references/examples/epic-spark.md)｜[历史权谋](references/examples/history-intrigue.md)
 - **只读工具箱**：[scripts/workbench.py](scripts/workbench.py)（不读源码直调：`init` / `pack` / `stats` / `check` / `split` / `export`）
