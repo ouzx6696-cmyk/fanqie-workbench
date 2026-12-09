@@ -85,7 +85,7 @@ python3 /path/to/scripts/workbench.py ref example 规则
 # 4. 双口径计字、缺章检测与存稿天数推演
 python3 /path/to/scripts/workbench.py -C 我的小说 stats --per-chapter --published C020 --daily 6000
 
-# 5. 机械硬伤快检 + --seams 接缝 + --hygiene 零容忍卫生与段落呼吸 + --merge-dirs 合库预检
+# 5. 机械硬伤快检 + --seams 接缝 + --hygiene 零容忍卫生与极端百字砖块拦截 + --merge-dirs 合库预检
 python3 /path/to/scripts/workbench.py -C 我的小说 check C001-C020 --brief --seams --hygiene
 
 # 6. 流式无损导出纯净 TXT（--preview 仅打印；--overwrite 仅限 导出/；--allow-outside 允许外部路径）

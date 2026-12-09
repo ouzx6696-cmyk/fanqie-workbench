@@ -2,7 +2,7 @@
 
 面向前沿 AI Agent 的中文长篇网文创作、审改与百万字工程工作台 Skill。以番茄小说快爽与完读率契约为主战场，兼容稳推、慢燃、叠档、女频、规则怪谈与黑色幽默。
 
-> **核心理念**：用**作品架构层**（三级大纲 + 三层记忆 + 卷末正文重构）撑住百万字不崩，用**纯净写作内核**（设定入肉 + 活人四钥匙 + 9 篇王牌样稿）拉高文学上限，用**软项目管理与精炼确定性小工具箱**把机械活从大模型里卸载出去。
+> **核心理念**：用**作品架构层**（三级大纲 + 三层记忆 + 卷末正文重构）撑住百万字不崩，用**纯净写作内核**（设定入肉与反派自利硬防线 + 顶流四大实证引擎 + 150 字跨题材微节律锚 + 9 篇王牌样稿）拉高文学上限，用**软项目管理与精炼确定性小工具箱**把机械活从大模型里卸载出去。
 >
 > 完整的设计思想、三支柱边界原理与演进逻辑见 [DESIGN.md](DESIGN.md)。
 
@@ -13,7 +13,7 @@
 | 支柱 | 核心职责 | 文档入口 |
 |---|---|---|
 | **一、作品架构层**<br>`references/architecture/` | 对比选项孵化、立项四问四红灯、番茄包装、卷→幕（含状态合同）→章（含「本场召唤清单」）三级漏斗、静态设定 `###` 切片、三层记忆与卷末以正文为真源的全量重构 | [架构蓝图](references/architecture/blueprint.md) · [长篇记忆](references/architecture/memory.md) |
-| **二、作家写作内核**<br>`references/craft/` | 纯文学与网文手感（零项目管理杂音）：设定入肉四律、活人四钥匙、现场写戏与四层知情边界、35 类番茄题材、9 大类症状技法、写后专用审改诊所与 9 篇多声线王牌样稿 | [写作内核](references/craft/voice.md) · [现场写戏](references/craft/scenes.md) · [题材契约](references/craft/genres.md) · [叙事技法](references/craft/techniques.md) · [审改诊所](references/craft/clinic.md) · [品味导读](references/craft/examples/guide.md) |
+| **二、作家写作内核**<br>`references/craft/` | 纯文学与网文手感（零项目管理杂音）：设定入肉与反派自利硬防线、顶流四大实证引擎、150 字跨题材微节律锚、现场写戏与四层知情边界、35 类番茄题材、9 大类症状技法、写后专用审改诊所与 9 篇多声线王牌样稿 | [写作内核](references/craft/voice.md) · [现场写戏](references/craft/scenes.md) · [题材契约](references/craft/genres.md) · [叙事技法](references/craft/techniques.md) · [审改诊所](references/craft/clinic.md) · [品味导读](references/craft/examples/guide.md) |
 | **三、软项目管理与脚手架**<br>`references/project/` + `scripts/` | 7 场景意图路由、轻任务零建档、渐进建档与三层物理隔离、五大长篇作战流、番茄签约/首秀红线、5 个强契约模板与 7 命令纯标准库只读工具箱 | [项目作战流](references/project/playbook.md) · [平台红线](references/project/platform.md) · [workbench.py](scripts/workbench.py) |
 
 ---
@@ -29,9 +29,9 @@ fanqie-workbench/
 │   ├── icon.svg
 │   └── templates/              # 5 个与脚本双向契约对齐的正交模板
 ├── references/
-│   ├── architecture/           # 结构一：架构蓝图与长篇三层记忆
-│   ├── craft/                  # 结构二：纯净写作内核、题材、技法、诊所与 9 篇样稿
-│   └── project/                # 结构三：软项目管理作战流与平台红线
+│   ├── architecture/           # 支柱一：架构蓝图与长篇三层记忆
+│   ├── craft/                  # 支柱二：纯净写作内核、题材、技法、诊所与 9 篇样稿
+│   └── project/                # 支柱三：软项目管理作战流与平台红线
 ├── scripts/
 │   ├── workbench.py            # 极薄 CLI 入口（Python 3.10+ 纯标准库，零外部依赖）
 │   └── _wb/                    # 4 个高内聚确定性模块（common / inspect / context / io_ops）

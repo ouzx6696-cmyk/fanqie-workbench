@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional, read-only-on-prose deterministic CLI toolkit for fanqie-workbench v3.0 (Python 3.10+, stdlib only)."""
+"""Optional, read-only-on-prose deterministic CLI toolkit for fanqie-workbench v4.0 (Python 3.10+, stdlib only)."""
 from __future__ import annotations
 
 import argparse

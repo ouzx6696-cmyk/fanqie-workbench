@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v3.0 Skill contract suite: topology, SSOT, example hygiene, links, LF, zero fossils, and stdlib-only CLI."""
+"""v4.0 Skill contract suite: topology, SSOT, example hygiene, links, LF, zero fossils, and stdlib-only CLI."""
 from __future__ import annotations
 
 import ast
@@ -97,6 +97,8 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('视角人物离场，镜头必须跟走', voice_txt)
         self.assertIn('反派自利铁律', voice_txt)
         self.assertIn('references/project/platform.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
+        major_minor = '.'.join(workbench.VERSION.split('.')[:2])
+        self.assertIn(f'v{major_minor}', (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8'))
 
     def test_genres_example_sync_and_template_contracts(self):
         genres = (ROOT / 'references/craft/genres.md').read_text(encoding='utf-8')
@@ -177,7 +179,7 @@ class SkillContractTest(unittest.TestCase):
             self.assertEqual(third_party, [], f'Non-stdlib import in {py.name}: {third_party}')
 
         script_path = ROOT / 'scripts/workbench.py'
-        res = subprocess.run([sys.executable, str(script_path), '--help'], capture_output=True, text=True, encoding='utf-8')
+        res = subprocess.run([sys.executable, '-B', str(script_path), '--help'], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn(f'v{workbench.VERSION}', res.stdout)
         self.assertIn('退出码约定', res.stdout)

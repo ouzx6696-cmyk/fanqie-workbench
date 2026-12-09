@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v3.0 comprehensive deterministic CLI regression suite covering all 7 commands, edge cases, and security guards."""
+"""v4.0 comprehensive deterministic CLI regression suite covering all 7 commands, edge cases, and security guards."""
 from __future__ import annotations
 
 import json
