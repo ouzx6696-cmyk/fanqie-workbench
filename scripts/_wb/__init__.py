@@ -1,12 +1,14 @@
 """Modular deterministic toolkit internals for fanqie-workbench (stdlib only)."""
-from .common import RESIDUE, ROOT, VERSION, WorkbenchError
+from .common import RESIDUE, ROOT, SCHEMA_VERSION, VERSION, WorkbenchError
 from .inspect import check_chapter, inspect_hygiene
 from .io_ops import parse_raw_txt_chapters
 from .rules import (
     AI_COLLAPSED_NAMES,
+    AI_TONE_PATTERNS,
     ALL_DIAGNOSTIC_CODES,
     BOOK_CONFIG_KEYS,
     FIRST_ORDER_CLICHES,
+    FIRST_ORDER_PATTERNS,
     FOURTH_WALL_RE,
     HYGIENE_CODES,
     SECOND_ORDER_CLICHES,
@@ -16,13 +18,16 @@ from .rules import (
 
 __all__ = [
     'AI_COLLAPSED_NAMES',
+    'AI_TONE_PATTERNS',
     'ALL_DIAGNOSTIC_CODES',
     'BOOK_CONFIG_KEYS',
     'FIRST_ORDER_CLICHES',
+    'FIRST_ORDER_PATTERNS',
     'FOURTH_WALL_RE',
     'HYGIENE_CODES',
     'RESIDUE',
     'ROOT',
+    'SCHEMA_VERSION',
     'SECOND_ORDER_CLICHES',
     'SYMMETRIC_CLICHE_RE',
     'VERSION',

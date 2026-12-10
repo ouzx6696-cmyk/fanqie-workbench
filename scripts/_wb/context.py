@@ -9,6 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from .common import (
+    SCENE_BREAK_RE,
+    SCHEMA_VERSION,
+    SEPARATOR_LINE_RE,
     WorkbenchError,
     chinese,
     cid,
@@ -16,6 +19,7 @@ from .common import (
     extract_h2_section,
     in_book,
     load_book_config,
+    normalize_digits,
     read,
     resolve_chapters_dir,
     scan_chapters,
@@ -23,7 +27,7 @@ from .common import (
     split_title,
 )
 from .rules import (
-    FIRST_ORDER_CLICHES,
+    FIRST_ORDER_PATTERNS,
     L0_SAMPLE_AVG_PARA_MAX,
     L0_SAMPLE_STRUCT_MIN,
     SECOND_ORDER_CLICHES,
@@ -31,12 +35,21 @@ from .rules import (
     SYMMETRIC_CLICHE_RE,
 )
 
-_ACT_HEADING_SPAN_RE = re.compile(r'第\s*[一二三四五六七八九十百0-9]+\s*幕.*?C(\d{1,5})\s*[-–~～]\s*C(\d{1,5})', re.I)
+_ACT_HEADING_SPAN_RE = re.compile(
+    r'第\s*[一二三四五六七八九十百0-9]+\s*幕.*?(?:C(\d{1,5})\s*[-–~～]\s*C(\d{1,5})|第\s*(\d{1,5})\s*[-–~～]\s*(\d{1,5})\s*章)',
+    re.I,
+)
+_ANY_ACT_HEADING_RE = re.compile(r'^(#{1,6})\s+(第\s*[一二三四五六七八九十百0-9]+\s*幕.*)$', re.M)
 _SPAN_RE = re.compile(r'C(\d{1,5})\s*[-–~～]\s*C(\d{1,5})', re.I)
 _IGNORED_OUTLINE_TAGS = ('旧版', '废弃', '备份', 'backup', 'old')
-_SAMPLE_FO_RE = re.compile('|'.join(re.escape(x) for x in FIRST_ORDER_CLICHES))
-_SAMPLE_SO_RE = re.compile('|'.join(re.escape(x) for x in SECOND_ORDER_CLICHES))
+_SAMPLE_FO_RE = re.compile('|'.join(FIRST_ORDER_PATTERNS))
+_SAMPLE_SO_RE = re.compile('|'.join(re.escape(x) for x in sorted(SECOND_ORDER_CLICHES, key=len, reverse=True)))
 _NEW_FS_RE = re.compile(r'([A-Za-z]+\d+)\s*[（(][^）)]*(?:新埋|新建|首埋|新设)[^）)]*[）)]')
+_AUTHOR_NOTE_TAIL_RE = re.compile(
+    r'^(?:PS|P\.S\.|ps|作者有话说|作者的话|求(?:月票|推荐票|催更|助力|打赏|好评|书架)|'
+    r'(?:第[一二三四五六七八九十0-9]+更|加更|爆更|今日(?:第|已)|感谢.*?(?:打赏|礼物|助力)))',
+    re.I,
+)
 
 
 def _clean_manifest_tokens(raw: str) -> list[str]:
@@ -52,37 +65,49 @@ def _clean_manifest_tokens(raw: str) -> list[str]:
     return tokens
 
 
-def _parse_manifest(block: str) -> dict[str, Any]:
-    manifest: dict[str, Any] = {'characters': [], 'rules': [], 'foreshadowing': [], 'foreshadowing_new': [], 'state_focus': ''}
+def _parse_manifest(block: str) -> tuple[dict[str, Any], bool, bool]:
+    """Parse chapter manifest block. Returns (manifest, saw_manifest_section, saw_any_label)."""
+    manifest: dict[str, Any] = {
+        'characters': [], 'rules': [], 'foreshadowing': [], 'foreshadowing_new': [], 'state_focus': ''
+    }
     expanded: list[str] = []
+    saw_manifest_section = False
     for line in block.split('\n'):
-        if '本场召唤清单' in line:
-            parts = re.split(r'本场召唤清单[^：:]*[：:]', line, maxsplit=1)
+        if '召唤清单' in line:
+            saw_manifest_section = True
+            parts = re.split(r'召唤清单[^：:]*[：:]', line, maxsplit=1)
             if len(parts) == 2 and parts[1].strip():
                 expanded.extend(re.split(r'[｜|]', parts[1]))
             continue
         expanded.append(line)
 
+    saw_any_label = False
     for line in expanded:
         s = line.strip().lstrip('-*• ').strip()
         if not s:
             continue
         m = re.match(
-            r'^(?:`|\*\*)?(出场人物|动用规则与器物|动用规则|关联伏笔\s*ID|关联伏笔|状态关注项|状态关注)(?:`|\*\*)?\s*[：:\s]\s*(.+)$',
+            r'^(?:`|\*\*)?'
+            r'(出场人物|出场角色|登场人物|登场角色|本场人物|人物'
+            r'|动用规则与器物|动用规则|规则与器物|动用器物|关联规则'
+            r'|关联伏笔\s*ID|关联伏笔|伏笔\s*ID|伏笔'
+            r'|状态关注项|状态关注|关注状态)'
+            r'(?:`|\*\*)?\s*[：:\s]\s*(.+)$',
             s,
             re.I,
         )
         if not m:
             continue
+        saw_any_label = True
         label = m.group(1).strip()
         val = m.group(2).strip().strip('*').strip()
         if not val:
             continue
-        if label.startswith('出场人物'):
+        if label in ('出场人物', '出场角色', '登场人物', '登场角色', '本场人物', '人物'):
             manifest['characters'].extend(_clean_manifest_tokens(val))
-        elif label.startswith('动用规则'):
+        elif label in ('动用规则与器物', '动用规则', '规则与器物', '动用器物', '关联规则'):
             manifest['rules'].extend(_clean_manifest_tokens(val))
-        elif label.startswith('关联伏笔'):
+        elif label.startswith(('关联伏笔', '伏笔')):
             for nm in _NEW_FS_RE.finditer(val):
                 manifest['foreshadowing_new'].append(nm.group(1))
             ids = []
@@ -90,39 +115,66 @@ def _parse_manifest(block: str) -> dict[str, Any]:
                 fid = re.match(r'^([A-Za-z]+\d+)', tok)
                 ids.append(fid.group(1) if fid else tok)
             manifest['foreshadowing'].extend(ids)
-        elif label.startswith('状态关注'):
+        elif label.startswith(('状态关注', '关注状态')):
             manifest['state_focus'] = (manifest['state_focus'] + '；' + val).strip('；')
-    return manifest
+    return manifest, saw_manifest_section, saw_any_label
 
 
-def _infer_act_info(txt: str, target_n: int) -> tuple[int | None, str]:
-    """Resolve (act_start, act_outline_block) deterministically from ### 第X幕 or ## 二 gear table."""
+def _infer_act_info(txt: str, target_n: int) -> tuple[int | None, str, str | None]:
+    """Resolve (act_start, act_outline_block, structure_warning) deterministically."""
+    norm_txt = normalize_digits(txt)
     # Priority 1: explicit ### 第X幕 heading spans
-    for title, body in split_markdown_sections(txt, level=3):
+    for title, body in split_markdown_sections(norm_txt, level=3):
         m = _ACT_HEADING_SPAN_RE.search(title)
         if m:
-            lo, hi = int(m.group(1)), int(m.group(2))
+            lo = int(m.group(1) or m.group(3))
+            hi = int(m.group(2) or m.group(4))
             if lo <= target_n <= hi:
-                return lo, body
-    # Priority 2: act gear table rows under ## 二
-    sec2 = extract_h2_section(txt, '分幕', '单卷卷纲')
+                warn = None
+                if m.group(3):
+                    warn = f'幕标题章区建议统一为（C{lo:03d}-C{hi:03d}）格式（当前为「{title}」）'
+                return lo, body, warn
+
+    # Diagnostic check: wrong heading level for act title (e.g. ## 第1幕 or #### 第1幕)
+    wrong_lv_warn: str | None = None
+    for am in _ANY_ACT_HEADING_RE.finditer(norm_txt):
+        hashes, heading_txt = am.group(1), am.group(2)
+        if len(hashes) != 3:
+            sm = _ACT_HEADING_SPAN_RE.search(heading_txt)
+            if sm:
+                lo = int(sm.group(1) or sm.group(3))
+                hi = int(sm.group(2) or sm.group(4))
+                if lo <= target_n <= hi:
+                    wrong_lv_warn = f'幕标题「{hashes} {heading_txt}」层级误写，pack 要求必须使用 ###（三级标题）'
+                    break
+
+    # Priority 2: act gear table rows under ## 二 / ## 单卷分幕
+    sec2 = extract_h2_section(norm_txt, '分幕', '单卷卷纲')
     for ln in sec2.split('\n'):
         if ln.strip().startswith('|') and '幕' in ln:
             m = _SPAN_RE.search(ln)
             if m:
                 lo, hi = int(m.group(1)), int(m.group(2))
                 if lo <= target_n <= hi and (hi - lo) <= 40:
-                    return lo, ''
+                    return lo, '', wrong_lv_warn or f'未找到覆盖 {cid(target_n)} 的 ### 第X幕 幕纲合同（已由分幕表兜底起算 {cid(lo)}）'
+
     # Priority 3: tight span on lines mentioning 幕
     best_width, best_lo = 10**9, None
-    for ln in txt.split('\n'):
+    for ln in norm_txt.split('\n'):
         if '幕' not in ln:
             continue
         for m in _SPAN_RE.finditer(ln):
             lo, hi = int(m.group(1)), int(m.group(2))
             if lo <= target_n <= hi and (hi - lo) <= 40 and (hi - lo) < best_width:
                 best_width, best_lo = hi - lo, lo
-    return best_lo, ''
+
+    if best_lo is not None:
+        return best_lo, '', wrong_lv_warn or f'未找到覆盖 {cid(target_n)} 的 ### 第X幕 幕纲合同（请检查幕标题层级与章区范围）'
+    if wrong_lv_warn:
+        return None, '', wrong_lv_warn
+    if _ANY_ACT_HEADING_RE.search(norm_txt):
+        return None, '', f'大纲中的幕标题章区未覆盖 {cid(target_n)}，已回退为向前 6 章'
+    return None, '', None
 
 
 def _chapter_heading_re(n: int) -> re.Pattern[str]:
@@ -132,14 +184,25 @@ def _chapter_heading_re(n: int) -> re.Pattern[str]:
     )
 
 
+def _find_wrong_level_chapter_heading(candidates: list[Path], target_n: int) -> str | None:
+    ch_re = _chapter_heading_re(target_n)
+    for p in candidates:
+        txt = normalize_digits(read(p))
+        for ln in txt.split('\n'):
+            hm = re.match(r'^(#{1,6})\s+(.+)$', ln)
+            if hm and len(hm.group(1)) != 3 and ch_re.match(hm.group(2).strip()):
+                return f'{cid(target_n)} 章纲标题在 {p.name} 中误写为「{hm.group(1)}」，pack 要求必须使用 ###（三级标题）'
+    return None
+
+
 def _find_chapter_outline(
     book: Path, target_n: int, outline_arg: str | None
-) -> tuple[Path | None, str, int | None, str, str]:
+) -> tuple[Path | None, str, int | None, str, str, list[str]]:
     candidates: list[Path] = []
     if outline_arg:
         p = in_book(book, outline_arg)
         if not p.is_file():
-            raise WorkbenchError(f'大纲文件不存在：{outline_arg}')
+            raise WorkbenchError(f'大纲文件不存在：{outline_arg}', code='outline_not_found', exit_code=2)
         candidates = [p]
     else:
         out_dir = book / '大纲'
@@ -154,10 +217,13 @@ def _find_chapter_outline(
     for p in candidates:
         txt = read(p)
         for h_title, body in split_markdown_sections(txt, level=3):
-            if ch_re.match(h_title):
-                act_start, act_block = _infer_act_info(txt, target_n)
-                return p, body, act_start, act_block, txt
-    return None, '', None, '', ''
+            if ch_re.match(normalize_digits(h_title)):
+                act_start, act_block, act_warn = _infer_act_info(txt, target_n)
+                struct_warns = [act_warn] if act_warn else []
+                return p, body, act_start, act_block, txt, struct_warns
+
+    wrong_lv = _find_wrong_level_chapter_heading(candidates, target_n)
+    return None, '', None, '', '', ([wrong_lv] if wrong_lv else [])
 
 
 def _extract_chapter_brief(outline_txt: str, chapter_n: int) -> str:
@@ -165,7 +231,7 @@ def _extract_chapter_brief(outline_txt: str, chapter_n: int) -> str:
         return ''
     ch_re = _chapter_heading_re(chapter_n)
     for h_title, body in split_markdown_sections(outline_txt, level=3):
-        if not ch_re.match(h_title):
+        if not ch_re.match(normalize_digits(h_title)):
             continue
         for ln in body.split('\n')[1:]:
             s = ln.strip().lstrip('-*• ').strip()
@@ -176,8 +242,28 @@ def _extract_chapter_brief(outline_txt: str, chapter_n: int) -> str:
     return ''
 
 
+def _extract_meaningful_tail(body_txt: str, max_chars: int = 80) -> str:
+    """Extract last 1-2 meaningful prose lines, skipping separators and author notes."""
+    good_lines: list[str] = []
+    for raw in body_txt.split('\n'):
+        s = raw.strip()
+        if not s:
+            continue
+        if SEPARATOR_LINE_RE.match(s) or SCENE_BREAK_RE.match(s):
+            continue
+        if _AUTHOR_NOTE_TAIL_RE.match(s) and len(s) <= 120:
+            continue
+        if count_han(s) < 4:
+            continue
+        good_lines.append(s)
+    if not good_lines:
+        return ''
+    joined = ' / '.join(good_lines[-2:]) if len(good_lines) >= 2 and len(good_lines[-1]) < 24 else good_lines[-1]
+    return joined[:max_chars]
+
+
 def _match_sections(sections: list[tuple[str, str]], tokens: list[str]) -> tuple[list[str], list[str]]:
-    """Three-tier matching: exact base/title -> substring in base -> substring in title."""
+    """Three-tier matching: exact base/title -> substring in base (len>=2) -> substring in title (len>=2)."""
     bases = [re.split(r'[（(\s]', title, maxsplit=1)[0] for title, _ in sections]
     matched, missing, seen = [], [], set()
     for tok in tokens:
@@ -186,12 +272,12 @@ def _match_sections(sections: list[tuple[str, str]], tokens: list[str]) -> tuple
             if tok == bases[idx] or tok == title:
                 hit_idx = idx
                 break
-        if hit_idx is None:
+        if hit_idx is None and len(tok) >= 2:
             for idx, base in enumerate(bases):
                 if tok in base:
                     hit_idx = idx
                     break
-        if hit_idx is None:
+        if hit_idx is None and len(tok) >= 2:
             for idx, (title, _) in enumerate(sections):
                 if tok in title:
                     hit_idx = idx
@@ -230,8 +316,8 @@ def _match_table_rows(
             first_col = cells[0] if cells else ''
             if first_col.lower() == tok_low or (id_pat is not None and id_pat.search(first_col)):
                 hit_rows.append(row)
-        # Tier 2: substring in first column (non-ID mode)
-        if not hit_rows and not id_mode:
+        # Tier 2: substring in first column (non-ID mode, len >= 2 to prevent single-char false match)
+        if not hit_rows and not id_mode and len(tok) >= 2:
             for row in data_rows:
                 cells = [c.strip() for c in row.strip().strip('|').split('|')]
                 first_col = cells[0] if cells else ''
@@ -265,10 +351,7 @@ def _extract_h2_preamble(section_text: str) -> str:
 
 
 def _strip_empty_fields(section_text: str) -> str:
-    """Drop unfilled template bullets (`- 字段：` with no value and no indented children).
-
-    Returns '' when only headings remain, so blank templates never leak noise into the pack.
-    """
+    """Drop unfilled template bullets (`- 字段：` with no value and no indented children)."""
     if not section_text:
         return ''
     lines = section_text.split('\n')
@@ -366,7 +449,6 @@ def _has_real_native_samples(section_text: str) -> bool:
         lines = [ln.strip() for ln in body.split('\n')[1:] if ln.strip() and not ln.strip().startswith('<!--')]
         if lines:
             return True
-    # Also recognize real prose pasted directly under ## 三、本书原生品味样段 (without ### subheadings)
     prose_lines: list[str] = []
     for raw in section_text.split('\n')[1:]:
         s = raw.strip()
@@ -394,7 +476,6 @@ def _lint_native_samples(section_text: str) -> list[str]:
         notes.append(f'L0样段含对称解释句（{sym[0]}），易全书放大')
     if so:
         notes.append(f'L0样段含二阶套词（{"、".join(so)}），易被后续章节高频复读')
-    # v5.0 L0 vitality guard: warn if native taste anchor itself is brick-heavy or dehydrated
     sample_paras = [count_han(ln.strip()) for ln in body.split('\n') if count_han(ln.strip()) >= 8]
     sample_han = sum(sample_paras)
     if sample_han >= 120 and sample_paras:
@@ -412,13 +493,13 @@ def _write_pack_out(book: Path, out_arg: str, content: str) -> Path:
     raw_out = Path(out_arg).expanduser()
     unresolved = raw_out if raw_out.is_absolute() else (book / raw_out)
     if unresolved.is_symlink():
-        raise WorkbenchError(f'禁止通过符号链接写入装包文件：{out_arg}')
+        raise WorkbenchError(f'禁止通过符号链接写入装包文件：{out_arg}', code='symlink_blocked', exit_code=2)
     dest = in_book(book, out_arg)
     drafts_root = (book / '草稿').resolve()
     if not dest.is_relative_to(drafts_root) or dest == drafts_root:
-        raise WorkbenchError(f'pack --out 仅允许写入作品目录 草稿/ 下的暂存文件：{out_arg}')
+        raise WorkbenchError(f'pack --out 仅允许写入作品目录 草稿/ 下的暂存文件：{out_arg}', code='invalid_dest', exit_code=2)
     if dest.is_dir():
-        raise WorkbenchError(f'目标装包路径被同名目录占用：{out_arg}')
+        raise WorkbenchError(f'目标装包路径被同名目录占用：{out_arg}', code='path_conflict', exit_code=2)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f'.{dest.name}.{os.getpid()}.tmp')
     tmp_created = False
@@ -434,42 +515,59 @@ def _write_pack_out(book: Path, out_arg: str, content: str) -> Path:
     return dest
 
 
+def _estimate_tokens(text: str) -> int:
+    """Conservative Chinese/mixed token estimate (~0.95 token per char)."""
+    return int(round(len(text) * 0.95))
+
+
 def cmd_pack(book: Path, args) -> int:
     """Deterministic JIT Context Compiler aligned with KV-cache monotonic prefix order."""
+    want_json = bool(getattr(args, 'json', False))
     target_n = args.chapter
     if target_n < 1:
-        raise WorkbenchError('目标章号须从 1 开始（如 C001）')
+        raise WorkbenchError('目标章号须从 1 开始（如 C001）', code='invalid_args', exit_code=2)
     if args.act_start is not None and args.act_start < 1:
-        raise WorkbenchError('本幕起始章号须从 1 开始（如 C001）')
+        raise WorkbenchError('本幕起始章号须从 1 开始（如 C001）', code='invalid_args', exit_code=2)
 
     cfg = load_book_config(book, disabled=getattr(args, 'no_config', False))
     directory = resolve_chapters_dir(args, cfg)
     prose_folder = in_book(book, directory)
-    outline_path, chapter_outline, inferred_act_start, act_outline, outline_txt = _find_chapter_outline(
+    outline_path, chapter_outline, inferred_act_start, act_outline, outline_txt, struct_warns = _find_chapter_outline(
         book, target_n, args.outline
     )
     act_start = args.act_start if args.act_start is not None else (inferred_act_start or max(1, target_n - 6))
     if act_start > target_n:
         act_start = target_n
 
-    manifest = _parse_manifest(chapter_outline) if chapter_outline else {
-        'characters': [], 'rules': [], 'foreshadowing': [], 'foreshadowing_new': [], 'state_focus': ''
-    }
-    if not chapter_outline:
-        outline_warn = [f'未在 大纲/ 中找到 {cid(target_n)} 的章纲切片，请先在构盘态排本幕单章轻章纲']
-    elif not _extract_chapter_brief(outline_txt, target_n):
-        outline_warn = [f'{cid(target_n)} 章纲切片的「核心主戏」尚未填写']
+    if chapter_outline:
+        manifest, saw_manifest_sec, saw_any_label = _parse_manifest(chapter_outline)
     else:
-        outline_warn = []
+        manifest = {'characters': [], 'rules': [], 'foreshadowing': [], 'foreshadowing_new': [], 'state_focus': ''}
+        saw_manifest_sec, saw_any_label = False, False
+
+    outline_warn: list[str] = []
+    if not chapter_outline:
+        outline_warn.append(f'未在 大纲/ 中找到 {cid(target_n)} 的章纲切片，请先在构盘态排本幕单章轻章纲')
+    elif not _extract_chapter_brief(outline_txt, target_n):
+        outline_warn.append(f'{cid(target_n)} 章纲切片的「核心主戏」尚未填写')
+
+    manifest_warn: list[str] = []
+    if chapter_outline and saw_manifest_sec and not saw_any_label:
+        manifest_warn.append(
+            f'{cid(target_n)} 章纲包含召唤清单但未解析出有效标签，请检查标签名（出场人物/动用规则与器物/关联伏笔/状态关注）'
+        )
+
     warnings: dict[str, list[str]] = {
         'missing_outline': outline_warn,
+        'structure_drift': struct_warns,
+        'empty_manifest': manifest_warn,
         'missing_characters': [],
         'missing_rules': [],
         'missing_foreshadowing': [],
         'sample_hygiene': [],
     }
 
-    # L0_BOOK_CONSTANTS (locked boundaries + world scale preamble + native samples) & L3 summoned rules
+    # L0_BOOK_CONSTANTS & L3 summoned rules
     creative_genes = ''
     locked_boundaries = ''
     scale_preamble = ''
@@ -512,7 +610,7 @@ def cmd_pack(book: Path, args) -> int:
     elif manifest['characters']:
         warnings['missing_characters'] = list(manifest['characters'])
 
-    # L1_ACT_STATE (act contract + hot state + recent irreversible log + latest snapshot) & L3 summoned foreshadowing
+    # L1_ACT_STATE & L3 summoned foreshadowing
     hot_state = ''
     irreversible_log = ''
     latest_snapshot = ''
@@ -537,37 +635,60 @@ def cmd_pack(book: Path, args) -> int:
         new_fs_low = {t.lower() for t in manifest.get('foreshadowing_new', [])}
         warnings['missing_foreshadowing'] = [t for t in manifest['foreshadowing'] if t.lower() not in new_fs_low]
 
-    # L2_ACT_PROSE: monotonic append-only prose in current act (no moving boundary comment)
+    l0_content = '\n\n'.join(x for x in [creative_genes, locked_boundaries, scale_preamble, native_samples] if x)
+    l1_state_parts = [_strip_empty_fields(act_outline), hot_state, irreversible_log, latest_snapshot]
+    l1_content = '\n\n'.join(x for x in l1_state_parts if x)
+    l3_summoned_parts = summoned_rules + summoned_chars + (['\n'.join(summoned_foreshadow)] if summoned_foreshadow else [])
+    l3_content = '\n\n'.join(x for x in l3_summoned_parts if x)
+
+    # L2_ACT_PROSE: progressive degradation from act start under --max-act-han & optional --budget-tokens
     no_prose = bool(getattr(args, 'no_prose', False))
     act_chapters: list[tuple[int, str, int, str, str]] = []  # (n, cid, han, raw_text, rel_path)
+    total_book_chapters = 0
     if prose_folder.is_dir():
-        ch_map, _, folder_rel = scan_chapters(book, directory, None, start_from_one=False, allow_empty=True)
+        ch_map, _, folder_rel = scan_chapters(
+            book, directory, None, start_from_one=False, allow_empty=True, quiet_ignored=want_json
+        )
+        total_book_chapters = len(ch_map)
         min_ch = act_start - 1 if target_n == act_start and act_start > 1 else act_start
         for n in sorted(ch_map):
             if min_ch <= n < target_n:
                 p_ch = ch_map[n]
                 rel_p = f'{folder_rel}/{p_ch.name}' if folder_rel != '.' else p_ch.name
                 raw_t = read(p_ch).strip()
-                _, body_t, _ = split_title(raw_t)
+                _, body_t, _ = split_title(raw_t, expected_n=n)
                 act_chapters.append((n, cid(n), count_han(body_t), raw_t, rel_p))
 
     total_act_han = sum(x[2] for x in act_chapters)
+    budget_tokens = getattr(args, 'budget_tokens', None)
+    fixed_tokens = _estimate_tokens(l0_content + l1_content + l3_content + chapter_outline)
+
+    def _over_budget(kept: list[tuple[int, str, int, str, str]]) -> bool:
+        if sum(x[2] for x in kept) > args.max_act_han:
+            return True
+        if budget_tokens is not None and not no_prose:
+            prose_tokens = sum(_estimate_tokens(x[3]) for x in kept)
+            if fixed_tokens + prose_tokens > budget_tokens:
+                return True
+        return False
+
     degraded = False
-    summarized_earlier: list[str] = []
-    full_chapters = act_chapters
-    if total_act_han > args.max_act_han and len(act_chapters) > 6:
+    dropped_chapters: list[tuple[int, str, int, str, str]] = []
+    full_chapters = list(act_chapters)
+    # Progressive drop from earliest chapter in act, keeping at least 1 chapter when chapters exist
+    while len(full_chapters) > 1 and _over_budget(full_chapters):
         degraded = True
-        earlier_drop = act_chapters[:-6]
-        full_chapters = act_chapters[-6:]
-        for ch_n, c_id, h_cnt, raw_t, _ in earlier_drop:
-            t_title, b_txt, _ = split_title(raw_t)
-            brief = _extract_chapter_brief(outline_txt, ch_n)
-            if brief:
-                summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）｜主戏：{brief}')
-            else:
-                tail_lines = [ln.strip() for ln in b_txt.split('\n') if ln.strip()]
-                last_line = tail_lines[-1][:60] if tail_lines else ''
-                summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）｜末句：{last_line}')
+        dropped_chapters.append(full_chapters.pop(0))
+
+    summarized_earlier: list[str] = []
+    for ch_n, c_id, h_cnt, raw_t, _ in dropped_chapters:
+        t_title, b_txt, _ = split_title(raw_t, expected_n=ch_n)
+        brief = _extract_chapter_brief(outline_txt, ch_n)
+        if brief:
+            summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）｜主戏：{brief}')
+        else:
+            tail = _extract_meaningful_tail(b_txt)
+            summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）｜末段：{tail}')
 
     loaded_han = 0 if no_prose else sum(x[2] for x in full_chapters)
     if no_prose:
@@ -575,24 +696,20 @@ def cmd_pack(book: Path, args) -> int:
             f'- {c_id}：{rel_p}（{h_cnt:,} 汉字）' for _, c_id, h_cnt, _, rel_p in full_chapters
         ]
         l2_prose_content = '\n'.join(
-            (['### 前段已降级摘要（超单幕阈值）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
+            (['### 前段已渐进降级摘要（超预算）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
             + (['### 待用 read_file 实读的本幕正文清单\n' + '\n'.join(prose_manifest_lines)] if prose_manifest_lines else [])
         )
     else:
         l2_prose_content = '\n\n'.join(
-            (['### 前段已降级摘要（超单幕阈值）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
+            (['### 前段已渐进降级摘要（超预算）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
             + [txt for _, _, _, txt, _ in full_chapters]
         )
 
-    l1_state_parts = [_strip_empty_fields(act_outline), hot_state, irreversible_log, latest_snapshot]
-    l3_summoned_parts = summoned_rules + summoned_chars + (['\n'.join(summoned_foreshadow)] if summoned_foreshadow else [])
-
-    # Strictly monotonic 5-layer KV-Cache prefix order: book-static -> act-static -> act-append -> chapter-dynamic
     layers = [
-        ('L0_BOOK_CONSTANTS', '\n\n'.join(x for x in [creative_genes, locked_boundaries, scale_preamble, native_samples] if x)),
-        ('L1_ACT_STATE', '\n\n'.join(x for x in l1_state_parts if x)),
+        ('L0_BOOK_CONSTANTS', l0_content),
+        ('L1_ACT_STATE', l1_content),
         ('L2_ACT_PROSE', l2_prose_content),
-        ('L3_SUMMONED', '\n\n'.join(x for x in l3_summoned_parts if x)),
+        ('L3_SUMMONED', l3_content),
         ('L4_TARGET_OUTLINE', chapter_outline),
     ]
 
@@ -609,11 +726,15 @@ def cmd_pack(book: Path, args) -> int:
         cur_line += n_lines
         prompt_parts.append(block)
     prompt_text = ''.join(prompt_parts)
+    est_tokens = _estimate_tokens(prompt_text)
+
     out_arg = getattr(args, 'out', None)
     written_out: str | None = None
     if out_arg:
         dest = _write_pack_out(book, out_arg, prompt_text)
         written_out = dest.relative_to(book).as_posix()
+
+    takeover_pub_hint = total_book_chapters >= 20 and int(cfg.get('published_chapter') or 0) == 0
 
     meta = {
         'title': str(cfg.get('title') or '').strip() or None,
@@ -628,23 +749,24 @@ def cmd_pack(book: Path, args) -> int:
         'layer_ranges': layer_ranges,
         'included_chapters': [c for _, c, _, _, _ in full_chapters],
         'prose_files': [rel_p for _, _, _, _, rel_p in full_chapters],
-        'summarized_chapters': [c for _, c, _, _, _ in (act_chapters[:-6] if degraded else [])],
+        'summarized_chapters': [c for _, c, _, _, _ in dropped_chapters],
         'loaded_han': loaded_han,
         'total_act_han': total_act_han,
+        'est_tokens': est_tokens,
         'degraded': degraded,
         'manifest': manifest,
         'warnings': active_warnings,
     }
 
-    if getattr(args, 'json', False):
-        payload: dict[str, Any] = {'meta': meta}
+    if want_json:
+        payload: dict[str, Any] = {'ok': True, 'schema_version': SCHEMA_VERSION, 'meta': meta}
         if not written_out:
             payload['layers'] = [{'id': lid, 'content': content} for lid, content in layers]
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         if written_out:
             ranges_txt = ' '.join(f'{k}:{v}' for k, v in layer_ranges.items())
-            print(f'已无损写入装包：{written_out}（{len(prompt_text.encode("utf-8")):,} 字节 / {cur_line - 1} 行｜{ranges_txt}）')
+            print(f'已无损写入装包：{written_out}（{len(prompt_text.encode("utf-8")):,} 字节 / {cur_line - 1} 行 / 约 {est_tokens:,} token｜{ranges_txt}）')
         else:
             sys.stdout.write(prompt_text)
         if active_warnings:
@@ -653,15 +775,17 @@ def cmd_pack(book: Path, args) -> int:
             print('冷启动提示：尚未锁定原生品味样段，请将黄金三章（旧书取截末 1–2 幕）2–4 段洁净正文写入 设定/作品设定.md 锁定 L0。', file=sys.stderr)
         if not state_initialized:
             print('冷启动提示：尚未启用 记忆/状态账.md，锁样后运行 init --stage serial 建账。', file=sys.stderr)
+        if takeover_pub_hint:
+            print(f'接管提示：正文目录已有 {total_book_chapters} 章但 book.yaml 中 published_chapter 为 0，若为已发旧书请先填实际已发章号以锁定不可逆保护。', file=sys.stderr)
         if no_prose:
             han_desc = f'纯结构包（待实读 {len(full_chapters)} 章 / 幕内累计 {total_act_han:,} 汉字）'
         elif degraded:
-            han_desc = f'装入全文 {len(full_chapters)} 章（{loaded_han:,} 汉字 / 本幕累计 {total_act_han:,} 汉字）'
+            han_desc = f'装入全文 {len(full_chapters)} 章 + 摘要 {len(dropped_chapters)} 章（{loaded_han:,} / {total_act_han:,} 汉字，约 {est_tokens:,} token）'
         else:
-            han_desc = f'装入全文 {len(full_chapters)} 章（{loaded_han:,} 汉字）'
+            han_desc = f'装入全文 {len(full_chapters)} 章（{loaded_han:,} 汉字，约 {est_tokens:,} token）'
         print(
             f'[pack] {cid(target_n)}｜本幕起算 {cid(act_start)}｜{han_desc}'
-            + ('｜已触发极长幕降级' if degraded else ''),
+            + ('｜已渐进降级' if degraded else ''),
             file=sys.stderr,
         )
     return 0

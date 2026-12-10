@@ -1,8 +1,8 @@
 # 作品配置（放于：作品根目录/book.yaml；全部字段由 workbench.py 自动读取，CLI 显式传参优先）
 title: 作品名称
-genre: 都市脑洞                 # 题材分类（含「历史」时自动放宽段均提示档）
+genre: 都市脑洞                 # 题材分类（半文言三级：都市现代15 / 高武玄幻历史40 / 修仙古言古风世情80；含历史/古风/古言/世情放宽段均档）
 rhythm: fast                    # fast 快爽 | steady 稳推 | slow 慢燃 | layered 叠档（steady/slow 放宽段长档）
 chapters_dir: 正文
 daily_target: 6000
-published_chapter: 0            # 0 表示未发布；已发布章严禁改号、合章或拆章
+published_chapter: 0            # 0 表示未发布；旧书接管须改为实际已发章号，已发布章严禁改号、合章或拆章
 # ignore_names: 老周,小满        # 可选：check --hygiene 豁免的本书既有角色名
