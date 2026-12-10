@@ -158,7 +158,9 @@ def main(argv=None) -> int:
             if not book.exists() and not getattr(args, 'dry_run', False):
                 book.mkdir(parents=True, exist_ok=True)
         elif not book.is_dir():
-            raise WorkbenchError('请选择 Skill 目录之外的实际作品目录')
+            if not book.exists():
+                raise WorkbenchError(f'作品目录不存在：{args.C}（请先运行 init 建档）')
+            raise WorkbenchError(f'目标路径不是目录：{args.C}')
         return args.func(book, args)
     except (WorkbenchError, OSError) as exc:
         print(f'错误：{exc}', file=sys.stderr)

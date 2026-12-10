@@ -479,6 +479,9 @@ class WorkbenchCLITest(unittest.TestCase):
 
             out_p = book / '大纲/全书规划.md'
             out_txt = out_p.read_text(encoding='utf-8').replace(
+                '- 核心主戏（40–70 字纯因果）：',
+                '- 核心主戏（40–70 字纯因果）：许岩撬开废弃冷库，吞下第一吨废钢。',
+            ).replace(
                 '  - 出场人物：',
                 '  - 出场人物：许岩',
             ).replace(
@@ -498,6 +501,29 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn('冷库不凭空生粮生水', lmap['L0_BOOK_CONSTANTS'])
             self.assertIn('1 吨纯钢 = 10 单位冷核热容', lmap['L0_BOOK_CONSTANTS'])
             self.assertIn('距二阶差 15 吨废钢', lmap['L1_ACT_STATE'])
+            # Unfilled template bullets must not leak into L0/L1 as noise
+            self.assertNotIn('时间锚点', lmap['L1_ACT_STATE'])
+            self.assertNotIn('情绪商品契约与调性红线', lmap['L0_BOOK_CONSTANTS'])
+
+            # Filled 创作基因 (tone red line / POV) must reach the writer via L0
+            bible_p.write_text(
+                bible_p.read_text(encoding='utf-8').replace(
+                    '- 情绪商品契约与调性红线：',
+                    '- 情绪商品契约与调性红线：第一人称囤货爽，禁绝症苦情。',
+                ),
+                encoding='utf-8',
+            )
+            rp2 = run_cli('-C', str(book), 'pack', 'C001', '--json')
+            l0_2 = {x['id']: x['content'] for x in json.loads(rp2.stdout)['layers']}['L0_BOOK_CONSTANTS']
+            self.assertIn('第一人称囤货爽', l0_2)
+
+            # Blank chapter brief must raise an outline warning instead of packing silently
+            out_p.write_text(
+                out_p.read_text(encoding='utf-8').replace('许岩撬开废弃冷库，吞下第一吨废钢。', ''),
+                encoding='utf-8',
+            )
+            rp3 = run_cli('-C', str(book), 'pack', 'C001', '--json')
+            self.assertIn('missing_outline', json.loads(rp3.stdout)['meta']['warnings'])
             self.assertIn('### 吞铁排热铁律', lmap['L3_SUMMONED'])
             self.assertIn('### 许岩（主角）', lmap['L3_SUMMONED'])
             self.assertIn('### C001', lmap['L4_TARGET_OUTLINE'])

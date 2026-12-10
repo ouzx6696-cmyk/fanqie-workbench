@@ -298,7 +298,7 @@ def inspect_hygiene(
             vitality_hints.append({
                 'code': 'low_dialogue_share',
                 'value': dialogue_para_pct,
-                'message': f'对话段偏少（{dialogue_para_pct}%，市场带 30%–50%）',
+                'message': f'对话段偏少（{dialogue_para_pct}%，参考下限 30%）',
             })
 
     rhythm = {

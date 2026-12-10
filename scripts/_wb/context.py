@@ -264,6 +264,30 @@ def _extract_h2_preamble(section_text: str) -> str:
     return '\n'.join(out).strip()
 
 
+def _strip_empty_fields(section_text: str) -> str:
+    """Drop unfilled template bullets (`- 字段：` with no value and no indented children).
+
+    Returns '' when only headings remain, so blank templates never leak noise into the pack.
+    """
+    if not section_text:
+        return ''
+    lines = section_text.split('\n')
+    kept: list[str] = []
+    for idx, ln in enumerate(lines):
+        s = ln.strip()
+        if s.startswith(('-', '*', '•')) and re.search(r'[：:]\s*(?:\*\*)?\s*$', s):
+            nxt = next((x for x in lines[idx + 1:] if x.strip()), '')
+            indent = len(ln) - len(ln.lstrip())
+            if not (nxt and len(nxt) - len(nxt.lstrip()) > indent):
+                continue
+        if s.startswith('<!--'):
+            continue
+        kept.append(ln)
+    if not any(x.strip() and not x.lstrip().startswith('#') for x in kept):
+        return ''
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(kept)).strip()
+
+
 def _extract_locked_boundaries(bible_txt: str) -> str:
     """Support dedicated ## 锁定边界 section or legacy - 锁定边界 bullet under ## 创作基因."""
     direct = extract_h2_section(bible_txt, '锁定边界')
@@ -431,8 +455,14 @@ def cmd_pack(book: Path, args) -> int:
     manifest = _parse_manifest(chapter_outline) if chapter_outline else {
         'characters': [], 'rules': [], 'foreshadowing': [], 'foreshadowing_new': [], 'state_focus': ''
     }
+    if not chapter_outline:
+        outline_warn = [f'未在 大纲/ 中找到 {cid(target_n)} 的章纲切片，请先在构盘态排本幕单章轻章纲']
+    elif not _extract_chapter_brief(outline_txt, target_n):
+        outline_warn = [f'{cid(target_n)} 章纲切片的「核心主戏」尚未填写']
+    else:
+        outline_warn = []
     warnings: dict[str, list[str]] = {
-        'missing_outline': [] if chapter_outline else [f'未在 大纲/ 中找到 {cid(target_n)} 的章纲切片'],
+        'missing_outline': outline_warn,
         'missing_characters': [],
         'missing_rules': [],
         'missing_foreshadowing': [],
@@ -440,6 +470,7 @@ def cmd_pack(book: Path, args) -> int:
     }
 
     # L0_BOOK_CONSTANTS (locked boundaries + world scale preamble + native samples) & L3 summoned rules
+    creative_genes = ''
     locked_boundaries = ''
     scale_preamble = ''
     native_samples = ''
@@ -448,14 +479,17 @@ def cmd_pack(book: Path, args) -> int:
     bible_path = book / '设定' / '作品设定.md'
     if bible_path.is_file():
         bible_txt = read(bible_path)
-        locked_boundaries = _extract_locked_boundaries(bible_txt)
+        creative_genes = _strip_empty_fields(extract_h2_section(bible_txt, '创作基因'))
+        locked_boundaries = _strip_empty_fields(_extract_locked_boundaries(bible_txt))
+        if locked_boundaries and locked_boundaries in creative_genes:
+            locked_boundaries = ''
         raw_samples = extract_h2_section(bible_txt, '原生样段', '原生品味样段')
         if _has_real_native_samples(raw_samples):
             native_samples = raw_samples
             cold_start = False
             warnings['sample_hygiene'] = _lint_native_samples(raw_samples)
         sec2 = extract_h2_section(bible_txt, '世界刻度', '世界基础刻度', '硬规则')
-        scale_preamble = _extract_h2_preamble(sec2)
+        scale_preamble = _strip_empty_fields(_extract_h2_preamble(sec2))
         rule_secs = [(t, b) for t, b in split_markdown_sections(bible_txt, level=3) if not t.startswith('切片')]
         summoned_rules, warnings['missing_rules'] = _match_sections(rule_secs, manifest['rules'])
     elif manifest['rules']:
@@ -487,7 +521,7 @@ def cmd_pack(book: Path, args) -> int:
     state_initialized = state_path.is_file()
     if state_initialized:
         state_txt = read(state_path)
-        hot_state = extract_h2_section(state_txt, '热态', '本幕起跑')
+        hot_state = _strip_empty_fields(extract_h2_section(state_txt, '热态', '本幕起跑'))
         irreversible_log = _extract_recent_table_rows(extract_h2_section(state_txt, '不可逆总账', '不可逆后果', '里程碑'), limit=15)
         latest_snapshot = _extract_latest_snapshot(extract_h2_section(state_txt, '阶段快照'))
         if manifest['foreshadowing']:
@@ -550,12 +584,12 @@ def cmd_pack(book: Path, args) -> int:
             + [txt for _, _, _, txt, _ in full_chapters]
         )
 
-    l1_state_parts = [act_outline, hot_state, irreversible_log, latest_snapshot]
+    l1_state_parts = [_strip_empty_fields(act_outline), hot_state, irreversible_log, latest_snapshot]
     l3_summoned_parts = summoned_rules + summoned_chars + (['\n'.join(summoned_foreshadow)] if summoned_foreshadow else [])
 
     # Strictly monotonic 5-layer KV-Cache prefix order: book-static -> act-static -> act-append -> chapter-dynamic
     layers = [
-        ('L0_BOOK_CONSTANTS', '\n\n'.join(x for x in [locked_boundaries, scale_preamble, native_samples] if x)),
+        ('L0_BOOK_CONSTANTS', '\n\n'.join(x for x in [creative_genes, locked_boundaries, scale_preamble, native_samples] if x)),
         ('L1_ACT_STATE', '\n\n'.join(x for x in l1_state_parts if x)),
         ('L2_ACT_PROSE', l2_prose_content),
         ('L3_SUMMONED', '\n\n'.join(x for x in l3_summoned_parts if x)),
@@ -616,9 +650,9 @@ def cmd_pack(book: Path, args) -> int:
         if active_warnings:
             print('装包校验提示：' + json.dumps(active_warnings, ensure_ascii=False), file=sys.stderr)
         if cold_start:
-            print('冷启动提示：尚未锁定原生品味样段，黄金三章定稿后请将 2–4 段洁净正文写入 设定/作品设定.md 锁定 L0。', file=sys.stderr)
+            print('冷启动提示：尚未锁定原生品味样段，请将黄金三章（旧书取截末 1–2 幕）2–4 段洁净正文写入 设定/作品设定.md 锁定 L0。', file=sys.stderr)
         if not state_initialized:
-            print('冷启动提示：尚未启用 记忆/状态账.md，黄金三章定稿锁样后运行 init --stage serial 建账。', file=sys.stderr)
+            print('冷启动提示：尚未启用 记忆/状态账.md，锁样后运行 init --stage serial 建账。', file=sys.stderr)
         if no_prose:
             han_desc = f'纯结构包（待实读 {len(full_chapters)} 章 / 幕内累计 {total_act_han:,} 汉字）'
         elif degraded:
