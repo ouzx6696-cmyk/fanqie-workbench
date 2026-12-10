@@ -13,7 +13,7 @@
    - [craft.md](references/craft.md)（写手态，≤1,600 字）：高频日常写稿唯一必读，纯正向生命力四引擎 + 四条叙事真实律；心法为默认值，本书调性与人称以 `pack` 的 `L0` 创作基因覆盖。
    - [serial.md](references/serial.md)（构盘态，≤3,200 字）：情绪商品立项与节奏档、活设定与关系圈、三级架构与四类幕型波形、三层记忆流转（含幕末排下幕章纲）、旧书接管、拆书与平台红线。
    - [edit.md](references/edit.md)（审改态，≤1,550 字）：写后专用，以 **Code-ID 诊断码契约**直接对接 `check --hygiene` 报警输出；「每章只修一轮」与「本书基线优先」保证闸门有确定出口。
-   - `references/examples/`（4 篇黄金样本）：作为「跨题材脱水复健对照」与「工具箱零误杀活体基准」，写前严禁同题材载入。
+   - `references/examples/`（4 篇黄金样本）：仅审改态跨题材脱水复健对照与工具箱零误杀活体基准，写前禁载。
 3. **结构化数据契约层（`assets/templates/`）**：5 份零注释噪音骨架模板。`book.yaml` 仅保留 7 个全部被 CLI 消费的配置键（零僵尸配置）；4 份 Markdown 模板锚点与 `pack` 编译器一一对应。
 4. **确定性只读引擎层（[scripts/workbench.py](scripts/workbench.py) + `scripts/_wb/`）**：纯 Python 3.10+ 标准库、对已有正文与生肉零修改：
    - `rules.py`：唯一事实源（SSOT），集中定义词表、现代白话防误杀正则、宽松双轨阈值、12 个标准诊断码与 `book.yaml` 配置键白名单。
