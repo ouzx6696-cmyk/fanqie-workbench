@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts/workbench.py'
 sys.path.insert(0, str(ROOT / 'scripts'))
 from _wb.common import parse_cn_int  # noqa: E402
+from _wb.rules import ALL_DIAGNOSTIC_CODES  # noqa: E402
 
 
 def run_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
@@ -104,9 +105,9 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertEqual(cold_data['meta']['included_chapters'], [])
             self.assertTrue(cold_data['meta']['has_act_contract'])
             self.assertEqual(cold_data['meta']['manifest']['characters'], ['周明'])
-            l5_cold = dict((x['id'], x['content']) for x in cold_data['layers'])['L5_TARGET_CHAPTER_OUTLINE']
-            self.assertIn('仓门验封条', l5_cold)
-            self.assertNotIn('不应被当成单章', l5_cold)
+            l4_cold = dict((x['id'], x['content']) for x in cold_data['layers'])['L4_TARGET_OUTLINE']
+            self.assertIn('仓门验封条', l4_cold)
+            self.assertNotIn('不应被当成单章', l4_cold)
 
             # Reject --act-start 0 and escaping --dir
             self.assertEqual(run_cli('-C', str(book), 'pack', 'C001', '--act-start', '0').returncode, 2)
@@ -182,11 +183,16 @@ class WorkbenchCLITest(unittest.TestCase):
             for idx in (1, 2):
                 (book / '正文' / f'C00{idx}.md').write_text(f'# 第{idx}章 标题{idx}\n\n仓门铁锁咔哒一声。\n', encoding='utf-8')
 
-            r = run_cli('-C', str(book), 'pack', 'C003', '--format', 'json')
+            r = run_cli('-C', str(book), 'pack', 'C003', '--json')
             self.assertEqual(r.returncode, 0, r.stderr)
             payload = json.loads(r.stdout)
             meta = payload['meta']
             lmap = {x['id']: x['content'] for x in payload['layers']}
+            self.assertEqual(
+                [x['id'] for x in payload['layers']],
+                ['L0_BOOK_CONSTANTS', 'L1_ACT_STATE', 'L2_ACT_PROSE', 'L3_SUMMONED', 'L4_TARGET_OUTLINE'],
+            )
+            self.assertEqual(meta['title'], '作品名称')
             self.assertFalse(meta['cold_start'])
             self.assertEqual(meta['act_start'], 'C003')
             self.assertEqual(meta['included_chapters'], ['C002'])
@@ -195,18 +201,20 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertEqual(meta['warnings']['missing_rules'], ['缺席规则'])
             self.assertEqual(meta['warnings']['missing_foreshadowing'], ['F99'])
             # L0 checks: locked boundary + multi-line scale present; unsummoned rule NOT leaked
-            self.assertIn('全书禁修仙超凡', lmap['L0_STATIC_STYLE_AND_SCALE'])
-            self.assertIn('1 两白银 = 1000 文铜钱', lmap['L0_STATIC_STYLE_AND_SCALE'])
-            self.assertNotIn('绝密私盐税则', lmap['L0_STATIC_STYLE_AND_SCALE'])
-            # L3 checks: exact 周明 matched (not 周明远)
-            self.assertIn('### 周明（堂弟）', lmap['L3_SUMMONED_LORE_AND_CAST'])
-            self.assertNotIn('### 周明远（主角）', lmap['L3_SUMMONED_LORE_AND_CAST'])
-            # L4 checks: act contract + irreversible log + snapshot + exact F01 (not F010)
-            self.assertIn('禁提前揭晓知府身份', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
-            self.assertIn('曹德昌交出三仓钥匙', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
-            self.assertIn('公堂劈封条立威', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
-            self.assertIn('F01', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
-            self.assertNotIn('F010', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
+            self.assertIn('全书禁修仙超凡', lmap['L0_BOOK_CONSTANTS'])
+            self.assertIn('1 两白银 = 1000 文铜钱', lmap['L0_BOOK_CONSTANTS'])
+            self.assertNotIn('绝密私盐税则', lmap['L0_BOOK_CONSTANTS'])
+            # L1 checks: act contract + irreversible log + snapshot (act-static placed BEFORE dynamic L3)
+            self.assertIn('禁提前揭晓知府身份', lmap['L1_ACT_STATE'])
+            self.assertIn('曹德昌交出三仓钥匙', lmap['L1_ACT_STATE'])
+            self.assertIn('公堂劈封条立威', lmap['L1_ACT_STATE'])
+            # L2 checks: monotonic act prose
+            self.assertIn('仓门铁锁咔哒一声', lmap['L2_ACT_PROSE'])
+            # L3 checks: exact 周明 matched (not 周明远) + exact F01 (not F010)
+            self.assertIn('### 周明（堂弟）', lmap['L3_SUMMONED'])
+            self.assertNotIn('### 周明远（主角）', lmap['L3_SUMMONED'])
+            self.assertIn('F01', lmap['L3_SUMMONED'])
+            self.assertNotIn('F010', lmap['L3_SUMMONED'])
 
             # Ultra-long act degradation with accurate loaded_han vs total_act_han
             for idx in range(3, 11):
@@ -218,7 +226,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertLess(dmeta['loaded_han'], dmeta['total_act_han'])
             self.assertEqual(len(dmeta['included_chapters']), 6)
 
-            # --no-prose omits full prose body while listing chapter file paths
+            # --no-prose omits full prose body while listing chapter file paths in L2_ACT_PROSE
             r_np = run_cli('-C', str(book), 'pack', 'C003', '--no-prose', '--json')
             self.assertEqual(r_np.returncode, 0, r_np.stderr)
             np_data = json.loads(r_np.stdout)
@@ -226,8 +234,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertEqual(np_data['meta']['loaded_han'], 0)
             self.assertEqual(np_data['meta']['prose_files'], ['正文/C002.md'])
             np_layers = {x['id']: x['content'] for x in np_data['layers']}
-            self.assertIn('正文/C002.md', np_layers['L1_ACT_EARLIER_PROSE'])
-            self.assertEqual(np_layers['L2_PREVIOUS_CHAPTER'], '')
+            self.assertIn('正文/C002.md', np_layers['L2_ACT_PROSE'])
 
             # --out writes losslessly inside 草稿/ with exact layer_ranges and blocks writing outside 草稿/
             r_out = run_cli('-C', str(book), 'pack', 'C003', '--out', '草稿/pack_C003.md', '--json')
@@ -235,13 +242,13 @@ class WorkbenchCLITest(unittest.TestCase):
             out_meta = json.loads(r_out.stdout)['meta']
             self.assertEqual(out_meta['out'], '草稿/pack_C003.md')
             self.assertIn('L0', out_meta['layer_ranges'])
-            self.assertIn('L5', out_meta['layer_ranges'])
+            self.assertIn('L4', out_meta['layer_ranges'])
             pack_txt = (book / '草稿/pack_C003.md').read_text(encoding='utf-8')
-            self.assertIn('<!-- L0_STATIC_STYLE_AND_SCALE -->', pack_txt)
-            self.assertIn('<!-- L5_TARGET_CHAPTER_OUTLINE -->', pack_txt)
+            self.assertIn('<!-- L0_BOOK_CONSTANTS -->', pack_txt)
+            self.assertIn('<!-- L4_TARGET_OUTLINE -->', pack_txt)
             self.assertEqual(run_cli('-C', str(book), 'pack', 'C003', '--out', '正文/bad_pack.md').returncode, 2)
 
-            # L0 native sample hygiene lint catches 1st/2nd-order cliches while allowing natural colon dialogue
+            # L0 native sample hygiene lint catches 1st/2nd-order cliches
             bible_p = book / '设定/作品设定.md'
             bible_p.write_text(
                 bible_p.read_text(encoding='utf-8')
@@ -252,12 +259,11 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertEqual(r_sh.returncode, 0, r_sh.stderr)
             sh_warns = json.loads(r_sh.stdout)['meta']['warnings'].get('sample_hygiene', [])
             self.assertTrue(any('瞬间' in w for w in sh_warns))
-            self.assertFalse(any('冒号对白' in w for w in sh_warns))
 
-            # Plain prose under ## 三、本书原生品味样段 (without ###) MUST load L0;
+            # Plain prose under ## 原生样段 (without ###) MUST load L0;
             # unfilled placeholder MUST stay cold_start without pointing to examples
             (book / '设定/作品设定.md').write_text(
-                '# 设定\n\n## 三、本书原生品味样段\n\n（待黄金三章定稿后锁定入库）\n',
+                '# 设定\n\n## 原生样段\n\n（待黄金三章定稿后锁定入库）\n',
                 encoding='utf-8',
             )
             r_cs = run_cli('-C', str(book), 'pack', 'C003', '--no-prose')
@@ -266,7 +272,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertNotIn('examples', r_cs.stderr)
 
             (book / '设定/作品设定.md').write_text(
-                '# 设定\n\n## 三、本书原生品味样段\n\n'
+                '# 设定\n\n## 原生样段\n\n'
                 '海面早就冻出一层糊涂冰，三号废泊位却自己漂进来一条船。老赵把半包烟拍在柜台上，没多说半句废话。\n',
                 encoding='utf-8',
             )
@@ -274,7 +280,7 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertEqual(r_plain_l0.returncode, 0, r_plain_l0.stderr)
             d_plain_l0 = json.loads(r_plain_l0.stdout)
             self.assertFalse(d_plain_l0['meta']['cold_start'])
-            self.assertTrue(any(l['id'] == 'L0_STATIC_STYLE_AND_SCALE' and '三号废泊位' in l['content'] for l in d_plain_l0['layers']))
+            self.assertTrue(any(l['id'] == 'L0_BOOK_CONSTANTS' and '三号废泊位' in l['content'] for l in d_plain_l0['layers']))
 
     def test_stats_check_hygiene_title_unicode_yaml_and_merge_dirs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -314,29 +320,28 @@ class WorkbenchCLITest(unittest.TestCase):
             cdata = json.loads(rc.stdout)
             self.assertEqual(cdata['chapters'][0]['hygiene']['issues'], [])
             hyg_c2 = cdata['chapters'][1]['hygiene']['issues']
-            self.assertIn(('first_order_cliche', '唇角勾起'), {(x['type'], x['match']) for x in hyg_c2})
-            self.assertIn(('fourth_wall', '第一卷'), {(x['type'], x['match']) for x in hyg_c2})
-            self.assertIn(('ai_collapsed_name', '陆沉'), {(x['type'], x['match']) for x in hyg_c2})
+            self.assertIn(('first_order_cliche', '唇角勾起'), {(x['code'], x['match']) for x in hyg_c2})
+            self.assertIn(('fourth_wall', '第一卷'), {(x['code'], x['match']) for x in hyg_c2})
+            self.assertIn(('ai_collapsed_name', '陆沉'), {(x['code'], x['match']) for x in hyg_c2})
 
-            # check --hygiene flags 2nd-order repeats while allowing natural colon dialogue and normal buildup paragraphs
+            # check --hygiene flags 2nd-order repeats and emits slimmed core rhythm metrics (no v3/v4 zombie keys)
             rc5 = run_cli('-C', str(book), 'check', 'C005', '--hygiene', '--json')
             self.assertEqual(rc5.returncode, 0, rc5.stderr)
             hyg5 = json.loads(rc5.stdout)['chapters'][0]['hygiene']
-            hyg5_types = {x['type'] for x in hyg5['issues']}
-            self.assertIn('second_order_density', hyg5_types)
-            self.assertNotIn('colon_dialogue_high', hyg5_types)
+            hyg5_codes = {x['code'] for x in hyg5['issues']}
+            self.assertIn('second_order_density', hyg5_codes)
             self.assertEqual(hyg5['rhythm']['second_order_count'], 2)
-            self.assertEqual(hyg5['rhythm']['colon_dialogue_pct'], 60.0)
+            for zombie_key in ('questions_per_1k', 'colon_dialogue_pct', 'avg_sent_han', 'short_para_pct', 'long_para_pct'):
+                self.assertNotIn(zombie_key, hyg5['rhythm'])
 
-            # Natural 40-50 han buildup paragraphs pass cleanly without numeric paragraph tax
+            # Natural buildup paragraphs pass cleanly without false para_brick_wall
             natural_paras = ['这是一段约四十五字的自然蓄力叙事段落，先把市井人情与现场气味写透写顺，不硬切成干瘪电报。'] * 12
             (book / '正文/C006.md').write_text('# 第6章 自然蓄力\n\n' + '\n\n'.join(natural_paras) + '\n', encoding='utf-8')
             rc6 = run_cli('-C', str(book), 'check', 'C006', '--hygiene', '--no-config', '--json')
-            t6 = {x['type'] for x in json.loads(rc6.stdout)['chapters'][0]['hygiene']['issues']}
+            t6 = {x['code'] for x in json.loads(rc6.stdout)['chapters'][0]['hygiene']['issues']}
             self.assertNotIn('para_brick_wall', t6)
-            self.assertNotIn('low_micro_questions', t6)
 
-            # Extreme brick-wall chapter (>55 avg or >25% >=80 han), 死死, dash_dense, 承接上章, avg_sent_han
+            # Extreme brick-wall chapter, 死死, dash_dense, 承接上章 -> all emitted codes in ALL_DIAGNOSTIC_CODES
             brick = '这是一段超过百字的厚砖块生肉正文，写着主角在雨夜里死死攥着欠条又死死摁住抽屉，承接上章继续把整条老街的拆迁底细、银行流水、家族恩怨与商铺地契全塞进同一个长段里反复交代——第一夹注——第二夹注——第三夹注——第四夹注。'
             (book / '正文/C007.md').write_text(
                 '# 第7章 过渡水章\n\n'
@@ -346,13 +351,12 @@ class WorkbenchCLITest(unittest.TestCase):
             )
             rc7 = run_cli('-C', str(book), 'check', 'C007', '--hygiene', '--no-config', '--json')
             hyg7 = json.loads(rc7.stdout)['chapters'][0]['hygiene']
-            t7 = {x['type'] for x in hyg7['issues']}
+            t7 = {x['code'] for x in hyg7['issues']}
             self.assertIn('para_brick_wall', t7)
             self.assertIn('second_order_density', t7)
             self.assertIn('dash_dense', t7)
             self.assertIn('fourth_wall', t7)
-            self.assertNotIn('colon_dialogue_high', t7)
-            self.assertGreater(hyg7['rhythm']['avg_sent_han'], 0)
+            self.assertTrue(t7.issubset(set(ALL_DIAGNOSTIC_CODES)))
 
             # --merge-dirs with --dir rejected; conflict reports exact file paths & respects chapter span
             (book / '草稿/act_01').mkdir(parents=True)
@@ -445,10 +449,10 @@ class WorkbenchCLITest(unittest.TestCase):
             bible_p = book / '设定/作品设定.md'
             bible_txt = bible_p.read_text(encoding='utf-8')
             bible_txt = bible_txt.replace(
-                '- 锁定边界（手段物理禁区与代价、战力/写实上限、面板极简口径、全书统一分节符）：',
-                '- 锁定边界：冷库不凭空生粮生水，排热口必须外排，全书统一分节符 ***。',
+                '- 物理禁区、留白边界与战力上限：',
+                '- 物理禁区、留白边界与战力上限：冷库不凭空生粮生水，排热口必须外排。',
             ).replace(
-                '- **唯一换算公式**（纪年、货币、境界或职级序列，全书仅此处锁定一次）：',
+                '- **唯一换算公式**：',
                 '- **唯一换算公式**：1 吨纯钢 = 10 单位冷核热容。',
             ).replace(
                 '### [规则或势力名称]',
@@ -461,14 +465,14 @@ class WorkbenchCLITest(unittest.TestCase):
 
             cast_p = book / '设定/人物.md'
             cast_txt = cast_p.read_text(encoding='utf-8').replace(
-                '### [人物姓名]（定位：主角 / 常驻活人搭档 / 首卷贴身宿敌 ｜ 阵营）',
+                '### [姓名]（定位：主角 / 常驻搭档 / 首卷贴身宿敌 ｜ 阵营）',
                 '### 许岩（主角）',
             )
             cast_p.write_text(cast_txt, encoding='utf-8')
 
             state_p = book / '记忆/状态账.md'
             state_txt = state_p.read_text(encoding='utf-8').replace(
-                '- 赛道核心账即时态（承接作品设定中的 1–2 项核心账）：',
+                '- 赛道核心账即时态：',
                 '- 赛道核心账即时态：一阶冷库 10㎡，距二阶差 15 吨废钢。',
             )
             state_p.write_text(state_txt, encoding='utf-8')
@@ -491,12 +495,145 @@ class WorkbenchCLITest(unittest.TestCase):
             pdata = json.loads(rp.stdout)
             lmap = {x['id']: x['content'] for x in pdata['layers']}
             self.assertEqual(pdata['meta']['warnings'], {})
-            self.assertIn('冷库不凭空生粮生水', lmap['L0_STATIC_STYLE_AND_SCALE'])
-            self.assertIn('1 吨纯钢 = 10 单位冷核热容', lmap['L0_STATIC_STYLE_AND_SCALE'])
-            self.assertIn('### 吞铁排热铁律', lmap['L3_SUMMONED_LORE_AND_CAST'])
-            self.assertIn('### 许岩（主角）', lmap['L3_SUMMONED_LORE_AND_CAST'])
-            self.assertIn('距二阶差 15 吨废钢', lmap['L4_HOT_STATE_AND_FORESHADOWING'])
-            self.assertIn('### C001', lmap['L5_TARGET_CHAPTER_OUTLINE'])
+            self.assertIn('冷库不凭空生粮生水', lmap['L0_BOOK_CONSTANTS'])
+            self.assertIn('1 吨纯钢 = 10 单位冷核热容', lmap['L0_BOOK_CONSTANTS'])
+            self.assertIn('距二阶差 15 吨废钢', lmap['L1_ACT_STATE'])
+            self.assertIn('### 吞铁排热铁律', lmap['L3_SUMMONED'])
+            self.assertIn('### 许岩（主角）', lmap['L3_SUMMONED'])
+            self.assertIn('### C001', lmap['L4_TARGET_OUTLINE'])
+
+    def test_v5_vitality_radar_paired_dash_xiaoman_drift_and_l0_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / 'v5雷达实测书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial').returncode, 0)
+
+            # 1) Normal single-sided dialogue/SFX dashes must NOT trigger dash_dense; 林小满 triggers ai_collapsed_name
+            c1 = (
+                '# 第1章 正常破折号与坍缩名\n\n'
+                '“等一下——你刚才说啥来着？”\n\n'
+                '“我说——”林小满端着热腾腾的豆浆晃过来，“这单房租差点没凑齐呢！”\n\n'
+                '滋啦——油锅爆出香气。\n\n'
+                '砰——大门被推开了。\n\n'
+                '“哎呀——别急嘛！”他笑着把包子递过去，热气腾腾的，吃起来可真香啊。\n'
+            )
+            (book / '正文/C001.md').write_text(c1, encoding='utf-8')
+            r1 = run_cli('-C', str(book), 'check', 'C001', '--hygiene', '--json')
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            h1 = json.loads(r1.stdout)['chapters'][0]['hygiene']
+            t1 = {x['code'] for x in h1['issues']}
+            self.assertNotIn('dash_dense', t1)
+            self.assertIn('ai_collapsed_name', t1)
+            # Exempting 林小满 via --ignore-names clears ai_collapsed_name
+            r1_ig = run_cli('-C', str(book), 'check', 'C001', '--hygiene', '--ignore-names', '林小满', '--json')
+            self.assertEqual(json.loads(r1_ig.stdout)['chapters'][0]['hygiene']['issues'], [])
+
+            # 2) Advisory vitality_hints catches dehydration/flat/semi-classical/low-dialogue without blocking exit code
+            dry_para = '城主入堂审簿，闻言默然颔首，遂令差役旋即封库，微哂未置可否，俄顷径自离席。'
+            c2 = '# 第2章 脱水半文言样本\n\n' + '\n\n'.join([dry_para] * 28) + '\n'
+            (book / '正文/C002.md').write_text(c2, encoding='utf-8')
+            r2 = run_cli('-C', str(book), 'check', 'C002', '--hygiene', '--json')
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            h2 = json.loads(r2.stdout)['chapters'][0]['hygiene']
+            vh_codes = {x['code'] for x in h2['vitality_hints']}
+            self.assertIn('colloq_dehydration', vh_codes)
+            self.assertIn('modal_flat', vh_codes)
+            self.assertIn('semi_classical_hardening', vh_codes)
+            self.assertIn('low_dialogue_share', vh_codes)
+            self.assertTrue(vh_codes.issubset(set(ALL_DIAGNOSTIC_CODES)))
+
+            # 3) Multi-chapter (>=3) drift_trend summary detects expansion + dehydration drift
+            c3 = '# 第3章 继续漂移\n\n' + '\n\n'.join([dry_para * 2] * 14) + '\n'
+            (book / '正文/C003.md').write_text(c3, encoding='utf-8')
+            r_all = run_cli('-C', str(book), 'check', 'C001-C003', '--hygiene', '--ignore-names', '林小满', '--json')
+            self.assertEqual(r_all.returncode, 0, r_all.stderr)
+            dt = json.loads(r_all.stdout)['summary'].get('drift_trend')
+            self.assertIsNotNone(dt)
+            self.assertEqual((dt['from_cid'], dt['to_cid']), ('C001', 'C003'))
+            self.assertIn('段长膨胀', dt['flags'])
+            self.assertIn('口语脱水', dt['flags'])
+
+            # 4) pack L0 native sample vitality guard catches dehydrated/thick L0 samples
+            bible_p = book / '设定/作品设定.md'
+            bible_txt = bible_p.read_text(encoding='utf-8').replace(
+                '### 切片 1（来源：C001）',
+                '### 切片 1（来源：C001）\n' + dry_para * 4,
+            )
+            bible_p.write_text(bible_txt, encoding='utf-8')
+            rp = run_cli('-C', str(book), 'pack', 'C002', '--json')
+            self.assertEqual(rp.returncode, 0, rp.stderr)
+            sh_warns = json.loads(rp.stdout)['meta']['warnings'].get('sample_hygiene', [])
+            self.assertTrue(any('段均偏厚' in w for w in sh_warns), sh_warns)
+            self.assertTrue(any('口语结构偏干' in w for w in sh_warns), sh_warns)
+
+    def test_v5_corner_quotes_brief_strict_xiaoman_and_windowed_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / 'v5细节回归书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial').returncode, 0)
+
+            # 1) Corner quotes 「」/『』 counted as dialogue; semi-classical inside 「」 ignored; 甚至/第一卷宗 no false positive
+            c1 = (
+                '# 第1章 卷宗与直角引号\n\n'
+                '他翻开第一卷宗，甚至连茶都没顾上喝，大小满地都是碎纸。\n\n'
+                '「岂敢违抗？我这就去办呀！」\n\n'
+                '『咋这么急呢，先把门锁上呗。』\n'
+            )
+            (book / '正文/C001.md').write_text(c1, encoding='utf-8')
+            r1 = run_cli('-C', str(book), 'check', 'C001', '--hygiene', '--strict', '--json')
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            h1 = json.loads(r1.stdout)['chapters'][0]['hygiene']
+            self.assertEqual(h1['issues'], [])
+            self.assertGreater(h1['rhythm']['dialogue_para_pct'], 60.0)
+            self.assertEqual(h1['rhythm']['semi_classical_per_10k'], 0.0)
+            self.assertGreater(h1['rhythm']['modal_colloq_per_1k'], 0.0)
+
+            # 2) Expanded *小满 matching + --strict blocking exit code 1 + --ignore-names 小满 exemption
+            c2 = '# 第2章 坍缩名严检\n\n赵小满端着饭盒推开门。\n'
+            (book / '正文/C002.md').write_text(c2, encoding='utf-8')
+            r2_strict = run_cli('-C', str(book), 'check', 'C002', '--hygiene', '--strict', '--json')
+            self.assertEqual(r2_strict.returncode, 1)
+            r2_ig = run_cli('-C', str(book), 'check', 'C002', '--hygiene', '--strict', '--ignore-names', '小满', '--json')
+            self.assertEqual(r2_ig.returncode, 0, r2_ig.stderr)
+
+            # 3) --brief MUST NOT swallow Track 2 vitality_hints, and --strict still exits 0 for Track 2 only
+            dry_para = '城主入堂审簿，闻言登时复又颔首，岂能皆信，遂令差役旋即封库，微哂未置可否。'
+            c3 = '# 第3章 纯生命力灯\n\n' + '\n\n'.join([dry_para] * 28) + '\n'
+            (book / '正文/C003.md').write_text(c3, encoding='utf-8')
+            r3_brief = run_cli('-C', str(book), 'check', 'C003', '--brief', '--hygiene', '--strict', '--json')
+            self.assertEqual(r3_brief.returncode, 0, r3_brief.stderr)
+            d3 = json.loads(r3_brief.stdout)
+            self.assertEqual(d3['summary']['vitality_flagged'], 1)
+            self.assertEqual(len(d3['chapters']), 1)
+            self.assertIn('semi_classical_hardening', {x['code'] for x in d3['chapters'][0]['hygiene']['vitality_hints']})
+
+            # 4) Windowed drift_trend on >=6 chapters (window_size == 3)
+            lively_para = '“哎呀，这碗面咋这么香呢！”他吸溜了一大口，热汤顺着嗓子眼暖到了胃里。'
+            for idx in (1, 2, 3):
+                (book / f'正文/C{idx:03d}.md').write_text(
+                    f'# 第{idx}章 鲜活前段\n\n' + '\n\n'.join([lively_para] * 25) + '\n',
+                    encoding='utf-8',
+                )
+            for idx in (4, 5, 6):
+                (book / f'正文/C{idx:03d}.md').write_text(
+                    f'# 第{idx}章 脱水后段\n\n' + '\n\n'.join([dry_para * 2] * 14) + '\n',
+                    encoding='utf-8',
+                )
+            r6 = run_cli('-C', str(book), 'check', 'C001-C006', '--hygiene', '--json')
+            self.assertEqual(r6.returncode, 0, r6.stderr)
+            dt6 = json.loads(r6.stdout)['summary']['drift_trend']
+            self.assertEqual(dt6['window_size'], 3)
+            self.assertIn('段长膨胀', dt6['flags'])
+            self.assertIn('口语脱水', dt6['flags'])
+
+            # 5) Single-chapter para_thick advisory respects historical genre (38 vs 42)
+            mid_para = '这是一段恰好四十个字的自然叙事段落，先把市井人情和现场动静交代清楚，顺便带出人物脾气。'
+            (book / '正文/C007.md').write_text('# 第7章 中段测试\n\n' + '\n\n'.join([mid_para] * 22) + '\n', encoding='utf-8')
+            r7_fast = run_cli('-C', str(book), 'check', 'C007', '--hygiene', '--no-config', '--json')
+            vh7_fast = {x['code'] for x in json.loads(r7_fast.stdout)['chapters'][0]['hygiene']['vitality_hints']}
+            self.assertIn('para_thick', vh7_fast)
+            (book / 'book.yaml').write_text('genre: 历史权谋\nrhythm: fast\nchapters_dir: 正文\n', encoding='utf-8')
+            r7_hist = run_cli('-C', str(book), 'check', 'C007', '--hygiene', '--json')
+            vh7_hist = {x['code'] for x in json.loads(r7_hist.stdout)['chapters'][0]['hygiene']['vitality_hints']}
+            self.assertNotIn('para_thick', vh7_hist)
 
 
 if __name__ == '__main__':

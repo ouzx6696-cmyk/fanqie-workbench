@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Skill contract suite: 3-doc + 4-example topology, anti-bloat caps, hygiene, links, LF, zero fossils, stdlib CLI."""
+"""Skill architecture contract suite: topology, budgets, Code-ID loop, schema, examples, LF, stdlib."""
 from __future__ import annotations
 
 import ast
@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import workbench  # noqa: E402
+from _wb import rules as wb_rules  # noqa: E402
 
 LINK_RE = re.compile(r'\[([^\]]+)\]\(([^)]+)\)')
 IGNORED_DIRS = {'.git', '__pycache__'}
@@ -52,15 +53,15 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], dict[str, str], str]:
 
 
 class SkillContractTest(unittest.TestCase):
-    def test_frontmatter_and_minimalist_topology(self):
+    def test_frontmatter_topology_and_anti_bloat_budgets(self):
         skill_text = (ROOT / 'SKILL.md').read_text(encoding='utf-8')
         top, meta, body = _parse_frontmatter(skill_text)
         self.assertEqual(top.get('name'), 'fanqie-workbench')
         self.assertEqual(top.get('license'), 'MIT')
         self.assertIn('不用于', top.get('description', ''))
         self.assertEqual(meta.get('version'), workbench.VERSION)
-        self.assertLessEqual(len(skill_text.splitlines()), 42)
-        self.assertLessEqual(len(skill_text), 1900)
+        self.assertLessEqual(len(skill_text.splitlines()), 45)
+        self.assertLessEqual(len(skill_text), 1650)
         self.assertIsNone(re.search(r'</?[a-zA-Z_][a-zA-Z0-9_-]*\b[^>]*>', body))
         self.assertNotIn('—', skill_text)
         self.assertNotIn('–', skill_text)
@@ -88,37 +89,78 @@ class SkillContractTest(unittest.TestCase):
         for md in sorted(refs.rglob('*.md')):
             self.assertIn(md.relative_to(ROOT).as_posix(), direct_links)
 
-        # Anti-bloat caps on all 3 runtime docs
+        # Tight unified v5.0 anti-bloat budgets on all 3 orthogonal manuals
         craft_txt = (refs / 'craft.md').read_text(encoding='utf-8')
         serial_txt = (refs / 'serial.md').read_text(encoding='utf-8')
         edit_txt = (refs / 'edit.md').read_text(encoding='utf-8')
-        self.assertLessEqual(len(craft_txt), 1900)
-        self.assertLessEqual(len(serial_txt), 3950)
-        self.assertLessEqual(len(edit_txt), 1700)
+        self.assertLessEqual(len(craft_txt), 1500, f'craft.md len={len(craft_txt)}')
+        self.assertLessEqual(len(serial_txt), 2800, f'serial.md len={len(serial_txt)}')
+        self.assertLessEqual(len(edit_txt), 1400, f'edit.md len={len(edit_txt)}')
 
         self.assertIn('视角人物离场，镜头必须跟走', craft_txt)
         self.assertIn('精明对手永远维护自身利益', craft_txt)
         self.assertIn('跨章转述已演剧情一律一句带过', craft_txt)
         self.assertIn('拒绝单机独角戏', craft_txt)
+        self.assertIn('手机屏轻盈分段', craft_txt)
         self.assertIn('分卷与平台节点解耦', serial_txt)
         self.assertIn('四类幕型交替波形', serial_txt)
         self.assertIn('落盘前必过三核对', serial_txt)
         self.assertIn('半卷压缩', serial_txt)
         self.assertIn('记忆/归档/', serial_txt)
+        self.assertIn('情绪商品契约', serial_txt)
+        self.assertIn('按机检诊断码定点手术', edit_txt)
         self.assertIn('references/serial.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
 
         openai_yaml = (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8')
         self.assertIn('fanqie-workbench', openai_yaml)
         self.assertIn('short_description:', openai_yaml)
 
-    def test_gold_examples_hygiene_and_template_contracts(self):
-        for p in sorted((ROOT / 'references/examples').glob('*.md')):
-            txt = p.read_text(encoding='utf-8')
-            det = workbench.check_chapter(txt)
-            hyg = workbench.inspect_hygiene(txt)
-            self.assertEqual((det['hard'], det['hints']), ([], []), f'{p.name}: {det}')
-            self.assertEqual(hyg['issues'], [], f'{p.name}: {hyg["issues"]}')
-            self.assertGreaterEqual(det['han'], 2000, f'{p.name}: too short')
+    def test_code_id_loop_and_rules_ssot(self):
+        craft_txt = (ROOT / 'references/craft.md').read_text(encoding='utf-8')
+        edit_txt = (ROOT / 'references/edit.md').read_text(encoding='utf-8')
+
+        # Code-ID contract: EVERY diagnostic code emitted by rules.py MUST have a surgery entry in edit.md
+        for code in wb_rules.ALL_DIAGNOSTIC_CODES:
+            self.assertIn(f'`{code}`', edit_txt, f'Diagnostic code missing from edit.md: {code}')
+
+        # Every modal particle documented in craft.md must match MODAL_COLLOQ_RE
+        for particle in ('吧', '呢', '啊', '嘛', '呀', '哈', '呗', '咋'):
+            self.assertIn(particle, craft_txt)
+            self.assertIsNotNone(wb_rules.MODAL_COLLOQ_RE.search(particle), f'Missing modal particle: {particle}')
+
+        # Every semi-classical term documented in craft.md must match SEMI_CLASSICAL_RE
+        for term, sample in (
+            ('亦', '此人亦是如此'),
+            ('乃', '此乃定局'),
+            ('遂', '遂令差役封门'),
+            ('岂', '岂敢违抗'),
+            ('皆', '众人皆知此事'),
+            ('颇', '言辞颇为强硬'),
+            ('甚', '城中甚为慌乱'),
+            ('复又', '复又推门而入'),
+            ('旋即', '旋即转身离去'),
+            ('登时', '登时面色铁青'),
+        ):
+            self.assertIn(term, craft_txt)
+            self.assertIsNotNone(wb_rules.SEMI_CLASSICAL_RE.search(sample), f'Missing semi-classical match: {term}')
+
+        # Common modern colloquial words must NOT false-positive on SEMI_CLASSICAL_RE
+        for modern in ('他甚至没吃早饭', '这事办得挺顺遂', '偷盗未遂被抓了', '乃至整条街都听见了', '大伙皆大欢喜', '这种事比比皆是'):
+            self.assertEqual(wb_rules.SEMI_CLASSICAL_RE.findall(modern), [], f'Modern false positive: {modern}')
+
+    def test_template_schema_and_gold_examples(self):
+        # Zero-zombie-key contract on assets/templates/book.yaml
+        book_yaml = (ROOT / 'assets/templates/book.yaml').read_text(encoding='utf-8')
+        yaml_keys: set[str] = set()
+        for raw in book_yaml.splitlines():
+            s = raw.strip()
+            if s.startswith('# '):
+                m_opt = re.match(r'^#\s+([a-z_]+)\s*:', s)
+                if m_opt:
+                    yaml_keys.add(m_opt.group(1))
+            elif ':' in s and not s.startswith('#'):
+                yaml_keys.add(s.split(':', 1)[0].strip())
+        self.assertEqual(yaml_keys, set(wb_rules.BOOK_CONFIG_KEYS), f'book.yaml keys mismatch: {yaml_keys}')
 
         tpl = ROOT / 'assets/templates'
         out_tpl = (tpl / 'outline.md').read_text('utf-8')
@@ -128,12 +170,31 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('### 第1幕', out_tpl)
         self.assertIn('本场召唤清单', out_tpl)
         self.assertIn('幕型与玩法标签', out_tpl)
+        self.assertIn('## 锁定边界', bible_tpl)
+        self.assertIn('## 世界刻度', bible_tpl)
         self.assertIn('唯一换算公式', bible_tpl)
-        self.assertIn('本书原生品味样段', bible_tpl)
-        self.assertIn('赛道核心账', bible_tpl)
+        self.assertIn('## 原生样段', bible_tpl)
         self.assertIn('首卷贴身宿敌', cast_tpl)
-        self.assertIn('本幕热态基线', state_tpl)
-        self.assertIn('赛道核心账即时态', state_tpl)
+        self.assertIn('## 本幕热态', state_tpl)
+        self.assertIn('## 不可逆总账', state_tpl)
+        self.assertIn('## 伏笔台账', state_tpl)
+
+        # Gold examples must pass both zero-defect hygiene AND market vitality golden band
+        for p in sorted((ROOT / 'references/examples').glob('*.md')):
+            txt = p.read_text(encoding='utf-8')
+            det = workbench.check_chapter(txt)
+            hyg = workbench.inspect_hygiene(txt)
+            rh = hyg['rhythm']
+            self.assertEqual((det['hard'], det['hints']), ([], []), f'{p.name}: {det}')
+            self.assertEqual(hyg['issues'], [], f'{p.name}: {hyg["issues"]}')
+            self.assertGreaterEqual(det['han'], 2000, f'{p.name}: too short')
+            self.assertEqual(hyg.get('vitality_hints', []), [], f'{p.name}: {hyg.get("vitality_hints")}')
+            self.assertLessEqual(rh['avg_para_han'], 34.0, f'{p.name}: avg_para_han={rh["avg_para_han"]}')
+            self.assertEqual(rh['gt100_para_pct'], 0.0, f'{p.name}: gt100_para_pct={rh["gt100_para_pct"]}')
+            self.assertGreaterEqual(rh['dialogue_para_pct'], 28.0, f'{p.name}: dlg%={rh["dialogue_para_pct"]}')
+            self.assertGreaterEqual(rh['struct_colloq_per_1k'], 45.0, f'{p.name}: 的了着={rh["struct_colloq_per_1k"]}')
+            self.assertGreaterEqual(rh['modal_colloq_per_1k'], 2.5, f'{p.name}: 语气={rh["modal_colloq_per_1k"]}')
+            self.assertLessEqual(rh['semi_classical_per_10k'], 8.0, f'{p.name}: 半文言={rh["semi_classical_per_10k"]}')
 
     def test_links_lf_and_zero_fossils(self):
         win_pat = re.compile(r'(?:references|scripts|assets|tests)\\')

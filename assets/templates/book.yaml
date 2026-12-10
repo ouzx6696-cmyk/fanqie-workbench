@@ -1,17 +1,8 @@
-# 作品配置（放于：作品根目录/book.yaml；CLI 显式传参优先，--no-config 可禁用）
-
-# --- 作品基因 ---
+# 作品配置（放于：作品根目录/book.yaml；全部字段由 workbench.py 自动读取，CLI 显式传参优先）
 title: 作品名称
-genre: 题材分类（如：都市脑洞 / 末世纯爽 / 规则副本 / 历史权谋 / 女频拉扯）
-track: 主驱动赛道（滚雪球纯爽 / 分卷升维揭秘 / 规则副本串主线 / 无系统权谋与强情感拉扯）
-perspective: 第三人称限制视角
-rhythm: fast                # fast | steady | slow | layered
-target_chapter_words: 2200  # 均章参考（番茄主力档约 2000-2400 字，稳推/历史 2200-3000 字）
-total_volumes: 4
-status: 筹备中              # 筹备中 | 试写中 | 连载中 | 精修中 | 已完本
-
-# --- 工具箱读取字段（workbench.py 自动读取） ---
+genre: 都市脑洞                 # 题材分类（含「历史」时自动放宽段均提示档）
+rhythm: fast                    # fast | steady | slow | layered
 chapters_dir: 正文
 daily_target: 6000
-published_chapter: 0        # 0 表示未发布；已发布章节严禁改号、合章或拆章
-# ignore_names: 老周,建国    # 可选：check --hygiene 豁免的本书既有角色名
+published_chapter: 0            # 0 表示未发布；已发布章严禁改号、合章或拆章
+# ignore_names: 老周,小满        # 可选：check --hygiene 豁免的本书既有角色名

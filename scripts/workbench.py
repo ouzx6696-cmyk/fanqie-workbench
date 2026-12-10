@@ -70,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     epilog = (
         '退出码约定：\n'
         '  0  成功（check 仍可能输出排版或卫生复核提示）\n'
-        '  1  缺章、空稿、施工乱码残留、合库重号冲突、切分缺号预警（照常切出）或重号拦截（零写入）\n'
+        '  1  缺章、空稿、施工乱码残留、合库重号冲突、--strict 卫生硬红线命中、切分缺号预警（照常切出）或重号拦截（零写入）\n'
         '  2  参数或路径非法、文件错误或覆写防护拦截\n\n'
         '契约：对已有正文与原始生肉只读（无隐藏缓存副作用）；全命令支持结构化 JSON 输出。'
     )
@@ -88,17 +88,16 @@ def build_parser() -> argparse.ArgumentParser:
     s_init.add_argument('--dry-run', action='store_true', help='仅预演将新建的目录与文件，不写入')
     s_init.add_argument('--json', action='store_true', help='输出结构化 JSON')
 
-    s_pack = sub.add_parser('pack', help='按本场召唤清单一次装配写前四件套（KV-Cache 单调前缀 + 悬空引用 Lint）')
+    s_pack = sub.add_parser('pack', help='编译写前上下文（严格单调 5 层 L0–L4 前缀 + L0 体检 + 悬空引用 Lint）')
     s_pack.set_defaults(func=cmd_pack)
     s_pack.add_argument('chapter', type=_chapter_index, help='目标章号（如 C037）')
     s_pack.add_argument('--act-start', type=_chapter_index, default=None, help='本幕起始章号（默认从大纲精确解析）')
     s_pack.add_argument('--outline', default=None, help='指定大纲相对路径（默认自动扫描 大纲/*.md）')
     s_pack.add_argument('--dir', '--chapters-dir', dest='dir', default=None, help='书内稿件目录')
     s_pack.add_argument('--max-act-han', type=_positive_int, default=40000, help='极长幕降级阈值（默认 40000 汉字）')
-    s_pack.add_argument('--no-prose', action='store_true', help='仅输出 L0/L3/L4/L5 结构切片包与正文路径清单（永不截断 stdout）')
+    s_pack.add_argument('--no-prose', action='store_true', help='仅输出结构切片包与正文路径清单（永不截断 stdout）')
     s_pack.add_argument('--out', default=None, help='将完整装包无损写入 草稿/ 下暂存文件，再由 read_file 读取（防终端截断）')
-    s_pack.add_argument('--format', choices=['prompt', 'json'], default='prompt', help='输出格式')
-    s_pack.add_argument('--json', action='store_true', help='输出结构化 JSON（等同 --format json）')
+    s_pack.add_argument('--json', action='store_true', help='输出结构化 JSON')
     s_pack.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
 
     for name, func, help_text in [
@@ -119,7 +118,8 @@ def build_parser() -> argparse.ArgumentParser:
         elif name == 'check':
             s.add_argument('--brief', action='store_true', help='仅显示存在提示的章节')
             s.add_argument('--seams', action='store_true', help='抽取相邻章节去章题直连首尾 2 段')
-            s.add_argument('--hygiene', action='store_true', help='附加零容忍套话/对称句/坍缩名/第四面墙与段落呼吸统计')
+            s.add_argument('--hygiene', action='store_true', help='双轨审计：轨 1 卫生硬红线 + 轨 2 生命力与窗口漂移雷达（输出标准诊断码）')
+            s.add_argument('--strict', action='store_true', help='配合 --hygiene：命中轨 1 硬红线时返回退出码 1（轨 2 生命力提示仍不阻断）')
             s.add_argument('--ignore-names', default=None, help='逗号分隔的允许姓名白名单（与 book.yaml ignore_names 合并）')
             s.add_argument('--merge-dirs', nargs='+', default=None, help='多幕并行合库前跨目录联合预检')
             s.add_argument('--json', action='store_true', help='输出结构化 JSON')

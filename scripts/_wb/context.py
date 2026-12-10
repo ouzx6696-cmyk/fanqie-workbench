@@ -9,9 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from .common import (
-    FIRST_ORDER_CLICHES,
-    SECOND_ORDER_CLICHES,
-    SYMMETRIC_CLICHE_RE,
     WorkbenchError,
     chinese,
     cid,
@@ -24,6 +21,14 @@ from .common import (
     scan_chapters,
     split_markdown_sections,
     split_title,
+)
+from .rules import (
+    FIRST_ORDER_CLICHES,
+    L0_SAMPLE_AVG_PARA_MAX,
+    L0_SAMPLE_STRUCT_MIN,
+    SECOND_ORDER_CLICHES,
+    STRUCT_COLLOQ_RE,
+    SYMMETRIC_CLICHE_RE,
 )
 
 _ACT_HEADING_SPAN_RE = re.compile(r'第\s*[一二三四五六七八九十百0-9]+\s*幕.*?C(\d{1,5})\s*[-–~～]\s*C(\d{1,5})', re.I)
@@ -259,7 +264,20 @@ def _extract_h2_preamble(section_text: str) -> str:
     return '\n'.join(out).strip()
 
 
-def _extract_locked_boundaries(sec1_text: str) -> str:
+def _extract_locked_boundaries(bible_txt: str) -> str:
+    """Support dedicated ## 锁定边界 section or legacy - 锁定边界 bullet under ## 创作基因."""
+    direct = extract_h2_section(bible_txt, '锁定边界')
+    if direct and '创作基因' not in direct.split('\n', 1)[0]:
+        body_lines = [
+            ln for ln in direct.split('\n')[1:]
+            if ln.strip() and not ln.strip().startswith('<!--')
+        ]
+        if any(
+            not (ln.lstrip().startswith(('-', '*', '•')) and not re.split(r'[：:]', ln, maxsplit=1)[-1].strip())
+            for ln in body_lines
+        ):
+            return direct
+    sec1_text = extract_h2_section(bible_txt, '创作基因', '锁定边界')
     if not sec1_text:
         return ''
     lines = sec1_text.split('\n')
@@ -277,7 +295,6 @@ def _extract_locked_boundaries(sec1_text: str) -> str:
                 break
     if not captured:
         return ''
-    # Ignore unfilled template placeholder if nothing after colon and no sub-lines
     if len(captured) == 1:
         after = re.split(r'[：:]', captured[0], maxsplit=1)[-1].strip()
         if not after:
@@ -353,6 +370,16 @@ def _lint_native_samples(section_text: str) -> list[str]:
         notes.append(f'L0样段含对称解释句（{sym[0]}），易全书放大')
     if so:
         notes.append(f'L0样段含二阶套词（{"、".join(so)}），易被后续章节高频复读')
+    # v5.0 L0 vitality guard: warn if native taste anchor itself is brick-heavy or dehydrated
+    sample_paras = [count_han(ln.strip()) for ln in body.split('\n') if count_han(ln.strip()) >= 8]
+    sample_han = sum(sample_paras)
+    if sample_han >= 120 and sample_paras:
+        avg_p = round(sample_han / len(sample_paras), 1)
+        struct_1k = round(len(STRUCT_COLLOQ_RE.findall(body)) * 1000.0 / sample_han, 1)
+        if avg_p > L0_SAMPLE_AVG_PARA_MAX:
+            notes.append(f'L0样段段均偏厚（{avg_p} 字），易带偏整书段长')
+        if struct_1k < L0_SAMPLE_STRUCT_MIN:
+            notes.append(f'L0样段口语结构偏干（的/了/着 {struct_1k}/千字），易诱发全书脱水')
     return notes
 
 
@@ -412,7 +439,7 @@ def cmd_pack(book: Path, args) -> int:
         'sample_hygiene': [],
     }
 
-    # L0 (locked boundaries + world scale preamble + native samples) & L3 summoned rules
+    # L0_BOOK_CONSTANTS (locked boundaries + world scale preamble + native samples) & L3 summoned rules
     locked_boundaries = ''
     scale_preamble = ''
     native_samples = ''
@@ -421,8 +448,8 @@ def cmd_pack(book: Path, args) -> int:
     bible_path = book / '设定' / '作品设定.md'
     if bible_path.is_file():
         bible_txt = read(bible_path)
-        locked_boundaries = _extract_locked_boundaries(extract_h2_section(bible_txt, '创作基因', '锁定边界'))
-        raw_samples = extract_h2_section(bible_txt, '原生品味样段')
+        locked_boundaries = _extract_locked_boundaries(bible_txt)
+        raw_samples = extract_h2_section(bible_txt, '原生样段', '原生品味样段')
         if _has_real_native_samples(raw_samples):
             native_samples = raw_samples
             cold_start = False
@@ -434,7 +461,7 @@ def cmd_pack(book: Path, args) -> int:
     elif manifest['rules']:
         warnings['missing_rules'] = list(manifest['rules'])
 
-    # L3 summoned cast from 设定/人物.md
+    # L3_SUMMONED cast from 设定/人物.md
     summoned_chars: list[str] = []
     cast_path = book / '设定' / '人物.md'
     if cast_path.is_file() and manifest['characters']:
@@ -451,7 +478,7 @@ def cmd_pack(book: Path, args) -> int:
     elif manifest['characters']:
         warnings['missing_characters'] = list(manifest['characters'])
 
-    # L4 act contract + hot state + recent irreversible log + latest snapshot + summoned foreshadowing
+    # L1_ACT_STATE (act contract + hot state + recent irreversible log + latest snapshot) & L3 summoned foreshadowing
     hot_state = ''
     irreversible_log = ''
     latest_snapshot = ''
@@ -461,7 +488,7 @@ def cmd_pack(book: Path, args) -> int:
     if state_initialized:
         state_txt = read(state_path)
         hot_state = extract_h2_section(state_txt, '热态', '本幕起跑')
-        irreversible_log = _extract_recent_table_rows(extract_h2_section(state_txt, '不可逆后果', '里程碑'), limit=15)
+        irreversible_log = _extract_recent_table_rows(extract_h2_section(state_txt, '不可逆总账', '不可逆后果', '里程碑'), limit=15)
         latest_snapshot = _extract_latest_snapshot(extract_h2_section(state_txt, '阶段快照'))
         if manifest['foreshadowing']:
             fs_rows, found_fs = _match_table_rows(
@@ -476,7 +503,7 @@ def cmd_pack(book: Path, args) -> int:
         new_fs_low = {t.lower() for t in manifest.get('foreshadowing_new', [])}
         warnings['missing_foreshadowing'] = [t for t in manifest['foreshadowing'] if t.lower() not in new_fs_low]
 
-    # L1 & L2 written prose in current act (allows empty prose dir during cold start)
+    # L2_ACT_PROSE: monotonic append-only prose in current act (no moving boundary comment)
     no_prose = bool(getattr(args, 'no_prose', False))
     act_chapters: list[tuple[int, str, int, str, str]] = []  # (n, cid, han, raw_text, rel_path)
     if prose_folder.is_dir():
@@ -509,39 +536,30 @@ def cmd_pack(book: Path, args) -> int:
                 summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）｜末句：{last_line}')
 
     loaded_han = 0 if no_prose else sum(x[2] for x in full_chapters)
-    earlier_prose = full_chapters[:-1] if len(full_chapters) >= 2 else []
-    prev_prose = full_chapters[-1] if full_chapters else None
-
-    l4_parts = [
-        act_outline,
-        hot_state,
-        irreversible_log,
-        latest_snapshot,
-        '\n'.join(summoned_foreshadow),
-    ]
     if no_prose:
         prose_manifest_lines = [
             f'- {c_id}：{rel_p}（{h_cnt:,} 汉字）' for _, c_id, h_cnt, _, rel_p in full_chapters
         ]
-        l1_content = '\n'.join(
+        l2_prose_content = '\n'.join(
             (['### 前段已降级摘要（超单幕阈值）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
             + (['### 待用 read_file 实读的本幕正文清单\n' + '\n'.join(prose_manifest_lines)] if prose_manifest_lines else [])
         )
-        l2_content = ''
     else:
-        l1_content = '\n\n'.join(
+        l2_prose_content = '\n\n'.join(
             (['### 前段已降级摘要（超单幕阈值）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
-            + [txt for _, _, _, txt, _ in earlier_prose]
+            + [txt for _, _, _, txt, _ in full_chapters]
         )
-        l2_content = prev_prose[3] if prev_prose else ''
 
+    l1_state_parts = [act_outline, hot_state, irreversible_log, latest_snapshot]
+    l3_summoned_parts = summoned_rules + summoned_chars + (['\n'.join(summoned_foreshadow)] if summoned_foreshadow else [])
+
+    # Strictly monotonic 5-layer KV-Cache prefix order: book-static -> act-static -> act-append -> chapter-dynamic
     layers = [
-        ('L0_STATIC_STYLE_AND_SCALE', '\n\n'.join(x for x in [locked_boundaries, scale_preamble, native_samples] if x)),
-        ('L1_ACT_EARLIER_PROSE', l1_content),
-        ('L2_PREVIOUS_CHAPTER', l2_content),
-        ('L3_SUMMONED_LORE_AND_CAST', '\n\n'.join(summoned_rules + summoned_chars)),
-        ('L4_HOT_STATE_AND_FORESHADOWING', '\n\n'.join(x for x in l4_parts if x)),
-        ('L5_TARGET_CHAPTER_OUTLINE', chapter_outline),
+        ('L0_BOOK_CONSTANTS', '\n\n'.join(x for x in [locked_boundaries, scale_preamble, native_samples] if x)),
+        ('L1_ACT_STATE', '\n\n'.join(x for x in l1_state_parts if x)),
+        ('L2_ACT_PROSE', l2_prose_content),
+        ('L3_SUMMONED', '\n\n'.join(x for x in l3_summoned_parts if x)),
+        ('L4_TARGET_OUTLINE', chapter_outline),
     ]
 
     active_warnings = {k: v for k, v in warnings.items() if v}
@@ -564,6 +582,7 @@ def cmd_pack(book: Path, args) -> int:
         written_out = dest.relative_to(book).as_posix()
 
     meta = {
+        'title': str(cfg.get('title') or '').strip() or None,
         'target': cid(target_n),
         'act_start': cid(act_start),
         'has_act_contract': bool(act_outline),
@@ -583,8 +602,7 @@ def cmd_pack(book: Path, args) -> int:
         'warnings': active_warnings,
     }
 
-    want_json = (args.format == 'json') or bool(getattr(args, 'json', False))
-    if want_json:
+    if getattr(args, 'json', False):
         payload: dict[str, Any] = {'meta': meta}
         if not written_out:
             payload['layers'] = [{'id': lid, 'content': content} for lid, content in layers]
