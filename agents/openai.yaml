@@ -1,6 +1,6 @@
 interface:
   display_name: "番茄工作台"
-  short_description: "番茄小说中文长篇网文连载操作系统 v5.3：三态正交认知 + 快爽主轨隔离 + 15 诊断码闭环 + 严格单调 L0-L4 上下文编译与只读工具箱"
+  short_description: "番茄小说中文长篇网文连载操作系统 v5.4：三态正交认知 + 微观戏剧与潜台词引擎 + 15 诊断码微创闭环 + 严格单调 L0-L4 上下文编译与只读工具箱"
   default_prompt: "使用 $fanqie-workbench，按 SKILL.md 生命周期 Runbook 进入单一认知态，并配合 workbench.py 完成高生命力网文起书、连载、按诊断码精修与导出。"
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"

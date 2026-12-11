@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-VERSION = '5.3.1'
+VERSION = '5.4.0'
 SCHEMA_VERSION = '5.1'
 ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 200 * 1024 * 1024  # 200 MB safety guard
@@ -46,8 +46,9 @@ RESIDUE = re.compile(
     r'|\ufffd|<\s*i\s+class\s*=|<\s*/\s*i\s*>',
     re.I | re.M,
 )
-INLINE_MARKDOWN_LEAK_RE = re.compile(r'`[^`\n]+`|^\s*#{1,6}\s+\S|^\s*[-*+]\s+\S')
-INLINE_MD_M_RE = re.compile(r'`[^`\n]+`|^\s*#{1,6}\s+\S|^\s*[-*+]\s+\S', re.M)
+_ITALIC_LEAK_PAT = r'(?<!\*)\*(?!\s|\*)[^*\n]{2,120}(?<!\s|\*)\*(?!\*)'
+INLINE_MARKDOWN_LEAK_RE = re.compile(rf'`[^`\n]+`|^\s*#{{1,6}}\s+\S|^\s*[-*+]\s+\S|{_ITALIC_LEAK_PAT}')
+INLINE_MD_M_RE = re.compile(rf'`[^`\n]+`|^\s*#{{1,6}}\s+\S|^\s*[-*+]\s+\S|{_ITALIC_LEAK_PAT}', re.M)
 BOLD = re.compile(r'\*\*[^*\n]+\*\*|__[^_\n]+__')
 
 _TITLE_SENTENCE_PUNCT = re.compile(r'[。；…;]')

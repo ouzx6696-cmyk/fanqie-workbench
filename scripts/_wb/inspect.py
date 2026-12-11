@@ -151,7 +151,7 @@ def inspect_chapter(
         if has_bold and ('**' in line or '__' in line) and BOLD.search(line):
             hints.append({'line': i, 'type': 'bold', 'message': f'第{i}行粗体标记待复核'})
         if has_md and INLINE_MARKDOWN_LEAK_RE.search(line):
-            hints.append({'line': i, 'type': 'markdown_leak', 'message': f'第{i}行疑似残留反引号、子标题或Markdown列表符'})
+            hints.append({'line': i, 'type': 'markdown_leak', 'message': f'第{i}行疑似残留反引号、斜体星号、子标题或Markdown列表符'})
 
         issue: str | None = None
         if chk_dq and stripped.count('“') != stripped.count('”'):

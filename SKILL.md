@@ -8,7 +8,7 @@ license: MIT
 compatibility: "Optional read-only-on-prose CLI (scripts/workbench.py) requires Python 3.10+ stdlib only; no network."
 metadata:
   author: 番茄工作台
-  version: "5.3.1"
+  version: "5.4.0"
 ---
 
 # 番茄工作台
@@ -30,7 +30,7 @@ metadata:
 ## 三、四条底线
 
 1. **原件只读**：生肉 TXT 与参考稿绝不修改。
-2. **正文纯净**：禁留 Markdown 粗体、反引号、术语或自检说明。
+2. **正文纯净**：禁留 Markdown 粗体、斜体、反引号、术语或自检说明。
 3. **改前留版**：正文大改备至 `正文/旧版/`，重构备至 `记忆/归档/`，禁正则盲替。
 4. **已发不可逆**：已发章禁合/拆/改号；未发合章须同步重映射状态账。
 

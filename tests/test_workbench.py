@@ -1000,6 +1000,67 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
             self.assertNotIn('ai_collapsed_names', json.loads(r_ok.stdout)['meta']['warnings'])
 
+    def test_v540_single_asterisk_italic_leak_and_matrix_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '微观戏剧回归书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'seed', '--json').returncode, 0)
+
+            # 1) Single-asterisk italic leak is caught; * * * divider & arithmetic 2 * 3 * 4 have zero false positives
+            (book / '正文/C001.md').write_text(
+                '# 第1章 纸条\n\n他抖开雨衣兜里的湿纸条，上头歪歪斜斜写着一行字。\n\n*别跳窗，原件在他包里。*\n',
+                encoding='utf-8',
+            )
+            (book / '正文/C002.md').write_text(
+                '# 第2章 账房\n\n他在草稿纸上顺手算了笔账，2 * 3 * 4 刚好二十四两。\n\n* * *\n\n后院铁门吱呀一声推开了。\n',
+                encoding='utf-8',
+            )
+            rc = run_cli('-C', str(book), 'check', 'C001-C002', '--json')
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            ch_by_id = {c['cid']: c for c in json.loads(rc.stdout)['chapters']}
+            c1_hints = ch_by_id['C001']['hints']
+            self.assertEqual([h['type'] for h in c1_hints], ['markdown_leak'])
+            self.assertIn('斜体星号', c1_hints[0]['message'])
+            self.assertEqual(ch_by_id['C002']['hints'], [])
+
+            # 2) New v5.4 template fields (戏剧悖论三问 & 多方私心矩阵) pass cleanly through pack L0 & L1
+            (book / '设定/作品设定.md').write_text(
+                '# 作品设定\n\n## 创作基因\n'
+                '- 主驱动赛道与人称视角：都市脑洞快爽，第三人称\n'
+                '- 活设定戏剧悖论三问（日常玩法 / 危机两难 / 人际反差与副作用）：收旧账必当场返还半成真话，既能揭穿骗局又容易把自家底牌漏给债主。\n\n'
+                '## 锁定边界\n- 物理禁区：仅对纸面契约生效。\n\n'
+                '## 世界刻度\n- **唯一换算公式**：一笔旧账换一次十秒测谎。\n',
+                encoding='utf-8',
+            )
+            (book / '设定/人物.md').write_text(
+                '# 人物库\n\n## 核心人物\n\n### 周铁柱（主角）\n- 身份：修表摊老板。\n',
+                encoding='utf-8',
+            )
+            (book / '大纲/全书规划.md').write_text(
+                '# 故事三级规划\n\n## 单幕幕纲\n\n'
+                '### 第1幕 赊账破冰（C001-C006）\n'
+                '- 幕型与玩法标签：开局破冰｜当铺对账\n'
+                '- 核心局势与利益碰撞：周铁柱被迫接手老舅烂账。\n'
+                '- 多方私心矩阵（各方隐瞒 / 彼此误判 / 第三方搅脏节点）：大伯瞒了真借条藏在表壳里；债主误判周铁柱手里有备份；房东中途带人封门搅脏全场。\n'
+                '- **幕初→幕末状态变更合同**：从被堵门逼债到反咬债主签下十倍违约金。\n\n'
+                '## 单章轻章纲\n\n'
+                '### C001（第1卷 第1幕）\n'
+                '- 接续与视角：开篇，周铁柱视角\n'
+                '- 章题：表壳里的真借条\n'
+                '- 核心主戏（40–70 字纯因果）：债主上门抄摊，周铁柱借修表拖延撞出大伯藏匿真借条。\n'
+                '- **本场召唤清单**：\n'
+                '  - 出场人物：周铁柱\n',
+                encoding='utf-8',
+            )
+            rp = run_cli('-C', str(book), 'pack', 'C001', '--json')
+            self.assertEqual(rp.returncode, 0, rp.stderr)
+            pd = json.loads(rp.stdout)
+            layers = {x['id']: x['content'] for x in pd['layers']}
+            self.assertIn('戏剧悖论三问', layers['L0_BOOK_CONSTANTS'])
+            self.assertIn('收旧账必当场返还半成真话', layers['L0_BOOK_CONSTANTS'])
+            self.assertIn('多方私心矩阵', layers['L1_ACT_STATE'])
+            self.assertIn('房东中途带人封门搅脏全场', layers['L1_ACT_STATE'])
+            self.assertEqual(pd['meta']['warnings'], {})
+
 
 if __name__ == '__main__':
     unittest.main()
