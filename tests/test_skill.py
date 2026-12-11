@@ -148,7 +148,11 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('常规连续高压也以 2–3 章为上限', serial_txt)
         self.assertIn('伏笔三拍法', serial_txt)
         self.assertIn('声线基准卡', serial_txt)
+        self.assertIn('立项硬核', serial_txt)
+        self.assertIn('部分兑现只记部分', serial_txt)
+        self.assertIn('幕合同与大纲非事实', serial_txt)
         self.assertIn('隐蔽结构毒点', edit_txt)
+        self.assertIn('裁决序', skill_text)
         self.assertIn('references/serial.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
 
         openai_yaml = (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8')

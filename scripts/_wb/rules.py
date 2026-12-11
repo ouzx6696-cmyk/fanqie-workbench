@@ -14,7 +14,7 @@ BOOK_CONFIG_KEYS = (
     'ignore_names',
 )
 
-# Track 1: hard hygiene patterns and wordlists (recalibrated against 17 hit novels / 20,371 chapters)
+# Track 1: hard hygiene patterns and wordlists (recalibrated against 24 hit novels / 27,000+ chapters)
 FIRST_ORDER_PATTERNS = (
     r'指节(?:微微|都|已经)?(?:发白|泛白)',
     r'瞳孔(?:微缩|骤缩|微微(?:一缩|收缩))',
@@ -91,6 +91,9 @@ FOURTH_WALL_RE = re.compile(
     r'(?<!》)(?<!书)(?<!志)(?<!传)(?<!经)(?<!集)(?<!史)(?<!典)(?<!录)'
     r'第[一二三四五六七八九十百千万0-9]+(?:章(?!程|节|法|礼|规)|卷(?!宗|帙|轴))'
     r'|上一幕|承接上章|上一章|下一章|过渡水章'
+    r'|(?:第\s*|(?:详见|参见|承接|回顾|参考|见)\s*)[Cc]\d{3,5}(?!\d)'
+    r'|[（(\[【]\s*[Cc]\d{3,5}(?:\s*[-–~～]\s*[Cc]\d{3,5})?\s*[）)\]】]'
+    r'|(?<![A-Za-z0-9])[Cc]\d{3,5}(?!\d)\s*(?:章|的?(?:伏笔|铺垫)|记下|写过|提到|说过|埋下|(?:中|里)[^。！？\n]{0,4}(?:提到|写过|说过|埋下))'
 )
 UI_INTERACTION_RE = re.compile(r'【[^】\n]{2,}】')
 NON_STORY_TITLE_RE = re.compile(r'感言|卷末总结|请假|作者的话|作者有话说|单章通知|后记')

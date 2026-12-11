@@ -7,7 +7,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-VERSION = '5.5.0'
+from .rules import BOOK_CONFIG_KEYS
+
+VERSION = '5.6.0'
 SCHEMA_VERSION = '5.1'
 ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 200 * 1024 * 1024  # 200 MB safety guard
@@ -186,14 +188,6 @@ def _gb2312_level1_ratio(text: str) -> tuple[int, float]:
     return total, common / total
 
 
-def _first_bad_utf8_offset(raw: bytes) -> int | None:
-    try:
-        raw.decode('utf-8-sig')
-        return None
-    except UnicodeDecodeError as exc:
-        return exc.start
-
-
 def read_with_encoding(path: Path) -> tuple[str, str]:
     size = path.stat().st_size
     if size > MAX_FILE_BYTES:
@@ -327,6 +321,25 @@ def _parse_yaml_scalar(val: str) -> str:
     return '' if val.startswith('#') else val
 
 
+def parse_ignore_names(*parts: str) -> set[str]:
+    """Parse comma/space/semicolon-separated ignore_names (tolerating optional YAML [...] brackets and quotes)."""
+    names: set[str] = set()
+    for part in parts:
+        s = (part or '').strip()
+        if s.startswith('[') and s.endswith(']'):
+            s = s[1:-1]
+        for tok in re.split(r'[、,，;\s]+', s):
+            cleaned = tok.strip().strip('"').strip("'").strip()
+            if cleaned:
+                names.add(cleaned)
+    return names
+
+
+def is_ignored_ai_name(name: str, ignored: set[str]) -> bool:
+    """Exact match, or suffix match strictly for the Xiaoman family when '小满' is explicitly ignored."""
+    return name in ignored or (name.endswith('小满') and '小满' in ignored)
+
+
 def load_book_config(book: Path, *, disabled: bool = False) -> dict[str, Any]:
     if disabled:
         return {}
@@ -334,23 +347,44 @@ def load_book_config(book: Path, *, disabled: bool = False) -> dict[str, Any]:
     if not cfg_path.is_file():
         return {}
     cfg: dict[str, Any] = {}
+    nested_indent: int | None = None
+    indented_keys: list[str] = []
     for raw_line in read(cfg_path).split('\n'):
-        if raw_line[:1] in (' ', '\t'):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith('#'):
             continue
-        line = raw_line.strip()
-        if not line or line.startswith('#') or ':' not in line:
+        indent = len(raw_line) - len(raw_line.lstrip(' \t'))
+        if nested_indent is not None:
+            if indent > nested_indent:
+                continue
+            nested_indent = None
+        if ':' not in stripped:
             continue
-        key, raw_val = line.split(':', 1)
+        key, raw_val = stripped.split(':', 1)
         key = key.strip()
         if not key:
             continue
-        val = _parse_yaml_scalar(raw_val.strip())
+        raw_s = raw_val.strip()
+        cm = re.search(r'[ \t]#', raw_s)
+        raw_clean = '' if raw_s.startswith('#') else (raw_s[:cm.start()].strip() if cm else raw_s)
+        if key not in BOOK_CONFIG_KEYS:
+            if raw_clean == '':
+                nested_indent = indent
+            continue
+        if indent > 0 and key not in indented_keys:
+            indented_keys.append(key)
+        val = _parse_yaml_scalar(raw_s)
         norm_val = normalize_digits(val)
         cfg[key] = int(norm_val) if (norm_val.isascii() and norm_val.isdigit()) else val
         if key == 'published_chapter' and isinstance(cfg[key], str):
             pm = re.fullmatch(r'C?([0-9]{1,5})', norm_val, re.I)
             if pm:
                 cfg[key] = int(pm[1])
+    if indented_keys:
+        print(
+            f'book.yaml 提示：顶层键 {"、".join(indented_keys)} 存在前导空格，已自动容错读取，建议左对齐。',
+            file=sys.stderr,
+        )
     return cfg
 
 

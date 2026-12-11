@@ -18,8 +18,10 @@ from .common import (
     count_han,
     extract_h2_section,
     in_book,
+    is_ignored_ai_name,
     load_book_config,
     normalize_digits,
+    parse_ignore_names,
     read,
     resolve_chapters_dir,
     scan_chapters,
@@ -250,23 +252,34 @@ def _extract_chapter_brief(outline_txt: str, chapter_n: int) -> str:
 
 
 def _extract_meaningful_tail(body_txt: str, max_chars: int = 80) -> str:
-    """Extract last 1-2 meaningful prose lines, skipping separators and author notes."""
-    good_lines: list[str] = []
-    for raw in body_txt.split('\n'):
-        s = raw.strip()
-        if not s:
-            continue
-        if SEPARATOR_LINE_RE.match(s) or SCENE_BREAK_RE.match(s):
-            continue
-        if _AUTHOR_NOTE_TAIL_RE.match(s) and len(s) <= 120:
-            continue
-        if count_han(s) < 4:
-            continue
-        good_lines.append(s)
+    """Extract last 1-2 meaningful prose lines preserving the true tail hook, skipping separators and author notes."""
+    non_empty = [ln.strip() for ln in body_txt.split('\n') if ln.strip()]
+    # Truncate any trailing author-note block (single-line or multi-line) near the tail
+    tail_scan_start = max(0, len(non_empty) - 12)
+    for idx in range(len(non_empty) - 1, tail_scan_start - 1, -1):
+        if _AUTHOR_NOTE_TAIL_RE.match(non_empty[idx]):
+            non_empty = non_empty[:idx]
+            break
+    content_lines = [
+        s for s in non_empty
+        if not (SEPARATOR_LINE_RE.match(s) or SCENE_BREAK_RE.match(s))
+        and not (_AUTHOR_NOTE_TAIL_RE.match(s) and len(s) <= 120)
+    ]
+    if not content_lines:
+        return '（无有效末段）'
+    good_lines = [s for s in content_lines if count_han(s) >= 4]
     if not good_lines:
-        return ''
-    joined = ' / '.join(good_lines[-2:]) if len(good_lines) >= 2 and len(good_lines[-1]) < 24 else good_lines[-1]
-    return joined[:max_chars]
+        return content_lines[-1][-max_chars:]
+    last = good_lines[-1]
+    if len(last) >= max_chars:
+        return last[-max_chars:]
+    if len(good_lines) >= 2 and len(last) < 24:
+        budget = max_chars - len(last) - 3
+        if budget >= 8:
+            prev = good_lines[-2]
+            prev_part = prev[-budget:] if len(prev) > budget else prev
+            return f'{prev_part} / {last}'
+    return last
 
 
 def _match_sections(sections: list[tuple[str, str]], tokens: list[str]) -> tuple[list[str], list[str]]:
@@ -661,8 +674,7 @@ def cmd_pack(book: Path, args) -> int:
     elif manifest['characters']:
         warnings['missing_characters'] = list(manifest['characters'])
 
-    raw_ign = str(cfg.get('ignore_names') or '')
-    ignored_names = {x.strip() for x in re.split(r'[,，、\s]+', raw_ign) if x.strip()}
+    ignored_names = parse_ignore_names(str(cfg.get('ignore_names') or ''))
     name_candidates: list[str] = list(manifest['characters'])
     if cast_txt:
         for h3_title, _ in split_markdown_sections(cast_txt, level=3):
@@ -678,7 +690,7 @@ def cmd_pack(book: Path, args) -> int:
     for cand in name_candidates:
         for m in _PACK_AI_NAMES_RE.finditer(cand):
             hit = m.group(0)
-            if hit not in ignored_names and not any(hit.endswith(ig) or ig == hit for ig in ignored_names):
+            if not is_ignored_ai_name(hit, ignored_names):
                 if hit not in ai_name_hits:
                     ai_name_hits.append(hit)
     if ai_name_hits:
@@ -735,13 +747,9 @@ def cmd_pack(book: Path, args) -> int:
                 _, body_t, _ = split_title(raw_t, expected_n=n)
                 body_cache[n] = body_t
                 act_chapters.append((n, cid(n), count_han(body_t), raw_t, rel_p))
-        if total_book_chapters >= VOICE_BASELINE_MIN_CHAPTERS:
-            prior_nums = [n for n in sorted(ch_map) if n < target_n]
-            win_nums = (
-                prior_nums[-VOICE_BASELINE_WINDOW:]
-                if len(prior_nums) >= VOICE_BASELINE_MIN_CHAPTERS
-                else sorted(ch_map)[-VOICE_BASELINE_WINDOW:]
-            )
+        prior_nums = [n for n in sorted(ch_map) if n < target_n]
+        if len(prior_nums) >= VOICE_BASELINE_MIN_CHAPTERS:
+            win_nums = prior_nums[-VOICE_BASELINE_WINDOW:]
             vb_bodies: list[str] = []
             for n in win_nums:
                 if n in body_cache:
@@ -755,7 +763,7 @@ def cmd_pack(book: Path, args) -> int:
     if voice_baseline:
         voice_baseline_block = (
             f'## 声线基准（近{voice_baseline["window_chapters"]}章实测）\n'
-            f'> {format_voice_baseline(voice_baseline)}（新章段长、对话与口语手感须贴近此基线）'
+            f'> {format_voice_baseline(voice_baseline)}（近章漂移对照；固定创作基因与原生样段优先）'
         )
     l0_content = '\n\n'.join(
         x for x in [creative_genes, locked_boundaries, scale_preamble, native_samples, voice_baseline_block] if x
@@ -785,12 +793,9 @@ def cmd_pack(book: Path, args) -> int:
     summarized_earlier: list[str] = []
     for ch_n, c_id, h_cnt, raw_t, _ in dropped_chapters:
         t_title, b_txt, _ = split_title(raw_t, expected_n=ch_n)
-        brief = _extract_chapter_brief(outline_txt, ch_n)
-        if brief:
-            summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）｜主戏：{brief}')
-        else:
-            tail = _extract_meaningful_tail(b_txt)
-            summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）｜末段：{tail}')
+        # Adopted prose outranks planned outline; a tail is only an excerpt.
+        tail = _extract_meaningful_tail(b_txt)
+        summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）｜正文末段（非完整事实摘要）：{tail}')
 
     loaded_han = 0 if no_prose else sum(x[2] for x in full_chapters)
     if no_prose:

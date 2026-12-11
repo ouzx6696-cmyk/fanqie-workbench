@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts/workbench.py'
 sys.path.insert(0, str(ROOT / 'scripts'))
-from _wb.common import parse_cn_int  # noqa: E402
+from _wb.common import load_book_config, parse_cn_int  # noqa: E402
 from _wb.inspect import inspect_hygiene  # noqa: E402
 from _wb.io_ops import parse_raw_txt_chapters  # noqa: E402
 from _wb.rules import ALL_DIAGNOSTIC_CODES  # noqa: E402
@@ -1175,6 +1175,98 @@ class WorkbenchCLITest(unittest.TestCase):
             kinds = {x['kind'] for x in sm_hints}
             self.assertIn('consecutive_time_jump', kinds)
             self.assertIn('template_ending', kinds)
+
+    def test_v560_budget_prose_tail_yaml_indent_voice_drift_and_cid_leak(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / 'v560验证书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial').returncode, 0)
+            # 1) book.yaml edge cases: empty known scalar, quoted empty scalar, --- reset, indented nested isolation, YAML [...] list
+            (book / 'book.yaml').write_text(
+                'title:\n'
+                '  rhythm: steady\n'
+                'genre: 悬疑\n'
+                'extra:\n'
+                '  rhythm: fast\n'
+                '---\n'
+                '  ignore_names: [老周, 沉]\n',
+                encoding='utf-8',
+            )
+            cfg1 = load_book_config(book)
+            self.assertEqual(cfg1.get('rhythm'), 'steady')
+            self.assertEqual(cfg1.get('ignore_names'), '[老周, 沉]')
+
+            (book / 'book.yaml').write_text(
+                '  title: ""\n'
+                '  extra:\n'
+                '    rhythm: fast\n'
+                '  rhythm: steady\n'
+                'genre: 悬疑\n'
+                'ignore_names: [老周, 沉]\n',
+                encoding='utf-8',
+            )
+            self.assertEqual(load_book_config(book).get('rhythm'), 'steady')
+
+            (book / '大纲/全书规划.md').write_text(
+                '# 规划\n\n### 第1幕 首幕（C001-C004）\n- 合同。\n\n'
+                '### C001\n- 核心主戏：主角把铜钥匙交给了楼管。\n- **本场召唤清单**：\n  - 出场人物：沈岸、老周、陆沉\n\n'
+                '### C002\n- 核心主戏：追查钥匙去向。\n- **本场召唤清单**：\n  - 出场人物：沈岸\n\n'
+                '### C003\n- 核心主戏：核对封签。\n- **本场召唤清单**：\n  - 出场人物：沈岸、老周、陆沉\n',
+                encoding='utf-8',
+            )
+            (book / '设定/人物.md').write_text('# 人物\n\n### 沈岸（主角）\n- 身份：值班员。\n', encoding='utf-8')
+            # Long penultimate line + short critical ending hook + multi-line author note
+            (book / '正文/C001.md').write_text(
+                '# 第1章 空柜\n\n'
+                '她从值班室一路跑到潮湿发冷的门厅时，楼管摆摆手没接那把铜钥匙，她只好把钥匙投进墙角失物箱里，窗外一辆黑色面包车正缓缓停稳。\n\n'
+                '“门外站着死去三年的大哥。”\n\n'
+                '作者有话说：\n'
+                '明天上架求首订，多谢各位老板支持！\n',
+                encoding='utf-8',
+            )
+            (book / '正文/C002.md').write_text(
+                '# 第2章 门响\n\n半夜走廊里响起脚步声，门板被轻轻敲了三下。\n',
+                encoding='utf-8',
+            )
+            # Budget degradation: actual prose tail preserved (ending hook NOT truncated, author note stripped, stale outline NEVER used)
+            r_pack = run_cli('-C', str(book), 'pack', 'C003', '--budget-tokens', '100', '--json')
+            self.assertEqual(r_pack.returncode, 0, r_pack.stderr)
+            self.assertIn('前导空格', r_pack.stderr)
+            p3 = json.loads(r_pack.stdout)
+            l2_txt = {x['id']: x['content'] for x in p3['layers']}['L2_ACT_PROSE']
+            self.assertIn('正文末段（非完整事实摘要）', l2_txt)
+            self.assertIn('“门外站着死去三年的大哥。”', l2_txt)
+            self.assertNotIn('交给了楼管', l2_txt)
+            self.assertNotIn('求首订', l2_txt)
+            # Unified ignore_names: [老周, 沉] exempts 老周 but does NOT wrongly exempt 陆沉
+            ai_warns = p3['meta']['warnings'].get('ai_collapsed_names', [])
+            self.assertNotIn('老周', ai_warns)
+            self.assertIn('陆沉', ai_warns)
+
+            # 2) Cxxx engineering chapter-ID leak (incl. C1000+, lowercase, parens, 伏笔) caught; real locker/plane IDs safe
+            for leaked in (
+                '他打开C017那格柜门，发现封签号和C004记下的那串数字完全对得上。',
+                '详见C1005里的线索，别忘回收。',
+                '这处细节（C004）早就埋好了。',
+                '关于c004的伏笔终于揭晓。',
+                'C004中他提到过这件事。',
+            ):
+                h_l = inspect_hygiene(f'# 第3章 核对\n\n{leaked}\n', rhythm_mode='steady', genre='悬疑')
+                self.assertIn('fourth_wall', [x['code'] for x in h_l['issues']], leaked)
+            for safe in (
+                '他走到C017那格柜门前，又回C017拿了钥匙，指示灯一直亮着。',
+                '他在储物柜C017里写了一行字，又觉得C130里说不定有降落伞。',
+            ):
+                h_s = inspect_hygiene(f'# 第3章 核对\n\n{safe}\n', rhythm_mode='steady', genre='悬疑')
+                self.assertNotIn('fourth_wall', [x['code'] for x in h_s['issues']], safe)
+
+            # 3) voice_baseline must NOT leak future chapters when repacking an early chapter on a >=10-ch book
+            for idx in range(3, 13):
+                (book / f'正文/C{idx:03d}.md').write_text(
+                    f'# 第{idx}章 后续\n\n“没问题。”他点点头推开铁门走了出去。\n', encoding='utf-8'
+                )
+            r_early = run_cli('-C', str(book), 'pack', 'C003', '--json')
+            self.assertEqual(r_early.returncode, 0, r_early.stderr)
+            self.assertIsNone(json.loads(r_early.stdout)['meta']['voice_baseline'])
 
 
 if __name__ == '__main__':

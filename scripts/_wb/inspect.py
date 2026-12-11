@@ -21,7 +21,9 @@ from .common import (
     count_han_and_fanqie,
     in_book,
     is_default_chapters_dir,
+    is_ignored_ai_name,
     load_book_config,
+    parse_ignore_names,
     range_list,
     read,
     resolve_chapters_dir,
@@ -250,7 +252,7 @@ def check_chapter(text: str, *, expected_n: int | None = None) -> dict[str, Any]
 
 
 def _is_ignored_ai_name(name: str, ignored: set[str]) -> bool:
-    return name in ignored or (name.endswith('小满') and '小满' in ignored)
+    return is_ignored_ai_name(name, ignored)
 
 
 def _is_luchen_idiom_hit(text: str, m: re.Match[str]) -> bool:
@@ -614,12 +616,7 @@ def cmd_stats(book: Path, args) -> int:
 
 
 def _parse_ignore_names(cfg: dict[str, Any], args) -> set[str]:
-    names: set[str] = set()
-    for part in (str(cfg.get('ignore_names') or '').strip(), getattr(args, 'ignore_names', None) or ''):
-        for tok in re.split(r'[、,，;\s]+', part):
-            if tok.strip():
-                names.add(tok.strip())
-    return names
+    return parse_ignore_names(str(cfg.get('ignore_names') or ''), getattr(args, 'ignore_names', None) or '')
 
 
 def _parse_code_filter(args) -> set[str]:

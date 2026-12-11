@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.txt)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib%20only-3776AB.svg)](scripts/workbench.py)
-[![Skill v5.5](https://img.shields.io/badge/Skill-v5.5.0-orange.svg)](SKILL.md)
+[![Skill v5.6](https://img.shields.io/badge/Skill-v5.6.0-orange.svg)](SKILL.md)
 
 **把你的 AI Agent 变成一套能扛住百万字连载的中文长篇网文工作台。**
 
@@ -31,9 +31,9 @@
 - **写得像活人，彻底破掉 AI 电报体**
   把「构盘、写稿、审改」隔离成三个互斥状态（附明确跨态回跳规则）。构盘阶段用活设定戏剧悖论三问、多方私心矩阵、常规连续高压 ≤3 章脉冲律、伏笔三拍法与卷末掀桌三法先立真戏；写稿时 Agent 只读不到 2,800 字的纯正向写作内核（说书人松弛白话流、群像去名辨声、潜台词裸对话、高燃打戏静音特写、高留存日常与笑意托刀催泪、全赛道分轨质感），绝不混入审改清单和历史旧账；单章不卡死字数，戏收在钩子上就停。
 - **低误杀双轨机检 + 一轮止损，告别「越改越僵」**
-  写完跑 `check --hygiene`，精准拦截套话、模板腔、加权二阶密度与 Markdown/斜体泄漏，兼容文字游戏/模拟器的 `【UI交互】` 模态，自动豁免经典典故与古籍卷次，半文言按题材三级分档（都市现代 15 / 高武玄幻历史 40 / 修仙古言古风世情 80）。硬规则钉死**仅轨 1 卫生码强制进审改态且每章只修一轮**，轨 2 生命力码（含 `excl_overuse` 与宽档复合长段护栏）非阻断仅入幕末复盘，绝不为了凑指标把活人笑点修死。
+  写完跑 `check --hygiene`，精准拦截套话、模板腔、加权二阶密度、工程章号泄漏与 Markdown/斜体残留，兼容文字游戏/模拟器的 `【UI交互】` 模态，自动豁免经典典故与古籍卷次，半文言按题材三级分档（都市现代 15 / 高武玄幻历史 40 / 修仙古言古风世情 80）。硬规则钉死**仅轨 1 卫生码强制进审改态且每章只修一轮（误报不追修）**，轨 2 生命力码（含 `excl_overuse` 与宽档复合长段护栏）非阻断仅入幕末复盘，绝不为了凑指标把活人笑点修死。
 - **长程连载不失忆、不漂移，结构自检清零静默失效**
-  写前自动按 5 层单调前缀装包（创作基因/样段与近 10 章**声线基准卡** → 本幕热态与不可逆总账 → 本幕正文 → 本场召唤人物/规则/伏笔 → 本章轻纲），自动拦截标题层级误写、幕合同缺失、空清单、悬空引用与**逾期未收伏笔**；整幕机检自带字数加权跨章漂移雷达与 `--seams` 连章起收同质提示。
+  写前自动按 5 层单调前缀装包（固定 `L0` 创作基因/样段与近 10 章**声线漂移对照卡** → 本幕热态与不可逆总账 → 本幕正文，超预算降级仅摘正文末段不以旧纲盖事实 → 本场召唤人物/规则/伏笔 → 本章轻纲），自动拦截标题层级误写、幕合同缺失、空清单、悬空引用与**逾期未收伏笔**；整幕机检自带字数加权跨章漂移雷达与 `--seams` 连章起收同质提示。
 - **番茄商业生态三模式对齐**
   覆盖完本签约（Lv.0/1 15/30 万锁稿）、半连载签约（满 30 万）与连载签约（Lv.2+ 2 万起）三套商业节奏，明确 3 次推荐评估、7 天验证与读完率复盘路径。
 - **极轻、极安全、零依赖**
@@ -67,10 +67,10 @@ git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git .agents/skills/f
 | 阶段 | 怎么跑 |
 |---|---|
 | **轻任务**（脑洞 / 简介 / 试写 / 润色 / 拆书） | 零建档，按任务进对应单一态直接出活 |
-| **新书起盘** | `init --stage seed` → 落盘设定/人物/卷纲与首幕章纲 → 写黄金三章过 `check` → 截 2–4 段锁 `L0` → `init --stage serial` 并初填状态账 |
-| **旧书接管** | `init --stage serial` → `split <原件.txt> --dry-run` → `split`（按需加 `--on-duplicate` / `--strip-notes`）→ 写 `published_chapter` → 跑 `stats` 看声线基准、抽读反推四卡并锁 `L0` → 排下幕章纲 |
-| **日常连载** | `pack Cxxx --out 草稿/pack_Cxxx.md` → 写手态存 `正文/Cxxx.md` → `check Cxxx --hygiene` → 核一遍事实 → 仅轨 1 亮码进审改态修一轮，轨 2 入幕末复盘 |
-| **幕末 / 卷末 / 完本** | 幕末 `check <本幕> --brief --seams --hygiene` → 刷状态账 → 排下一幕章纲；60–90 章归档压缩快照；卷末只信正文重构设定与 `L0`；完本 `export` |
+| **新书起盘** | `init --stage seed` → 落盘设定/人物/卷纲与首幕章纲 → 写黄金三章过 `check` → 截 2–4 段原句锁 `L0` → `init --stage serial` 并按定稿初填状态账 |
+| **旧书接管** | `init --stage serial` → `split <原件.txt> --dry-run` → `split`（已发重号优先 `--on-duplicate suffix`）→ 填 `published_chapter` → 跑 `stats` 看声线基准、抽读反推四卡并锁 `L0` → 排下幕章纲 |
+| **日常连载** | 前章定稿后现装 `pack Cxxx --out 草稿/pack_Cxxx.md` → 写手态存 `正文/Cxxx.md` → `check Cxxx --hygiene` → 实读核主戏、时间线与物理常识 → 仅轨 1 亮码进审改态修一轮（误报不追修），轨 2 入幕末复盘 |
+| **幕末 / 卷末 / 完本** | 幕末 `check <本幕> --brief --seams --hygiene` → 按定稿刷状态账 → 排下一幕章纲；60–90 章归档压缩快照；卷末以正文核准设定并按需更新 `L0`；完本 `export` |
 
 ---
 
@@ -82,10 +82,10 @@ git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git .agents/skills/f
 # 新书渐进初始化（黄金三章锁样后改 --stage serial）
 python3 scripts/workbench.py -C 我的小说 init --stage seed
 
-# 旧书无损切分（先 init --stage serial，再预演和切分，原件只读不动）
+# 旧书无损切分（先 init --stage serial，再预演和切分；已发书遇重号优先 --on-duplicate suffix，未发稿可用 sequential）
 python3 scripts/workbench.py -C 我的旧书 init --stage serial
 python3 scripts/workbench.py -C 我的旧书 split 原始生肉.txt --dry-run
-python3 scripts/workbench.py -C 我的旧书 split 原始生肉.txt --on-duplicate sequential
+python3 scripts/workbench.py -C 我的旧书 split 原始生肉.txt --on-duplicate suffix
 
 # 写前 5 层上下文装包（无损落入 草稿/，支持 token 预算渐进降级）
 python3 scripts/workbench.py -C 我的小说 pack C037 --out 草稿/pack_C037.md --budget-tokens 24000
@@ -108,7 +108,7 @@ python3 scripts/workbench.py -C 我的小说 export C001-C100 --out 导出/全�
 
 ```text
 fanqie-workbench/
-├── SKILL.md                # Skill 入口总控：三态隔离、跨态回跳、生命周期 Runbook 与四条底线
+├── SKILL.md                # Skill 入口总控：裁决序、三态隔离、跨态回跳、标准工作流与四条底线
 ├── DESIGN.md               # 维护者架构设计说明（不参与运行时加载）
 ├── agents/openai.yaml      # 跨宿主元数据
 ├── assets/templates/       # 5 份零噪音作品骨架模板（book.yaml / bible / cast / outline / state）
