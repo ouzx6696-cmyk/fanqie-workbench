@@ -136,12 +136,13 @@ def build_parser() -> argparse.ArgumentParser:
             s.add_argument('--json', action='store_true', help='输出结构化 JSON')
         elif name == 'export':
             s.add_argument('--out', default='导出/成稿.txt')
-            s.add_argument('--preview', '--dry-run', dest='preview', action='store_true', help='仅打印到标准输出，不写文件')
+            s.add_argument('--preview', action='store_true', help='仅打印成稿到标准输出，不写文件（不可与 --json 同用）')
+            s.add_argument('--dry-run', action='store_true', help='仅预演导出校验，不写文件（支持与 --json 同用）')
             s.add_argument('--include-extras', action='store_true', help='一并导出 楔子.md / 番外*.md / 附录*.md')
             s.add_argument('--overwrite', action='store_true', help='仅允许覆盖作品目录 导出/ 下的同名旧导出文件')
             s.add_argument('--allow-outside', action='store_true', help='允许导出至作品目录之外的独立路径')
             s.add_argument('--number-format', choices=['chinese', 'arabic'], default='chinese')
-            s.add_argument('--json', action='store_true', help='输出结构化 JSON（不可与 --preview/--dry-run 同用）')
+            s.add_argument('--json', action='store_true', help='输出结构化 JSON（不可与 --preview 同用）')
 
     s_split = sub.add_parser('split', help='无损切分单文件生肉 TXT 至书内章节目录（原件零修改）')
     s_split.set_defaults(func=cmd_split)

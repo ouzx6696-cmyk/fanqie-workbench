@@ -8,7 +8,7 @@ license: MIT
 compatibility: "Optional read-only-on-prose CLI (scripts/workbench.py) requires Python 3.10+ stdlib only; no network."
 metadata:
   author: 番茄工作台
-  version: "5.3.0"
+  version: "5.3.1"
 ---
 
 # 番茄工作台
@@ -36,5 +36,5 @@ metadata:
 
 ## 四、工具与样本
 
-- **工具箱**（`--help` 查参，全支持 `--json`）：[scripts/workbench.py](scripts/workbench.py)（`init`/`pack`/`stats`/`check`/`split`/`export`）
+- **工具箱**（`-C <目录>` 指定书库，`--help` 查参，全支持 `--json`）：[scripts/workbench.py](scripts/workbench.py)（`init`/`pack`/`stats`/`check`/`split`/`export`）
 - **审改对照**（跨题材抽 1 篇）：[悬疑博弈](references/examples/suspense-game.md)｜[荒诞喜剧](references/examples/wild-comedy.md)｜[史诗燃点](references/examples/epic-spark.md)｜[历史权谋](references/examples/history-intrigue.md)

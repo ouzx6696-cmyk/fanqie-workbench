@@ -324,8 +324,12 @@ def inspect_hygiene(
     dialogue_para_pct = round(dialogue_lines * 100.0 / p_cnt, 1) if p_cnt else 0.0
     ui_para_pct = round(ui_lines * 100.0 / p_cnt, 1) if p_cnt else 0.0
     interactive_para_pct = round(interactive_lines * 100.0 / p_cnt, 1) if p_cnt else 0.0
-    paired_dash_cnt = len(PAIRED_DASH_RE.findall(body))
-    dash_cnt = len(DASH_RE.findall(body))
+    prose_no_dividers = '\n'.join(
+        ln for ln in body.splitlines()
+        if not SCENE_BREAK_RE.match(ln) and not SEPARATOR_LINE_RE.match(ln)
+    )
+    paired_dash_cnt = len(PAIRED_DASH_RE.findall(prose_no_dividers))
+    dash_cnt = len(DASH_RE.findall(prose_no_dividers))
     dash_per_1k = round(dash_cnt * 1000.0 / tot_body_han, 2) if tot_body_han else 0.0
 
     struct_per_1k = round(len(STRUCT_COLLOQ_RE.findall(body)) * 1000.0 / tot_body_han, 1) if tot_body_han else 0.0

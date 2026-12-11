@@ -195,9 +195,10 @@ def _collect_extra_files(folder: Path) -> tuple[list[Path], list[Path]]:
 
 def cmd_export(book: Path, args) -> int:
     want_json = bool(getattr(args, 'json', False))
-    is_preview = bool(getattr(args, 'preview', False) or getattr(args, 'dry_run', False))
+    is_preview = bool(getattr(args, 'preview', False))
+    is_dry_run = bool(getattr(args, 'dry_run', False))
     if want_json and is_preview:
-        raise WorkbenchError('--json 与 --preview/--dry-run 不能同时使用', code='invalid_args', exit_code=2)
+        raise WorkbenchError('--json 与 --preview 不能同时使用', code='invalid_args', exit_code=2)
 
     cfg = load_book_config(book, disabled=getattr(args, 'no_config', False))
     directory = resolve_chapters_dir(args, cfg)
@@ -265,7 +266,22 @@ def cmd_export(book: Path, args) -> int:
             first = False
         writer('\n')
 
-    if is_preview:
+    if is_dry_run and want_json:
+        print(json.dumps({
+            'ok': not (missing or bad),
+            'schema_version': SCHEMA_VERSION,
+            'dry_run': True,
+            'exported': False,
+            'chapter_count': len(records),
+            'extras_included': len(front_extras) + len(back_extras),
+            'out': None,
+            'missing': missing,
+            'missing_ranges': range_list(missing),
+            'bad': bad,
+            'hints': hints,
+        }, ensure_ascii=False, indent=2))
+        return int(bool(missing or bad))
+    if is_preview or is_dry_run:
         _stream(sys.stdout.write)
         print(f'预览 {len(records)} 章（仅输出到标准输出，未写入任何文件）', file=sys.stderr)
         return int(bool(missing or bad))

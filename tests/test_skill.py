@@ -318,6 +318,20 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('dash_overuse', {x['code'] for x in h_dash['vitality_hints']})
         self.assertGreater(h_dash['rhythm']['dash_per_1k'], wb_rules.VITALITY_DASH_PER_1K)
 
+        # v5.3.1: decorative divider lines (e.g. ————————————————) must NOT trigger dash_overuse
+        divider_prose = (
+            '# 第6章 分隔线\n\n'
+            + '\n\n'.join([
+                '他端起茶碗喝了一口，听见门外传来一阵脚步声，顺手把账本扣在桌面上。',
+                '“客官，这碗面您还合胃口吧？”',
+            ] * 18)
+            + '\n\n————————————————\n\n'
+            + '————————————————\n'
+        )
+        h_div = workbench.inspect_hygiene(divider_prose, genre='历史古代', rhythm_mode='steady')
+        self.assertNotIn('dash_overuse', {x['code'] for x in h_div['vitality_hints']})
+        self.assertEqual(h_div['rhythm']['dash_per_1k'], 0.0)
+
         # v5.3.0: single-chapter first_order_cliche records match for cross-chapter repeat check
         fo_once = '# 第7章 试炼\n\n众人脸色惨白如纸，低头不敢吭声。\n\n“别怕，有我在。”\n'
         h_fo1 = workbench.inspect_hygiene(fo_once, genre='都市高武')

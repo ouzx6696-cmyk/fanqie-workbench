@@ -384,8 +384,16 @@ class WorkbenchCLITest(unittest.TestCase):
             (book / '正文/C001.md').write_text('# 破晓\n\n第一句正文。\n', encoding='utf-8')
             (book / '正文/C002.md').write_text('# 第2章 夜雨\n\n第二句正文。\n', encoding='utf-8')
 
-            # Export JSON + preview conflict + preview output + atomic overwrite
+            # Export JSON + preview conflict + dry-run JSON + preview output + atomic overwrite
             self.assertEqual(run_cli('-C', str(book), 'export', '--preview', '--json').returncode, 2)
+            r_dry = run_cli('-C', str(book), 'export', '--dry-run', '--json')
+            self.assertEqual(r_dry.returncode, 0, r_dry.stderr)
+            dry_data = json.loads(r_dry.stdout)
+            self.assertTrue(dry_data['ok'])
+            self.assertTrue(dry_data['dry_run'])
+            self.assertFalse(dry_data['exported'])
+            self.assertEqual(dry_data['chapter_count'], 2)
+            self.assertFalse((book / '导出/成稿.txt').exists())
             r_prev = run_cli('-C', str(book), 'export', '--preview')
             self.assertEqual(r_prev.returncode, 0, r_prev.stderr)
             self.assertIn('第一章 破晓', r_prev.stdout)
@@ -962,6 +970,35 @@ class WorkbenchCLITest(unittest.TestCase):
         )
         res_neg = parse_raw_txt_chapters(prose_noise)
         self.assertEqual([e['chapter'] for e in res_neg['entries']], [1, 2])
+
+    def test_v531_pack_early_ai_collapsed_name_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '坍缩名早检'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'seed', '--json').returncode, 0)
+            (book / '设定/人物.md').write_text(
+                '# 人物库\n\n## 核心人物\n\n### 沈砚（定位：主角）\n- 身份与处境：审计师\n\n'
+                '## 常驻小人物名录\n\n| 姓名与称呼 | 身份 |\n|---|---|\n| 陆沉 | 路人 |\n',
+                encoding='utf-8',
+            )
+            (book / '大纲/全书规划.md').write_text(
+                '# 规划\n\n## 单幕幕纲\n\n### 第1幕 起势（C001-C005）\n- 幕型：开局\n\n'
+                '## 单章轻章纲\n\n### C001（第1卷 第1幕）\n- 核心主戏：主角初登场查账破局。\n'
+                '- 本场召唤清单：\n  - 出场人物：沈砚\n',
+                encoding='utf-8',
+            )
+            r_warn = run_cli('-C', str(book), 'pack', 'C001', '--json')
+            self.assertEqual(r_warn.returncode, 0, r_warn.stderr)
+            warns = json.loads(r_warn.stdout)['meta']['warnings']
+            self.assertIn('ai_collapsed_names', warns)
+            self.assertIn('沈砚', warns['ai_collapsed_names'])
+            self.assertIn('陆沉', warns['ai_collapsed_names'])
+
+            # Respect book.yaml ignore_names
+            cfg_p = book / 'book.yaml'
+            cfg_p.write_text(cfg_p.read_text(encoding='utf-8') + '\nignore_names: 沈砚,陆沉\n', encoding='utf-8')
+            r_ok = run_cli('-C', str(book), 'pack', 'C001', '--json')
+            self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+            self.assertNotIn('ai_collapsed_names', json.loads(r_ok.stdout)['meta']['warnings'])
 
 
 if __name__ == '__main__':

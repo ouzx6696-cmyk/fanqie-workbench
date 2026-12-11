@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.txt)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib%20only-3776AB.svg)](scripts/workbench.py)
-[![Skill v5.3](https://img.shields.io/badge/Skill-v5.3.0-orange.svg)](SKILL.md)
+[![Skill v5.3](https://img.shields.io/badge/Skill-v5.3.1-orange.svg)](SKILL.md)
 
 **把你的 AI Agent 变成一套能扛住百万字连载的中文长篇网文工作台。**
 

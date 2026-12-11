@@ -27,12 +27,14 @@ from .common import (
     split_title,
 )
 from .rules import (
+    AI_COLLAPSED_NAMES,
     FIRST_ORDER_PATTERNS,
     L0_SAMPLE_AVG_PARA_MAX,
     L0_SAMPLE_STRUCT_MIN,
     SECOND_ORDER_CLICHES,
     STRUCT_COLLOQ_RE,
     SYMMETRIC_CLICHE_RE,
+    XIAOMAN_NAME_RE,
 )
 
 _ACT_HEADING_SPAN_RE = re.compile(
@@ -43,6 +45,7 @@ _ANY_ACT_HEADING_RE = re.compile(r'^(#{1,6})\s+(第\s*[一二三四五六七八�
 _SPAN_RE = re.compile(r'C(\d{1,5})\s*[-–~～]\s*C(\d{1,5})', re.I)
 _IGNORED_OUTLINE_TAGS = ('旧版', '废弃', '备份', 'backup', 'old')
 _SAMPLE_FO_RE = re.compile('|'.join(FIRST_ORDER_PATTERNS))
+_PACK_AI_NAMES_RE = re.compile('|'.join([re.escape(x) for x in AI_COLLAPSED_NAMES] + [XIAOMAN_NAME_RE.pattern]))
 _SAMPLE_SO_RE = re.compile('|'.join(re.escape(x) for x in sorted(SECOND_ORDER_CLICHES, key=len, reverse=True)))
 _NEW_FS_RE = re.compile(r'([A-Za-z]+\d+)\s*[（(][^）)]*(?:新埋|新建|首埋|新设)[^）)]*[）)]')
 _AUTHOR_NOTE_TAIL_RE = re.compile(
@@ -565,6 +568,7 @@ def cmd_pack(book: Path, args) -> int:
         'missing_rules': [],
         'missing_foreshadowing': [],
         'sample_hygiene': [],
+        'ai_collapsed_names': [],
     }
 
     # L0_BOOK_CONSTANTS & L3 summoned rules
@@ -593,11 +597,11 @@ def cmd_pack(book: Path, args) -> int:
     elif manifest['rules']:
         warnings['missing_rules'] = list(manifest['rules'])
 
-    # L3_SUMMONED cast from 设定/人物.md
+    # L3_SUMMONED cast from 设定/人物.md + early AI collapsed name check
     summoned_chars: list[str] = []
     cast_path = book / '设定' / '人物.md'
-    if cast_path.is_file() and manifest['characters']:
-        cast_txt = read(cast_path)
+    cast_txt = read(cast_path) if cast_path.is_file() else ''
+    if cast_txt and manifest['characters']:
         matched_cards, still_missing = _match_sections(split_markdown_sections(cast_txt, level=3), manifest['characters'])
         summoned_chars.extend(matched_cards)
         if still_missing:
@@ -609,6 +613,29 @@ def cmd_pack(book: Path, args) -> int:
             warnings['missing_characters'] = [t for t in still_missing if t not in found_minors]
     elif manifest['characters']:
         warnings['missing_characters'] = list(manifest['characters'])
+
+    raw_ign = str(cfg.get('ignore_names') or '')
+    ignored_names = {x.strip() for x in re.split(r'[,，、\s]+', raw_ign) if x.strip()}
+    name_candidates: list[str] = list(manifest['characters'])
+    if cast_txt:
+        for h3_title, _ in split_markdown_sections(cast_txt, level=3):
+            name_candidates.append(h3_title)
+        minor_sec = extract_h2_section(cast_txt, '小人物')
+        for ln in minor_sec.splitlines():
+            s = ln.strip()
+            if s.startswith('|') and not re.match(r'^\|[\s\-:|]+\|$', s):
+                cells = [c.strip() for c in s.strip('|').split('|')]
+                if cells and cells[0] and '姓名' not in cells[0]:
+                    name_candidates.append(cells[0])
+    ai_name_hits: list[str] = []
+    for cand in name_candidates:
+        for m in _PACK_AI_NAMES_RE.finditer(cand):
+            hit = m.group(0)
+            if hit not in ignored_names and not any(hit.endswith(ig) or ig == hit for ig in ignored_names):
+                if hit not in ai_name_hits:
+                    ai_name_hits.append(hit)
+    if ai_name_hits:
+        warnings['ai_collapsed_names'] = ai_name_hits
 
     # L1_ACT_STATE & L3 summoned foreshadowing
     hot_state = ''
