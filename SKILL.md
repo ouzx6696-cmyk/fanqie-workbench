@@ -8,33 +8,49 @@ license: MIT
 compatibility: "Optional read-only-on-prose CLI (scripts/workbench.py) requires Python 3.10+ stdlib only; no network."
 metadata:
   author: 番茄工作台
-  version: "5.4.0"
+  version: "5.5.0"
 ---
 
 # 番茄工作台
 
-## 一、三态隔离与跨态回跳（每次仅入一态，禁混载）
+## 一、先分流再规划（3 秒定位入口）
 
-- **构盘态**（立项/书名简介/拆书/排章纲/结算/旧书接管）：只读 [长篇工程](references/serial.md)。
-- **写手态**（试写/黄金三章/日常顺写）：只读 [写作内核](references/craft.md) 与 `pack` 包，调性与人称以包内 `L0` 创作基因为准；**禁读审改手册、案例、远期卷纲与旧卷正文**。
-- **审改态**（轨 1 卫生码命中/用户点名诊毒精修/幕末通读揪出问题/未发合章）：只读 [审改手术](references/edit.md)。
-- **跨态回跳**：写手态遇设定缺口时停笔 -> 回构盘态只改设定并记入状态账备忘 -> 重跑 `pack` -> 回写手态。
+| 用户意图 | 建档 | 入口与路线 |
+|---|---|---|
+| 脑洞 / 书名简介 / 拆书 | 零建档 | 构盘态：规则只读 [长篇工程](references/serial.md) |
+| 单章试写 / 无库续段 | 零建档 | 写手态：规则只读 [写作内核](references/craft.md) |
+| 贴稿去 AI 味 / 诊毒精修 | 零建档 | 审改态：规则只读 [审改手术](references/edit.md) |
+| 正式起新书（含黄金三章） | 建档 | 构盘建档排纲 -> 写手逐章写检 -> 锁 `L0` 转连载 |
+| 续写存量书 / 写整幕 | 已有库 | 先 `stats` 探章号并查大纲：有纲入写手，幕尽或跨幕无纲先入构盘结算排纲 |
+| 旧书生肉 TXT 接管 | 建档 | 构盘 `init --stage serial` + `split` 反推四卡与声线 -> 写手续写 |
+| 未发合章 / 掉追读 / 导出 | 已有库 | 合章精修入审改；掉追读改纲回构盘；完本直接 `export` |
 
-## 二、生命周期 Runbook
+**任务规划与三态隔离铁律（每次仅加载当前态一份规则手册，禁混载）**：
+- **多阶段请求拆串行步骤**：如“起盘并写前 3 章”或“跨幕续写”，按 `构盘 -> 逐章写检 ->（仅轨 1 亮红才进）审改 -> 幕末结算` 排清单，完态再切换；首次起盘或大改纲可先请用户确认，要求一步到位则按清单串行推进。单会话按态串行，长任务可派独立写手子代理隔离。
+- **写手态严格清场**：规则只读 [写作内核](references/craft.md)，正文上下文只读当前 `pack` 包（包内已汇齐 `L0-L4`，新幕首章自动带前章正文防断层），调性与手感以 `L0` 创作基因和声线基准为准；**禁读审改手册、案例、远期卷纲与旧卷正文**。
+- **跨态回跳**：写手态遇设定缺口停笔 -> 回构盘态只改设定并记入 `记忆/状态账.md` 备忘（`seed` 期无状态账可暂记大纲）-> 重跑 `pack` -> 回写手态。
 
-1. **轻任务**（脑洞/书名简介/试写/润色/拆书）：**零建档**，按态读单份文档直出。
-2. **起盘锁样**：新书 `init --stage seed` -> 落盘设定/人物/卷纲与首幕章纲（锚点须用 `### 第X幕 幕名(Cxxx-Cyyy)` 与 `### Cxxx`）-> 写黄金三章过 `check --brief --seams --hygiene` -> 截 2-4 段锁 `L0` -> `init --stage serial` 并初填状态账热态。旧书 `init --stage serial` -> `split <原件.txt> --dry-run` -> `split`（重号按需用 `--on-duplicate`）-> 设 `published_chapter` 并按长篇工程§四反推落盘。
-3. **日常闭环**：`pack Cxxx --out 草稿/pack_Cxxx.md` -> 写手态顺写，定稿存 `正文/Cxxx.md`（首行 `# 第N章 章题`）-> `check Cxxx --hygiene` -> 对照 `L1`/`L3` 核数值、伤势与知情边界（只修事实不动文气）。机械硬伤当场修；**仅轨 1 卫生码强制进审改态且每章只修一轮，轨 2 生命力码非阻断仅记入幕末漂移复盘**。
-4. **幕末结算**：`check <本幕章区> --brief --seams --hygiene` -> 刷新状态账 -> **排下一幕幕纲与单章轻章纲**；发布后同步 `published_chapter`。60-90 章半卷归档；卷末只信正文重构设定与 `L0`；完本 `export`。
+## 二、标准工作流与 CLI 命令
 
-## 三、四条底线
+统一调用：`python3 <技能目录>/scripts/workbench.py -C <作品目录> <子命令>`（Windows 用 `uv run python` 或 `py -3`；作品目录须在技能目录外；`--out` 等书内路径均相对 `-C` 解析；`init` 严格非覆写，全命令支持 `--json`）。
+
+1. **新书起盘锁样**（构盘态 -> 写手态）：
+   `init --stage seed` -> 改 `book.yaml`（`title`/`genre`/`rhythm`，新书 `published_chapter` 保持 `0`）-> 落盘 `设定/作品设定.md`、`设定/人物.md` 与 `大纲/全书规划.md`（锚点须用 `### 第X幕 幕名(Cxxx-Cyyy)` 与 `### Cxxx`）-> 按第 3 步写完黄金三章（`seed` 期无状态账与样段属正常冷启动）并跑 `check C001-C003 --brief --seams --hygiene` -> 截 2-4 段入 `L0` -> `init --stage serial` 初填 `记忆/状态账.md` 热态。
+2. **旧书生肉接管**（构盘态）：
+   先向用户核实实际已发章号 -> `init --stage serial` -> `split <原件.txt> --dry-run` -> `split`（已发书遇重号优先 `--on-duplicate suffix` 防顺延改号）-> 立即填 `published_chapter` -> `stats` 读字数与近 10 章声线基准 -> 按长篇工程 §四反推四卡、锁 `L0` 并排下幕章纲。
+3. **日常单章闭环**（写手态，按章循环）：
+   `pack Cxxx --out 草稿/pack_Cxxx.md`（满 10 章自动附声线基准并报逾期伏笔；报缺纲缺人先回构盘补齐）-> **实读 `草稿/pack_Cxxx.md`** -> 顺写存 `正文/Cxxx.md`（首行 `# 第N章 章题`）-> `check Cxxx --hygiene` -> 对照包内 `L1`/`L3` 核数值、伤势与知情边界（只修事实不动文气）。`check` 输出分三类：无标签机械硬伤（缺题/脏符号等）当场修；**仅轨 1 卫生码（`[卫生/...]`）强制进审改态且每章只修一轮并复跑 `check` 验清零；轨 2 生命力码（`[生命力/...]`）非阻断仅入幕末漂移复盘**。幕内靠 `L2` 全文保真，无需逐章刷状态账。
+4. **幕末与长程结算**（构盘态）：
+   整幕完结跑 `check <本幕章区> --brief --seams --hygiene` -> 刷新 `记忆/状态账.md` 并核销已收伏笔 -> **排下一幕幕纲与单章轻章纲**；发布后即时同步 `published_chapter`。60-90 章半卷归档；卷末只信正文重构设定与 `L0`；完本 `export`。
+
+## 三、四条不可逆底线
 
 1. **原件只读**：生肉 TXT 与参考稿绝不修改。
 2. **正文纯净**：禁留 Markdown 粗体、斜体、反引号、术语或自检说明。
-3. **改前留版**：正文大改备至 `正文/旧版/`，重构备至 `记忆/归档/`，禁正则盲替。
+3. **改前留版**：大改（整章重写或超 30% 改动）备至 `正文/旧版/`，重构备至 `记忆/归档/`，禁正则盲替。
 4. **已发不可逆**：已发章禁合/拆/改号；未发合章须同步重映射状态账。
 
-## 四、工具与样本
+## 四、工具与审改样本
 
-- **工具箱**（`-C <目录>` 指定书库，`--help` 查参，全支持 `--json`）：[scripts/workbench.py](scripts/workbench.py)（`init`/`pack`/`stats`/`check`/`split`/`export`）
-- **审改对照**（跨题材抽 1 篇）：[悬疑博弈](references/examples/suspense-game.md)｜[荒诞喜剧](references/examples/wild-comedy.md)｜[史诗燃点](references/examples/epic-spark.md)｜[历史权谋](references/examples/history-intrigue.md)
+- **工具箱**：[scripts/workbench.py](scripts/workbench.py)（`init` / `pack` / `stats` / `check` / `split` / `export`）
+- **审改呼吸对照**（仅审改态跨题材抽 1 篇）：[悬疑博弈](references/examples/suspense-game.md)｜[荒诞喜剧](references/examples/wild-comedy.md)｜[史诗燃点](references/examples/epic-spark.md)｜[历史权谋](references/examples/history-intrigue.md)

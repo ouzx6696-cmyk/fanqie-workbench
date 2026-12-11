@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts/workbench.py'
 sys.path.insert(0, str(ROOT / 'scripts'))
 from _wb.common import parse_cn_int  # noqa: E402
+from _wb.inspect import inspect_hygiene  # noqa: E402
 from _wb.io_ops import parse_raw_txt_chapters  # noqa: E402
 from _wb.rules import ALL_DIAGNOSTIC_CODES  # noqa: E402
 
@@ -1060,6 +1061,120 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn('多方私心矩阵', layers['L1_ACT_STATE'])
             self.assertIn('房东中途带人封门搅脏全场', layers['L1_ACT_STATE'])
             self.assertEqual(pd['meta']['warnings'], {})
+
+    def test_v550_voice_baseline_takeover_overdue_fs_hygiene_and_seams(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '统合闭环书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+            (book / '设定/作品设定.md').write_text(
+                '# 作品设定\n\n## 创作基因\n- 赛道：都市轻喜\n\n'
+                '## 原生样段\n\n'
+                '他猛地拍了下柜台，笑着把旧账本推回去：“你别拿去年那套唬我。”\n\n'
+                '“谁唬你了，账上清清楚楚呢。”\n',
+                encoding='utf-8',
+            )
+            (book / '记忆/状态账.md').write_text(
+                '# 动态状态账\n\n## 本幕热态\n- 截至章号：C011\n\n'
+                '## 伏笔台账\n\n'
+                '| ID | 铺垫内容与当下用途 | 埋设章 | 谁知道 / 读者知道 | 预计回收 | 实际回收 |\n'
+                '|---|---|---|---|---|---|\n'
+                '| F01 | 铁皮盒暗格钥匙 | C002 | 读者知道 | 第2幕（C008-C010） | |\n'
+                '| F02 | 已核销旧账 | C003 | 双方知道 | C006 | C006 |\n'
+                '| F03 | 远期终局线索 | C004 | 读者知道 | C030 | 待收 |\n'
+                '| F04 | 模糊时间描述 | C005 | 读者知道 | 卷末 | |\n'
+                '| F05 | 卷级描述不可误报 | C005 | 读者知道 | 第1卷 | |\n'
+                '| F06 | 幕级描述不可误报 | C005 | 读者知道 | 第2幕 | |\n'
+                '| F07 | 中文数字章号逾期 | C002 | 读者知道 | 第8-9章 | 待收 |\n',
+                encoding='utf-8',
+            )
+            (book / '大纲/全书规划.md').write_text(
+                '# 规划\n\n## 单幕幕纲\n\n### 第2幕 中盘起势（C009-C015）\n- 幕型：主战\n\n'
+                '## 单章轻章纲\n\n### C012（第1卷 第2幕）\n- 核心主戏：核对铁皮盒旧账。\n',
+                encoding='utf-8',
+            )
+
+            # Build 9 chapters first (<10): voice_baseline must stay None
+            ch_body = (
+                '他把茶杯往桌上一墩，斜眼瞧着门口那个穿灰夹克的瘦子，心里盘算着今天这笔账怎么算才不亏。\n\n'
+                '“你来得倒巧，我刚准备关门呢。”\n\n'
+                '“别装了，上次那批货的尾款今天必须清了。”\n\n'
+                '偏偏这时候后院铁门吱呀响了一声，大黄狗摇着尾巴窜出来，叼着一只破胶鞋就往瘦子裤脚蹭。\n\n'
+                '“哎哟喂，你这狗怎么还认熟人呐！”\n\n'
+            ) * 4
+            for i in range(1, 10):
+                (book / f'正文/C{i:03d}.md').write_text(f'# 第{i}章 铺垫{i}\n\n{ch_body}', encoding='utf-8')
+
+            r_s9 = run_cli('-C', str(book), 'stats', '--json')
+            self.assertEqual(r_s9.returncode, 0, r_s9.stderr)
+            self.assertIsNone(json.loads(r_s9.stdout)['voice_baseline'])
+
+            # Add C010 & C011 (>=10 chapters): voice_baseline activates in stats and pack L0; overdue F01 detected
+            for i in (10, 11):
+                (book / f'正文/C{i:03d}.md').write_text(f'# 第{i}章 铺垫{i}\n\n{ch_body}', encoding='utf-8')
+
+            r_s11 = run_cli('-C', str(book), 'stats', '--json')
+            self.assertEqual(r_s11.returncode, 0, r_s11.stderr)
+            vb = json.loads(r_s11.stdout)['voice_baseline']
+            self.assertIsNotNone(vb)
+            self.assertEqual(vb['window_chapters'], 10)
+            self.assertGreater(vb['bare_dialogue_pct'], 50.0)
+
+            r_s11_txt = run_cli('-C', str(book), 'stats')
+            self.assertIn('声线基准（近10章实测）', r_s11_txt.stdout)
+
+            r_p12 = run_cli('-C', str(book), 'pack', 'C012', '--json')
+            self.assertEqual(r_p12.returncode, 0, r_p12.stderr)
+            p12 = json.loads(r_p12.stdout)
+            l0_txt = {x['id']: x['content'] for x in p12['layers']}['L0_BOOK_CONSTANTS']
+            self.assertIn('声线基准（近10章实测）', l0_txt)
+            self.assertIsNotNone(p12['meta']['voice_baseline'])
+            # F01 & F07 overdue; F02 collected, F03 future, F04/F05/F06 (卷末/第1卷/第2幕) must NOT warn
+            overdue = p12['meta']['warnings'].get('overdue_foreshadowing', [])
+            self.assertEqual(len(overdue), 2, overdue)
+            self.assertTrue(any('F01' in x for x in overdue))
+            self.assertTrue(any('F07' in x for x in overdue))
+            # New book (published_chapter=0) warns second-order '猛地' in L0 sample
+            self.assertTrue(any('二阶套词' in w for w in p12['meta']['warnings'].get('sample_hygiene', [])))
+
+            # Non-integer published_chapter in book.yaml must never crash pack
+            cfg_p = book / 'book.yaml'
+            orig_cfg = cfg_p.read_text(encoding='utf-8')
+            cfg_p.write_text(orig_cfg.replace('published_chapter: 0', 'published_chapter: 未发'), encoding='utf-8')
+            r_p12_str = run_cli('-C', str(book), 'pack', 'C012', '--json')
+            self.assertEqual(r_p12_str.returncode, 0, r_p12_str.stderr)
+
+            # Takeover mode (published_chapter >= 20) exempts second-order warning on L0 sample
+            cfg_p.write_text(orig_cfg.replace('published_chapter: 0', 'published_chapter: 25'), encoding='utf-8')
+            r_p12_tk = run_cli('-C', str(book), 'pack', 'C012', '--json')
+            self.assertEqual(r_p12_tk.returncode, 0, r_p12_tk.stderr)
+            sh_tk = json.loads(r_p12_tk.stdout)['meta']['warnings'].get('sample_hygiene', [])
+            self.assertFalse(any('二阶套词' in w for w in sh_tk))
+
+            # Track-2 excl_overuse & wide-tier >=80-han para_thick guard
+            excl_text = '# 第1章 假嗨\n\n' + ('他大喊一声太强了！简直不可思议！大家都疯了！\n\n' * 45)
+            h_excl = inspect_hygiene(excl_text, rhythm_mode='fast', genre='都市')
+            self.assertIn('excl_overuse', [x['code'] for x in h_excl['vitality_hints']])
+
+            long_para = '城头上的寒风吹得旗帜猎猎作响，守军校尉扶着女墙往下望去，只见护城河对岸灯火连成一片，运粮车队吱呀呀碾过石板桥，车辙里积满了昨夜未融的残雪，远处鼓角声隐隐传来，众人心头都沉甸甸的却无人敢先开口。\n\n'
+            mid_para = '他把油灯拨亮了些，仔细端详着案头那封盖着火漆的密信，心里把各路兵马的粮草账又默算了一遍，越算眉头皱得越紧。\n\n'
+            short_para = '“来人了，快把火把压低些，别让对岸的哨兵瞧见咱们的动静。”他低声说了一句。\n\n'
+            wide_text = '# 第1章 宽档漂移\n\n' + (long_para * 5) + (mid_para * 10) + (short_para * 10)
+            h_wide = inspect_hygiene(wide_text, rhythm_mode='steady', genre='历史')
+            self.assertEqual(h_wide['issues'], [])  # Must stay Track-2 advisory, not Track-1 brick
+            self.assertIn('para_thick', [x['code'] for x in h_wide['vitality_hints']])
+
+            # --seams lightweight homogeneity hints (3 consecutive time-jumps + template ending)
+            seams_book = Path(tmp) / '接缝同质书'
+            (seams_book / '正文').mkdir(parents=True)
+            (seams_book / '正文/C001.md').write_text('# 第1章 甲\n\n次日清晨，他推门走出客栈。\n\n一切才刚刚开始。\n', encoding='utf-8')
+            (seams_book / '正文/C002.md').write_text('# 第2章 乙\n\n三天后，城门外的告示换了新纸。\n\n他收起玉佩转身离去。\n', encoding='utf-8')
+            (seams_book / '正文/C003.md').write_text('# 第3章 丙\n\n转眼又是半月，河面结了薄冰。\n\n窗外雪花越下越大。\n', encoding='utf-8')
+            r_sm = run_cli('-C', str(seams_book), 'check', '--seams', '--json')
+            self.assertEqual(r_sm.returncode, 0, r_sm.stderr)
+            sm_hints = json.loads(r_sm.stdout)['seam_hints']
+            kinds = {x['kind'] for x in sm_hints}
+            self.assertIn('consecutive_time_jump', kinds)
+            self.assertIn('template_ending', kinds)
 
 
 if __name__ == '__main__':

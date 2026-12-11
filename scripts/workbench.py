@@ -95,7 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
     s_init.add_argument('--dry-run', action='store_true', help='仅预演将新建的目录与文件，不写入')
     s_init.add_argument('--json', action='store_true', help='输出结构化 JSON')
 
-    s_pack = sub.add_parser('pack', help='编译写前上下文（严格单调 5 层 L0–L4 前缀 + L0 体检 + 结构自检与悬空引用 Lint）')
+    s_pack = sub.add_parser('pack', help='编译写前上下文（严格单调 5 层 L0–L4 前缀 + 声线基准卡/L0 体检 + 逾期伏笔与悬空引用 Lint）')
     s_pack.set_defaults(func=cmd_pack)
     s_pack.add_argument('chapter', type=_chapter_index, help='目标章号（如 C037）')
     s_pack.add_argument('--act-start', type=_chapter_index, default=None, help='本幕起始章号（默认从大纲精确解析）')
@@ -109,7 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
     s_pack.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
 
     for name, func, help_text in [
-        ('stats', cmd_stats, '章数、缺章与空章检测、双口径计字与存稿天数推演'),
+        ('stats', cmd_stats, '章数、缺章与空章检测、双口径计字、存稿天数推演与近 10 章声线基准'),
         ('check', cmd_check, '机械硬伤快检、--seams 接缝、--hygiene 双轨审计与 --merge-dirs 合库预检'),
         ('export', cmd_export, '流式无损合并纯净 TXT 成稿'),
     ]:
@@ -128,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
             s.add_argument('--summary-only', action='store_true', help='仅输出汇总与漂移趋势，不展开逐章明细（适合百万字全检）')
             s.add_argument('--codes', default=None, help='逗号分隔的诊断码过滤（如 first_order_cliche,ai_tone_density）')
             s.add_argument('--limit', type=_positive_int, default=None, help='最多展开前 N 个章节明细')
-            s.add_argument('--seams', action='store_true', help='抽取相邻章节去章题直连首尾 2 段')
+            s.add_argument('--seams', action='store_true', help='抽取相邻章节去章题直连首尾 2 段（附连章起收同质提示）')
             s.add_argument('--hygiene', action='store_true', help='双轨审计：轨 1 卫生硬红线 + 轨 2 生命力与窗口漂移雷达（输出标准诊断码）')
             s.add_argument('--strict', action='store_true', help='必须配合 --hygiene：命中轨 1 硬红线时返回退出码 1（轨 2 生命力提示仍不阻断）')
             s.add_argument('--ignore-names', default=None, help='逗号分隔的允许姓名白名单（与 book.yaml ignore_names 合并）')

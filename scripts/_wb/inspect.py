@@ -44,6 +44,7 @@ from .rules import (
     DRIFT_MODAL_MAX,
     DRIFT_STRUCT_DELTA,
     DRIFT_STRUCT_MAX,
+    EXCL_RE,
     FIRST_ORDER_PATTERNS,
     FOURTH_WALL_RE,
     HYGIENE_AI_TONE_PER_1K,
@@ -61,6 +62,9 @@ from .rules import (
     PAIRED_DASH_RE,
     SECOND_ORDER_CLICHES,
     SECOND_ORDER_WEIGHTS,
+    SEAM_TEMPLATE_END_RE,
+    SEAM_TIME_JUMP_MIN_RUN,
+    SEAM_TIME_JUMP_RE,
     SEMI_CLASSICAL_RE,
     STRUCT_COLLOQ_RE,
     SYMMETRIC_CLICHE_RE,
@@ -70,8 +74,15 @@ from .rules import (
     VITALITY_DASH_MIN_COUNT,
     VITALITY_DASH_PER_1K,
     VITALITY_DIALOGUE_MIN,
+    VITALITY_EXCL_MIN_COUNT,
+    VITALITY_EXCL_PER_1K,
     VITALITY_MODAL_MIN,
     VITALITY_STRUCT_MIN,
+    VITALITY_WIDE_GE80_AVG_MIN,
+    VITALITY_WIDE_GE80_PCT,
+    VOICE_BASELINE_MIN_CHAPTERS,
+    VOICE_BASELINE_MIN_HAN,
+    VOICE_BASELINE_WINDOW,
     WIDE_PARA_GENRE_HINTS,
     XIAOMAN_NAME_RE,
     semi_classical_limit,
@@ -87,6 +98,57 @@ _SECOND_ORDER_RE = re.compile('|'.join(re.escape(x) for x in sorted(SECOND_ORDER
 _AI_NAMES_RE = re.compile('|'.join([re.escape(x) for x in AI_COLLAPSED_NAMES] + [XIAOMAN_NAME_RE.pattern]))
 _QUOTED_DLG_RE = re.compile(r'“[^”\n]*”|「[^」\n]*」|『[^』\n]*』|"[^"\n]*"')
 _DLG_OPEN_QUOTES = ('“', '「', '『', '"')
+_DLG_CLOSE_QUOTES = ('”', '」', '』', '"')
+
+
+def compute_voice_baseline(bodies: list[str]) -> dict[str, Any] | None:
+    """Compute a deterministic 1-line voice fingerprint from recent chapter bodies."""
+    tot_han = p_cnt = ge80_cnt = dlg_cnt = bare_dlg_cnt = excl_cnt = struct_cnt = 0
+    valid_chapters = 0
+    for body in bodies:
+        ch_han = 0
+        for raw_ln in body.splitlines():
+            s = raw_ln.strip()
+            if not s or SCENE_BREAK_RE.match(s) or SEPARATOR_LINE_RE.match(s):
+                continue
+            h = count_han(s)
+            if h <= 0:
+                continue
+            ch_han += h
+            p_cnt += 1
+            if h >= 80:
+                ge80_cnt += 1
+            if _QUOTED_DLG_RE.search(s):
+                dlg_cnt += 1
+                if s.startswith(_DLG_OPEN_QUOTES) and s.endswith(_DLG_CLOSE_QUOTES):
+                    outside = _QUOTED_DLG_RE.sub('', s)
+                    if count_han(outside) == 0:
+                        bare_dlg_cnt += 1
+        if ch_han > 0:
+            valid_chapters += 1
+            tot_han += ch_han
+            excl_cnt += len(EXCL_RE.findall(body))
+            struct_cnt += len(STRUCT_COLLOQ_RE.findall(body))
+    if valid_chapters == 0 or p_cnt == 0 or tot_han < VOICE_BASELINE_MIN_HAN:
+        return None
+    return {
+        'window_chapters': valid_chapters,
+        'avg_para_han': round(tot_han / p_cnt, 1),
+        'ge80_para_pct': round(ge80_cnt * 100.0 / p_cnt, 1),
+        'dialogue_para_pct': round(dlg_cnt * 100.0 / p_cnt, 1),
+        'bare_dialogue_pct': round(bare_dlg_cnt * 100.0 / dlg_cnt, 1) if dlg_cnt else 0.0,
+        'excl_per_1k': round(excl_cnt * 1000.0 / tot_han, 1),
+        'struct_colloq_per_1k': round(struct_cnt * 1000.0 / tot_han, 1),
+    }
+
+
+def format_voice_baseline(vb: dict[str, Any]) -> str:
+    """Format a voice baseline dict into a concise single-line guide."""
+    return (
+        f'段均 {vb["avg_para_han"]} 字｜≥80字 {vb["ge80_para_pct"]}%｜'
+        f'对话 {vb["dialogue_para_pct"]}%（裸对话 {vb["bare_dialogue_pct"]}%）｜'
+        f'！/千 {vb["excl_per_1k"]}｜的了着 {vb["struct_colloq_per_1k"]}/千'
+    )
 
 
 def inspect_chapter(
@@ -331,6 +393,8 @@ def inspect_hygiene(
     paired_dash_cnt = len(PAIRED_DASH_RE.findall(prose_no_dividers))
     dash_cnt = len(DASH_RE.findall(prose_no_dividers))
     dash_per_1k = round(dash_cnt * 1000.0 / tot_body_han, 2) if tot_body_han else 0.0
+    excl_cnt = len(EXCL_RE.findall(prose_no_dividers))
+    excl_per_1k = round(excl_cnt * 1000.0 / tot_body_han, 2) if tot_body_han else 0.0
 
     struct_per_1k = round(len(STRUCT_COLLOQ_RE.findall(body)) * 1000.0 / tot_body_han, 1) if tot_body_han else 0.0
     modal_per_1k = round(len(MODAL_COLLOQ_RE.findall(body)) * 1000.0 / tot_body_han, 2) if tot_body_han else 0.0
@@ -367,12 +431,19 @@ def inspect_hygiene(
     semi_cap = semi_classical_limit(genre)
     if tot_body_han >= 800:
         avg_para_warn = VITALITY_AVG_PARA_WIDE if is_wide else VITALITY_AVG_PARA_FAST
-        if p_cnt >= 3 and avg_p > avg_para_warn and not brick_triggered:
-            vitality_hints.append({
-                'code': 'para_thick',
-                'value': avg_p,
-                'message': f'段均偏厚（{avg_p} 字，告警线 {int(avg_para_warn)}）',
-            })
+        if p_cnt >= 3 and not brick_triggered:
+            if avg_p > avg_para_warn:
+                vitality_hints.append({
+                    'code': 'para_thick',
+                    'value': avg_p,
+                    'message': f'段均偏厚（{avg_p} 字，告警线 {int(avg_para_warn)}）',
+                })
+            elif is_wide and avg_p > VITALITY_WIDE_GE80_AVG_MIN and ultra_long_pct > VITALITY_WIDE_GE80_PCT:
+                vitality_hints.append({
+                    'code': 'para_thick',
+                    'value': ultra_long_pct,
+                    'message': f'宽档长段偏密（段均 {avg_p} 字且 ≥80字占 {ultra_long_pct}%，告警线 >{int(VITALITY_WIDE_GE80_AVG_MIN)}字且>{int(VITALITY_WIDE_GE80_PCT)}%）',
+                })
         if struct_per_1k < VITALITY_STRUCT_MIN:
             vitality_hints.append({
                 'code': 'colloq_dehydration',
@@ -404,6 +475,13 @@ def inspect_hygiene(
                 'count': dash_cnt,
                 'message': f'破折号偏密（{dash_per_1k}/千字，共 {dash_cnt} 处；告警线 {VITALITY_DASH_PER_1K}/千）',
             })
+        if excl_per_1k > VITALITY_EXCL_PER_1K and excl_cnt >= VITALITY_EXCL_MIN_COUNT:
+            vitality_hints.append({
+                'code': 'excl_overuse',
+                'value': excl_per_1k,
+                'count': excl_cnt,
+                'message': f'感叹号过密（{excl_per_1k}/千字，共 {excl_cnt} 处；告警线 {int(VITALITY_EXCL_PER_1K)}/千）',
+            })
 
     rhythm = {
         'para_count': p_cnt,
@@ -422,6 +500,8 @@ def inspect_hygiene(
         'ai_tone_per_1k': ai_tone_per_1k,
         'paired_dash_count': paired_dash_cnt,
         'dash_per_1k': dash_per_1k,
+        'excl_count': excl_cnt,
+        'excl_per_1k': excl_per_1k,
     }
     fo_unique = sorted({h['match'] for h in fo_hits})
     return {'issues': issues, 'vitality_hints': vitality_hints, 'rhythm': rhythm, 'first_order_matches': fo_unique}
@@ -438,9 +518,17 @@ def cmd_stats(book: Path, args) -> int:
 
     han_sizes: dict[int, int] = {}
     fq_sizes: dict[int, int] = {}
+    bodies: dict[int, str] = {}
     for n, p in ch_map.items():
         _, body, _ = split_title(read(p), expected_n=n)
         han_sizes[n], fq_sizes[n] = count_han_and_fanqie(body)
+        if han_sizes[n] > 0:
+            bodies[n] = body
+
+    voice_baseline: dict[str, Any] | None = None
+    non_empty_nums = sorted(bodies)
+    if len(non_empty_nums) >= VOICE_BASELINE_MIN_CHAPTERS:
+        voice_baseline = compute_voice_baseline([bodies[n] for n in non_empty_nums[-VOICE_BASELINE_WINDOW:]])
 
     empty_chapters = [n for n, h in han_sizes.items() if h == 0]
     short_chapters = [n for n, f in fq_sizes.items() if 0 < f < CHAPTER_SHORT_HINT_FANQIE]
@@ -492,6 +580,7 @@ def cmd_stats(book: Path, args) -> int:
             'empty_chapters': empty_chapters,
             'short_chapters': short_chapters,
             'stock': stock_info,
+            'voice_baseline': voice_baseline,
         }
         if getattr(args, 'per_chapter', False):
             payload['per_chapter'] = [
@@ -519,6 +608,8 @@ def cmd_stats(book: Path, args) -> int:
         )
         if stock_info['daily']:
             print(f'按日更 {stock_info["daily"]:,} 字估算：纯汉字 {stock_info["days_han"]:.1f} 天 / 番茄口径 {stock_info["days_fanqie"]:.1f} 天')
+    if voice_baseline:
+        print(f'声线基准（近{voice_baseline["window_chapters"]}章实测）：{format_voice_baseline(voice_baseline)}')
     return int(has_data_issue)
 
 
@@ -549,6 +640,49 @@ def _build_seams(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[str, An
                 'head': r2.get('head2', []),
             })
     return seams
+
+
+def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Detect ultra-low-noise structural homogeneity across chapter openings and endings."""
+    hints: list[dict[str, Any]] = []
+    tj_run: list[int] = []
+    prev_n: int | None = None
+
+    def _flush_tj() -> None:
+        if len(tj_run) >= SEAM_TIME_JUMP_MIN_RUN:
+            cids = [cid(x) for x in tj_run]
+            hints.append({
+                'kind': 'consecutive_time_jump',
+                'chapters': cids,
+                'message': f'连章时间跳转开篇（{"、".join(cids)} 连续 {len(cids)} 章以时间跳跃起首）',
+            })
+        tj_run.clear()
+
+    for n, rec in ordered:
+        head2 = rec.get('head2') or []
+        tail2 = rec.get('tail2') or []
+        is_tj = bool(head2 and SEAM_TIME_JUMP_RE.match(head2[0].strip()))
+        if is_tj:
+            if prev_n is not None and n == prev_n + 1:
+                tj_run.append(n)
+            else:
+                _flush_tj()
+                tj_run.append(n)
+        else:
+            _flush_tj()
+        prev_n = n
+
+        if tail2:
+            m_end = SEAM_TEMPLATE_END_RE.search(tail2[-1])
+            if m_end:
+                hints.append({
+                    'kind': 'template_ending',
+                    'chapter': cid(n),
+                    'match': m_end.group(0),
+                    'message': f'{cid(n)} 章尾出现模板预告套句（「{m_end.group(0)}」）',
+                })
+    _flush_tj()
+    return hints
 
 
 def _weighted_rhythm_avg(sub_rows: list[dict[str, Any]], key: str, digits: int = 1) -> float:
@@ -678,6 +812,7 @@ def cmd_check(book: Path, args) -> int:
     flagged = sum(1 for r in rows if _row_flagged(r))
     short_chapters = [r['cid'] for r in rows if 0 < r['fanqie'] < CHAPTER_SHORT_HINT_FANQIE]
     seams_data = _build_seams(seam_records) if want_seams else None
+    seam_hints = _detect_seam_hints(seam_records) if want_seams else None
 
     cross_cliches: list[dict[str, Any]] = []
     if want_hygiene and len(rows) >= CROSS_CLICHE_MIN_CHAPTERS:
@@ -773,6 +908,7 @@ def cmd_check(book: Path, args) -> int:
         }
         if seams_data is not None:
             payload['seams'] = seams_data
+            payload['seam_hints'] = seam_hints or []
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return int(hard_found)
 
@@ -818,5 +954,9 @@ def cmd_check(book: Path, args) -> int:
                 print(f'    尾｜{ln}')
             for ln in sm['head']:
                 print(f'    首｜{ln}')
+        if seam_hints:
+            print(f'接缝起收同质提示（共 {len(seam_hints)} 处）：')
+            for sh in seam_hints:
+                print(f'  - {sh["message"]}')
     print('以上仅为确定性机械检查；文气、去AI腔与连续性请由 Agent 实读核验。')
     return int(hard_found)

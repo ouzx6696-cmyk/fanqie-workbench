@@ -96,6 +96,7 @@ UI_INTERACTION_RE = re.compile(r'【[^】\n]{2,}】')
 NON_STORY_TITLE_RE = re.compile(r'感言|卷末总结|请假|作者的话|作者有话说|单章通知|后记')
 PAIRED_DASH_RE = re.compile(r'——[^——\n]{2,40}——')
 DASH_RE = re.compile(r'——')
+EXCL_RE = re.compile(r'[!！]')
 
 # Track 2: vitality & anti-drift patterns
 STRUCT_COLLOQ_RE = re.compile(r'[了的着]')
@@ -140,6 +141,7 @@ VITALITY_CODES = (
     'low_dialogue_share',
     'dash_overuse',
     'cliche_cross_repeat',
+    'excl_overuse',
 )
 ALL_DIAGNOSTIC_CODES = HYGIENE_CODES + VITALITY_CODES
 
@@ -156,6 +158,8 @@ HYGIENE_BRICK_GE80_PCT = 40.0
 
 VITALITY_AVG_PARA_FAST = 48.0
 VITALITY_AVG_PARA_WIDE = 52.0
+VITALITY_WIDE_GE80_AVG_MIN = 44.0
+VITALITY_WIDE_GE80_PCT = 14.0
 VITALITY_STRUCT_MIN = 25.0
 VITALITY_MODAL_MIN = 0.0  # Disabled per-chapter (fighting/action chapters naturally have 0); kept for drift
 VITALITY_SEMI_MAX_MODERN = 15.0
@@ -164,8 +168,21 @@ VITALITY_SEMI_MAX_ARCHAIC = 80.0
 VITALITY_DIALOGUE_MIN = 10.0
 VITALITY_DASH_PER_1K = 3.5
 VITALITY_DASH_MIN_COUNT = 6
+VITALITY_EXCL_PER_1K = 25.0
+VITALITY_EXCL_MIN_COUNT = 22
 CROSS_CLICHE_WINDOW = 10
 CROSS_CLICHE_MIN_CHAPTERS = 2
+
+VOICE_BASELINE_MIN_CHAPTERS = 10
+VOICE_BASELINE_WINDOW = 10
+VOICE_BASELINE_MIN_HAN = 3000
+TAKEOVER_PUBLISHED_MIN = 20
+
+SEAM_TIME_JUMP_RE = re.compile(
+    r'^(?:次日|第二天|第三天|翌日|转眼(?:间|之间)?|一转眼|几天后|数日后|两日后|三日后|三天后|一周后|半个月后|不知过了多久)'
+)
+SEAM_TEMPLATE_END_RE = re.compile(r'才刚刚开始|命运的齿轮|山雨欲来|暗流涌动|拭目以待')
+SEAM_TIME_JUMP_MIN_RUN = 3
 
 DRIFT_AVG_PARA_MIN = 42.0
 DRIFT_AVG_PARA_DELTA = 6.0

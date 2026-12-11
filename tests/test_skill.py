@@ -60,8 +60,8 @@ class SkillContractTest(unittest.TestCase):
         self.assertEqual(top.get('license'), 'MIT')
         self.assertIn('不用于', top.get('description', ''))
         self.assertEqual(meta.get('version'), workbench.VERSION)
-        self.assertLessEqual(len(skill_text.splitlines()), 45)
-        self.assertLessEqual(len(skill_text), 2200, f'SKILL.md len={len(skill_text)}')
+        self.assertLessEqual(len(skill_text.splitlines()), 65)
+        self.assertLessEqual(len(skill_text), 3200, f'SKILL.md len={len(skill_text)}')
         self.assertIsNone(re.search(r'</?[a-zA-Z_][a-zA-Z0-9_-]*\b[^>]*>', body))
         self.assertNotIn('—', skill_text)
         self.assertNotIn('–', skill_text)
@@ -89,13 +89,13 @@ class SkillContractTest(unittest.TestCase):
         for md in sorted(refs.rglob('*.md')):
             self.assertIn(md.relative_to(ROOT).as_posix(), direct_links)
 
-        # Unified v5.1 anti-bloat budgets on all 3 orthogonal manuals
+        # Unified v5.5 comfortable breathing budgets on all 3 orthogonal manuals (no telegraphic compression, no bloat)
         craft_txt = (refs / 'craft.md').read_text(encoding='utf-8')
         serial_txt = (refs / 'serial.md').read_text(encoding='utf-8')
         edit_txt = (refs / 'edit.md').read_text(encoding='utf-8')
-        self.assertLessEqual(len(craft_txt), 2100, f'craft.md len={len(craft_txt)}')
-        self.assertLessEqual(len(serial_txt), 4300, f'serial.md len={len(serial_txt)}')
-        self.assertLessEqual(len(edit_txt), 2200, f'edit.md len={len(edit_txt)}')
+        self.assertLessEqual(len(craft_txt), 2800, f'craft.md len={len(craft_txt)}')
+        self.assertLessEqual(len(serial_txt), 5000, f'serial.md len={len(serial_txt)}')
+        self.assertLessEqual(len(edit_txt), 2600, f'edit.md len={len(edit_txt)}')
 
         # Lifecycle & v5.1 contract anchors
         self.assertIn('正文/Cxxx.md', skill_text)
@@ -103,6 +103,9 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('published_chapter', skill_text)
         self.assertIn('跨态回跳', skill_text)
         self.assertIn('仅轨 1 卫生码', skill_text)
+        self.assertIn('先分流再规划', skill_text)
+        self.assertIn('多阶段请求拆串行步骤', skill_text)
+        self.assertIn('实读 `草稿/pack_Cxxx.md`', skill_text)
         self.assertIn('创作基因', craft_txt)
         self.assertIn('爽点四步', craft_txt)
         self.assertIn('章节标题三范式', craft_txt)
@@ -135,6 +138,17 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('口体背离反差', craft_txt)
         self.assertIn('微创四刀', edit_txt)
         self.assertIn('按机检诊断码定点手术', edit_txt)
+        # v5.5 organic synthesis anchors
+        self.assertIn('破电报体松弛流', craft_txt)
+        self.assertIn('去名辨声', craft_txt)
+        self.assertIn('静音特写帧', craft_txt)
+        self.assertIn('笑意托刀法', craft_txt)
+        self.assertIn('庄重外壳', craft_txt)
+        self.assertIn('卷末掀桌三法', serial_txt)
+        self.assertIn('常规连续高压也以 2–3 章为上限', serial_txt)
+        self.assertIn('伏笔三拍法', serial_txt)
+        self.assertIn('声线基准卡', serial_txt)
+        self.assertIn('隐蔽结构毒点', edit_txt)
         self.assertIn('references/serial.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
 
         openai_yaml = (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8')

@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-VERSION = '5.4.0'
+VERSION = '5.5.0'
 SCHEMA_VERSION = '5.1'
 ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 200 * 1024 * 1024  # 200 MB safety guard

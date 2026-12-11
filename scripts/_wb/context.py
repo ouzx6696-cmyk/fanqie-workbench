@@ -26,6 +26,7 @@ from .common import (
     split_markdown_sections,
     split_title,
 )
+from .inspect import compute_voice_baseline, format_voice_baseline
 from .rules import (
     AI_COLLAPSED_NAMES,
     FIRST_ORDER_PATTERNS,
@@ -34,6 +35,9 @@ from .rules import (
     SECOND_ORDER_CLICHES,
     STRUCT_COLLOQ_RE,
     SYMMETRIC_CLICHE_RE,
+    TAKEOVER_PUBLISHED_MIN,
+    VOICE_BASELINE_MIN_CHAPTERS,
+    VOICE_BASELINE_WINDOW,
     XIAOMAN_NAME_RE,
 )
 
@@ -461,7 +465,7 @@ def _has_real_native_samples(section_text: str) -> bool:
     return count_han('\n'.join(prose_lines)) >= 30
 
 
-def _lint_native_samples(section_text: str) -> list[str]:
+def _lint_native_samples(section_text: str, is_takeover: bool = False) -> list[str]:
     """Check L0 native samples for cliches that would amplify across the whole book."""
     notes: list[str] = []
     if not section_text:
@@ -477,7 +481,7 @@ def _lint_native_samples(section_text: str) -> list[str]:
         notes.append(f'L0样段含一阶套话（{"、".join(fo)}），易全书放大')
     if sym:
         notes.append(f'L0样段含对称解释句（{sym[0]}），易全书放大')
-    if so:
+    if so and not is_takeover:
         notes.append(f'L0样段含二阶套词（{"、".join(so)}），易被后续章节高频复读')
     sample_paras = [count_han(ln.strip()) for ln in body.split('\n') if count_han(ln.strip()) >= 8]
     sample_han = sum(sample_paras)
@@ -489,6 +493,44 @@ def _lint_native_samples(section_text: str) -> list[str]:
         if struct_1k < L0_SAMPLE_STRUCT_MIN:
             notes.append(f'L0样段口语结构偏干（的/了/着 {struct_1k}/千字），易诱发全书脱水')
     return notes
+
+
+_DUE_C_RE = re.compile(r'(?<![A-Za-z0-9])C(\d{1,5})(?!\d)', re.I)
+_DUE_ZH_RE = re.compile(r'第\s*(\d{1,5})(?:\s*[-–~～]\s*(\d{1,5}))?\s*章')
+_UNCOLLECTED_MARKERS = frozenset({'', '-', '—', '–', '无', '暂无', '待收', '未收', '未回收', '待回收', 'N/A', 'None'})
+
+
+def _find_overdue_foreshadowing(state_txt: str, target_n: int) -> list[str]:
+    """Scan ## 伏笔台账 for uncollected items whose expected payoff chapter < target_n."""
+    fs_sec = extract_h2_section(state_txt, '伏笔')
+    if not fs_sec:
+        return []
+    overdue: list[str] = []
+    for raw_ln in fs_sec.splitlines():
+        s = raw_ln.strip()
+        if not s.startswith('|') or re.match(r'^\|[\s\-:|]+\|$', s):
+            continue
+        cells = [c.strip() for c in s.strip('|').split('|')]
+        if len(cells) < 6:
+            continue
+        fid, due_raw, actual = cells[0], cells[4], cells[5]
+        if not fid or fid.upper() == 'ID' or '预计回收' in due_raw:
+            continue
+        actual_norm = actual.strip()
+        if actual_norm not in _UNCOLLECTED_MARKERS and not actual_norm.startswith(('待', '未')):
+            continue
+        norm_due = normalize_digits(due_raw)
+        nums = [int(x) for x in _DUE_C_RE.findall(norm_due)]
+        for m in _DUE_ZH_RE.finditer(norm_due):
+            nums.append(int(m[1]))
+            if m[2]:
+                nums.append(int(m[2]))
+        if not nums:
+            continue
+        due_max = max(nums)
+        if 0 < due_max < target_n:
+            overdue.append(f'{fid}（预计 {due_raw} 回收，现已至 {cid(target_n)} 仍未核销）')
+    return overdue
 
 
 def _write_pack_out(book: Path, out_arg: str, content: str) -> Path:
@@ -567,9 +609,14 @@ def cmd_pack(book: Path, args) -> int:
         'missing_characters': [],
         'missing_rules': [],
         'missing_foreshadowing': [],
+        'overdue_foreshadowing': [],
         'sample_hygiene': [],
         'ai_collapsed_names': [],
     }
+
+    raw_pub = cfg.get('published_chapter')
+    published_ch = raw_pub if isinstance(raw_pub, int) else 0
+    is_takeover = published_ch >= TAKEOVER_PUBLISHED_MIN
 
     # L0_BOOK_CONSTANTS & L3 summoned rules
     creative_genes = ''
@@ -589,7 +636,7 @@ def cmd_pack(book: Path, args) -> int:
         if _has_real_native_samples(raw_samples):
             native_samples = raw_samples
             cold_start = False
-            warnings['sample_hygiene'] = _lint_native_samples(raw_samples)
+            warnings['sample_hygiene'] = _lint_native_samples(raw_samples, is_takeover=is_takeover)
         sec2 = extract_h2_section(bible_txt, '世界刻度', '世界基础刻度', '硬规则')
         scale_preamble = _strip_empty_fields(_extract_h2_preamble(sec2))
         rule_secs = [(t, b) for t, b in split_markdown_sections(bible_txt, level=3) if not t.startswith('切片')]
@@ -658,20 +705,22 @@ def cmd_pack(book: Path, args) -> int:
             warnings['missing_foreshadowing'] = [
                 t for t in manifest['foreshadowing'] if t not in found_fs and t.lower() not in new_fs_low
             ]
+        warnings['overdue_foreshadowing'] = _find_overdue_foreshadowing(state_txt, target_n)
     elif manifest['foreshadowing'] and not cold_start:
         new_fs_low = {t.lower() for t in manifest.get('foreshadowing_new', [])}
         warnings['missing_foreshadowing'] = [t for t in manifest['foreshadowing'] if t.lower() not in new_fs_low]
 
-    l0_content = '\n\n'.join(x for x in [creative_genes, locked_boundaries, scale_preamble, native_samples] if x)
     l1_state_parts = [_strip_empty_fields(act_outline), hot_state, irreversible_log, latest_snapshot]
     l1_content = '\n\n'.join(x for x in l1_state_parts if x)
     l3_summoned_parts = summoned_rules + summoned_chars + (['\n'.join(summoned_foreshadow)] if summoned_foreshadow else [])
     l3_content = '\n\n'.join(x for x in l3_summoned_parts if x)
 
-    # L2_ACT_PROSE: progressive degradation from act start under --max-act-han & optional --budget-tokens
+    # L2_ACT_PROSE + automatic 1-line voice baseline (>= 10 chapters) injected into L0
     no_prose = bool(getattr(args, 'no_prose', False))
     act_chapters: list[tuple[int, str, int, str, str]] = []  # (n, cid, han, raw_text, rel_path)
+    body_cache: dict[int, str] = {}
     total_book_chapters = 0
+    voice_baseline: dict[str, Any] | None = None
     if prose_folder.is_dir():
         ch_map, _, folder_rel = scan_chapters(
             book, directory, None, start_from_one=False, allow_empty=True, quiet_ignored=want_json
@@ -684,7 +733,33 @@ def cmd_pack(book: Path, args) -> int:
                 rel_p = f'{folder_rel}/{p_ch.name}' if folder_rel != '.' else p_ch.name
                 raw_t = read(p_ch).strip()
                 _, body_t, _ = split_title(raw_t, expected_n=n)
+                body_cache[n] = body_t
                 act_chapters.append((n, cid(n), count_han(body_t), raw_t, rel_p))
+        if total_book_chapters >= VOICE_BASELINE_MIN_CHAPTERS:
+            prior_nums = [n for n in sorted(ch_map) if n < target_n]
+            win_nums = (
+                prior_nums[-VOICE_BASELINE_WINDOW:]
+                if len(prior_nums) >= VOICE_BASELINE_MIN_CHAPTERS
+                else sorted(ch_map)[-VOICE_BASELINE_WINDOW:]
+            )
+            vb_bodies: list[str] = []
+            for n in win_nums:
+                if n in body_cache:
+                    vb_bodies.append(body_cache[n])
+                else:
+                    _, b_t, _ = split_title(read(ch_map[n]), expected_n=n)
+                    vb_bodies.append(b_t)
+            voice_baseline = compute_voice_baseline(vb_bodies)
+
+    voice_baseline_block = ''
+    if voice_baseline:
+        voice_baseline_block = (
+            f'## 声线基准（近{voice_baseline["window_chapters"]}章实测）\n'
+            f'> {format_voice_baseline(voice_baseline)}（新章段长、对话与口语手感须贴近此基线）'
+        )
+    l0_content = '\n\n'.join(
+        x for x in [creative_genes, locked_boundaries, scale_preamble, native_samples, voice_baseline_block] if x
+    )
 
     total_act_han = sum(x[2] for x in act_chapters)
     budget_tokens = getattr(args, 'budget_tokens', None)
@@ -761,7 +836,7 @@ def cmd_pack(book: Path, args) -> int:
         dest = _write_pack_out(book, out_arg, prompt_text)
         written_out = dest.relative_to(book).as_posix()
 
-    takeover_pub_hint = total_book_chapters >= 20 and int(cfg.get('published_chapter') or 0) == 0
+    takeover_pub_hint = total_book_chapters >= 20 and published_ch == 0
 
     meta = {
         'title': str(cfg.get('title') or '').strip() or None,
@@ -781,6 +856,7 @@ def cmd_pack(book: Path, args) -> int:
         'total_act_han': total_act_han,
         'est_tokens': est_tokens,
         'degraded': degraded,
+        'voice_baseline': voice_baseline,
         'manifest': manifest,
         'warnings': active_warnings,
     }

@@ -1,6 +1,6 @@
 """Modular deterministic toolkit internals for fanqie-workbench (stdlib only)."""
 from .common import RESIDUE, ROOT, SCHEMA_VERSION, VERSION, WorkbenchError
-from .inspect import check_chapter, inspect_hygiene
+from .inspect import check_chapter, compute_voice_baseline, format_voice_baseline, inspect_hygiene
 from .io_ops import parse_raw_txt_chapters
 from .rules import (
     AI_COLLAPSED_NAMES,
@@ -34,6 +34,8 @@ __all__ = [
     'VITALITY_CODES',
     'WorkbenchError',
     'check_chapter',
+    'compute_voice_baseline',
+    'format_voice_baseline',
     'inspect_hygiene',
     'parse_raw_txt_chapters',
 ]
