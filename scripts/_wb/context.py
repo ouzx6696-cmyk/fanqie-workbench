@@ -30,7 +30,7 @@ from .common import (
 )
 from .inspect import compute_voice_baseline, format_voice_baseline
 from .rules import (
-    AI_COLLAPSED_NAMES,
+    AI_NAME_PATTERN,
     FIRST_ORDER_PATTERNS,
     L0_SAMPLE_AVG_PARA_MAX,
     L0_SAMPLE_STRUCT_MIN,
@@ -40,7 +40,6 @@ from .rules import (
     TAKEOVER_PUBLISHED_MIN,
     VOICE_BASELINE_MIN_CHAPTERS,
     VOICE_BASELINE_WINDOW,
-    XIAOMAN_NAME_RE,
 )
 
 _ACT_HEADING_SPAN_RE = re.compile(
@@ -51,7 +50,7 @@ _ANY_ACT_HEADING_RE = re.compile(r'^(#{1,6})\s+(第\s*[一二三四五六七八�
 _SPAN_RE = re.compile(r'C(\d{1,5})\s*[-–~～]\s*C(\d{1,5})', re.I)
 _IGNORED_OUTLINE_TAGS = ('旧版', '废弃', '备份', 'backup', 'old')
 _SAMPLE_FO_RE = re.compile('|'.join(FIRST_ORDER_PATTERNS))
-_PACK_AI_NAMES_RE = re.compile('|'.join([re.escape(x) for x in AI_COLLAPSED_NAMES] + [XIAOMAN_NAME_RE.pattern]))
+_PACK_AI_NAMES_RE = re.compile(AI_NAME_PATTERN)
 _SAMPLE_SO_RE = re.compile('|'.join(re.escape(x) for x in sorted(SECOND_ORDER_CLICHES, key=len, reverse=True)))
 _NEW_FS_RE = re.compile(r'([A-Za-z]+\d+)\s*[（(][^）)]*(?:新埋|新建|首埋|新设)[^）)]*[）)]')
 _AUTHOR_NOTE_TAIL_RE = re.compile(
@@ -129,8 +128,8 @@ def _parse_manifest(block: str) -> tuple[dict[str, Any], bool, bool]:
     return manifest, saw_manifest_section, saw_any_label
 
 
-def _infer_act_info(txt: str, target_n: int) -> tuple[int | None, str, str | None]:
-    """Resolve (act_start, act_outline_block, structure_warning) deterministically."""
+def _infer_act_info(txt: str, target_n: int) -> tuple[int | None, int | None, str, str | None]:
+    """Resolve (act_start, act_end, act_outline_block, structure_warning) deterministically."""
     norm_txt = normalize_digits(txt)
     # Priority 1: explicit ### 第X幕 heading spans
     for title, body in split_markdown_sections(norm_txt, level=3):
@@ -142,7 +141,7 @@ def _infer_act_info(txt: str, target_n: int) -> tuple[int | None, str, str | Non
                 warn = None
                 if m.group(3):
                     warn = f'幕标题章区建议统一为（C{lo:03d}-C{hi:03d}）格式（当前为「{title}」）'
-                return lo, body, warn
+                return lo, hi, body, warn
 
     # Diagnostic check: wrong heading level for act title (e.g. ## 第1幕 or #### 第1幕)
     wrong_lv_warn: str | None = None
@@ -165,25 +164,25 @@ def _infer_act_info(txt: str, target_n: int) -> tuple[int | None, str, str | Non
             if m:
                 lo, hi = int(m.group(1)), int(m.group(2))
                 if lo <= target_n <= hi and (hi - lo) <= 40:
-                    return lo, '', wrong_lv_warn or f'未找到覆盖 {cid(target_n)} 的 ### 第X幕 幕纲合同（已由分幕表兜底起算 {cid(lo)}）'
+                    return lo, hi, '', wrong_lv_warn or f'未找到覆盖 {cid(target_n)} 的 ### 第X幕 幕纲合同（已由分幕表兜底起算 {cid(lo)}）'
 
     # Priority 3: tight span on lines mentioning 幕
-    best_width, best_lo = 10**9, None
+    best_width, best_lo, best_hi = 10**9, None, None
     for ln in norm_txt.split('\n'):
         if '幕' not in ln:
             continue
         for m in _SPAN_RE.finditer(ln):
             lo, hi = int(m.group(1)), int(m.group(2))
             if lo <= target_n <= hi and (hi - lo) <= 40 and (hi - lo) < best_width:
-                best_width, best_lo = hi - lo, lo
+                best_width, best_lo, best_hi = hi - lo, lo, hi
 
     if best_lo is not None:
-        return best_lo, '', wrong_lv_warn or f'未找到覆盖 {cid(target_n)} 的 ### 第X幕 幕纲合同（请检查幕标题层级与章区范围）'
+        return best_lo, best_hi, '', wrong_lv_warn or f'未找到覆盖 {cid(target_n)} 的 ### 第X幕 幕纲合同（请检查幕标题层级与章区范围）'
     if wrong_lv_warn:
-        return None, '', wrong_lv_warn
+        return None, None, '', wrong_lv_warn
     if _ANY_ACT_HEADING_RE.search(norm_txt):
-        return None, '', f'大纲中的幕标题章区未覆盖 {cid(target_n)}，已回退为向前 6 章'
-    return None, '', None
+        return None, None, '', f'大纲中的幕标题章区未覆盖 {cid(target_n)}，已回退为向前 6 章'
+    return None, None, '', None
 
 
 def _chapter_heading_re(n: int) -> re.Pattern[str]:
@@ -206,7 +205,7 @@ def _find_wrong_level_chapter_heading(candidates: list[Path], target_n: int) -> 
 
 def _find_chapter_outline(
     book: Path, target_n: int, outline_arg: str | None
-) -> tuple[Path | None, str, int | None, str, str, list[str]]:
+) -> tuple[Path | None, str, int | None, int | None, str, str, list[str]]:
     candidates: list[Path] = []
     if outline_arg:
         p = in_book(book, outline_arg)
@@ -227,12 +226,12 @@ def _find_chapter_outline(
         txt = read(p)
         for h_title, body in split_markdown_sections(txt, level=3):
             if ch_re.match(normalize_digits(h_title)):
-                act_start, act_block, act_warn = _infer_act_info(txt, target_n)
+                act_start, act_end, act_block, act_warn = _infer_act_info(txt, target_n)
                 struct_warns = [act_warn] if act_warn else []
-                return p, body, act_start, act_block, txt, struct_warns
+                return p, body, act_start, act_end, act_block, txt, struct_warns
 
     wrong_lv = _find_wrong_level_chapter_heading(candidates, target_n)
-    return None, '', None, '', '', ([wrong_lv] if wrong_lv else [])
+    return None, '', None, None, '', '', ([wrong_lv] if wrong_lv else [])
 
 
 def _extract_chapter_brief(outline_txt: str, chapter_n: int) -> str:
@@ -249,6 +248,96 @@ def _extract_chapter_brief(outline_txt: str, chapter_n: int) -> str:
                 if val:
                     return val[:80]
     return ''
+
+
+def _extract_meaningful_head(body_txt: str, max_chars: int = 50) -> str:
+    """Extract first meaningful prose line as an opening anchor."""
+    for raw_ln in body_txt.split('\n'):
+        s = raw_ln.strip()
+        if not s or SEPARATOR_LINE_RE.match(s) or SCENE_BREAK_RE.match(s):
+            continue
+        if count_han(s) >= 4:
+            return (s[:max_chars] + '…') if len(s) > max_chars else s
+    return ''
+
+
+def _strip_future_act_lines(
+    act_outline: str, target_n: int, act_end: int | None, *, include_act_contract: bool = False
+) -> tuple[str, bool]:
+    """Strip act-end state change contracts from early/mid act writer packs to prevent future spoilers."""
+    if not act_outline or include_act_contract or act_end is None or target_n >= act_end - 1:
+        return act_outline, False
+    lines = act_outline.split('\n')
+    kept: list[str] = []
+    skip_indent: int | None = None
+    stripped_any = False
+    for ln in lines:
+        s = ln.strip()
+        indent = len(ln) - len(ln.lstrip(' \t'))
+        if skip_indent is not None:
+            if not s or indent > skip_indent:
+                continue
+            skip_indent = None
+        if s.startswith(('-', '*', '•')) and re.search(
+            r'(?:幕初\s*[→\-–>]\s*幕末状态变更合同|幕末预期|仅构盘可见|远期演进)', s
+        ):
+            skip_indent = indent
+            stripped_any = True
+            continue
+        kept.append(ln)
+    if not stripped_any:
+        return act_outline, False
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(kept)).strip(), True
+
+
+def _strip_future_cast_lines(card_text: str) -> str:
+    """Strip planner-only future evolution / unrevealed secret blocks from summoned cast cards."""
+    if not card_text:
+        return ''
+    lines = card_text.split('\n')
+    kept: list[str] = []
+    skip_h4 = False
+    skip_indent: int | None = None
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith('#### '):
+            if re.search(r'(?:远期|后续演进|未揭底牌|仅构盘可见|后期变化)', s):
+                skip_h4 = True
+                skip_indent = None
+                continue
+            skip_h4 = False
+        if skip_h4:
+            if s.startswith('### ') or s.startswith('## '):
+                skip_h4 = False
+            else:
+                continue
+        indent = len(ln) - len(ln.lstrip(' \t'))
+        if skip_indent is not None:
+            if not s or indent > skip_indent:
+                continue
+            skip_indent = None
+        if s.startswith(('-', '*', '•')) and re.search(
+            r'^(?:[-*•]\s*(?:\*\*)?)(?:远期演进|后续演进|未揭底牌|后期变化|仅构盘可见)', s
+        ):
+            skip_indent = indent
+            continue
+        kept.append(ln)
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(kept)).strip()
+
+
+def _dedup_snapshot_against_hot(hot_state: str, snapshot: str) -> str:
+    """Remove bullet lines in snapshot that already appear verbatim in hot_state."""
+    if not hot_state or not snapshot:
+        return snapshot
+    hot_lines = {ln.strip() for ln in hot_state.split('\n') if ln.strip().startswith(('-', '*', '•'))}
+    out: list[str] = []
+    for ln in snapshot.split('\n'):
+        if ln.strip() in hot_lines:
+            continue
+        out.append(ln)
+    if not any(x.strip() and not x.lstrip().startswith('#') for x in out):
+        return ''
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
 
 
 def _extract_meaningful_tail(body_txt: str, max_chars: int = 80) -> str:
@@ -590,12 +679,16 @@ def cmd_pack(book: Path, args) -> int:
     cfg = load_book_config(book, disabled=getattr(args, 'no_config', False))
     directory = resolve_chapters_dir(args, cfg)
     prose_folder = in_book(book, directory)
-    outline_path, chapter_outline, inferred_act_start, act_outline, outline_txt, struct_warns = _find_chapter_outline(
+    outline_path, chapter_outline, inferred_act_start, inferred_act_end, act_outline, outline_txt, struct_warns = _find_chapter_outline(
         book, target_n, args.outline
     )
     act_start = args.act_start if args.act_start is not None else (inferred_act_start or max(1, target_n - 6))
     if act_start > target_n:
         act_start = target_n
+    include_act_contract = bool(getattr(args, 'include_act_contract', False))
+    act_outline_filtered, act_contract_stripped = _strip_future_act_lines(
+        act_outline, target_n, inferred_act_end, include_act_contract=include_act_contract
+    )
 
     if chapter_outline:
         manifest, saw_manifest_sec, saw_any_label = _parse_manifest(chapter_outline)
@@ -651,7 +744,10 @@ def cmd_pack(book: Path, args) -> int:
             cold_start = False
             warnings['sample_hygiene'] = _lint_native_samples(raw_samples, is_takeover=is_takeover)
         sec2 = extract_h2_section(bible_txt, '世界刻度', '世界基础刻度', '硬规则')
-        scale_preamble = _strip_empty_fields(_extract_h2_preamble(sec2))
+        scale_body = _strip_empty_fields(_extract_h2_preamble(sec2))
+        if scale_body:
+            sec2_heading = sec2.split('\n', 1)[0].strip()
+            scale_preamble = f'{sec2_heading}\n{scale_body}'
         rule_secs = [(t, b) for t, b in split_markdown_sections(bible_txt, level=3) if not t.startswith('切片')]
         summoned_rules, warnings['missing_rules'] = _match_sections(rule_secs, manifest['rules'])
     elif manifest['rules']:
@@ -663,7 +759,7 @@ def cmd_pack(book: Path, args) -> int:
     cast_txt = read(cast_path) if cast_path.is_file() else ''
     if cast_txt and manifest['characters']:
         matched_cards, still_missing = _match_sections(split_markdown_sections(cast_txt, level=3), manifest['characters'])
-        summoned_chars.extend(matched_cards)
+        summoned_chars.extend(_strip_future_cast_lines(card) for card in matched_cards)
         if still_missing:
             minor_rows, found_minors = _match_table_rows(
                 extract_h2_section(cast_txt, '小人物'), still_missing, first_col_only=True
@@ -722,10 +818,17 @@ def cmd_pack(book: Path, args) -> int:
         new_fs_low = {t.lower() for t in manifest.get('foreshadowing_new', [])}
         warnings['missing_foreshadowing'] = [t for t in manifest['foreshadowing'] if t.lower() not in new_fs_low]
 
-    l1_state_parts = [_strip_empty_fields(act_outline), hot_state, irreversible_log, latest_snapshot]
+    latest_snapshot = _dedup_snapshot_against_hot(hot_state, latest_snapshot)
+    l1_state_parts = [_strip_empty_fields(act_outline_filtered), hot_state, irreversible_log, latest_snapshot]
     l1_content = '\n\n'.join(x for x in l1_state_parts if x)
-    l3_summoned_parts = summoned_rules + summoned_chars + (['\n'.join(summoned_foreshadow)] if summoned_foreshadow else [])
+    fs_block = ('### 关联伏笔\n' + '\n'.join(summoned_foreshadow)) if summoned_foreshadow else ''
+    l3_summoned_parts = summoned_rules + summoned_chars + ([fs_block] if fs_block else [])
     l3_content = '\n\n'.join(x for x in l3_summoned_parts if x)
+    seed_untracked_fs = (
+        [t for t in manifest['foreshadowing'] if t.lower() not in {x.lower() for x in manifest.get('foreshadowing_new', [])}]
+        if (not state_initialized and cold_start and manifest['foreshadowing'])
+        else []
+    )
 
     # L2_ACT_PROSE + automatic 1-line voice baseline (>= 10 chapters) injected into L0
     no_prose = bool(getattr(args, 'no_prose', False))
@@ -771,9 +874,13 @@ def cmd_pack(book: Path, args) -> int:
 
     total_act_han = sum(x[2] for x in act_chapters)
     budget_tokens = getattr(args, 'budget_tokens', None)
+    raw_prose_window = getattr(args, 'prose_window', 3)
+    prose_window = 3 if raw_prose_window is None else int(raw_prose_window)
     fixed_tokens = _estimate_tokens(l0_content + l1_content + l3_content + chapter_outline)
 
     def _over_budget(kept: list[tuple[int, str, int, str, str]]) -> bool:
+        if prose_window > 0 and len(kept) > prose_window:
+            return True
         if sum(x[2] for x in kept) > args.max_act_han:
             return True
         if budget_tokens is not None and not no_prose:
@@ -793,9 +900,11 @@ def cmd_pack(book: Path, args) -> int:
     summarized_earlier: list[str] = []
     for ch_n, c_id, h_cnt, raw_t, _ in dropped_chapters:
         t_title, b_txt, _ = split_title(raw_t, expected_n=ch_n)
-        # Adopted prose outranks planned outline; a tail is only an excerpt.
+        # Adopted prose outranks planned outline; preserve opening anchor and tail hook.
+        head = _extract_meaningful_head(b_txt)
         tail = _extract_meaningful_tail(b_txt)
-        summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）｜正文末段（非完整事实摘要）：{tail}')
+        head_part = f'｜首段：{head}' if head and head != tail else ''
+        summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）{head_part}｜正文末段（非完整事实摘要）：{tail}')
 
     loaded_han = 0 if no_prose else sum(x[2] for x in full_chapters)
     if no_prose:
@@ -848,6 +957,8 @@ def cmd_pack(book: Path, args) -> int:
         'target': cid(target_n),
         'act_start': cid(act_start),
         'has_act_contract': bool(act_outline),
+        'act_contract_stripped': act_contract_stripped,
+        'prose_window': prose_window,
         'outline_file': outline_path.relative_to(book).as_posix() if outline_path else None,
         'cold_start': cold_start,
         'state_initialized': state_initialized,
@@ -879,12 +990,26 @@ def cmd_pack(book: Path, args) -> int:
             sys.stdout.write(prompt_text)
         if active_warnings:
             print('装包校验提示：' + json.dumps(active_warnings, ensure_ascii=False), file=sys.stderr)
+            if active_warnings.get('ai_collapsed_names'):
+                print(
+                    '坍缩名提示：设定/人物.md 或召唤清单含高危坍缩名；若为本书刻意保留角色，请写入 book.yaml 的 ignore_names 豁免。',
+                    file=sys.stderr,
+                )
         if cold_start:
             print('冷启动提示：尚未锁定原生品味样段，请将黄金三章（旧书取截末 1–2 幕）2–4 段洁净正文写入 设定/作品设定.md 锁定 L0。', file=sys.stderr)
         if not state_initialized:
             print('冷启动提示：尚未启用 记忆/状态账.md，锁样后运行 init --stage serial 建账。', file=sys.stderr)
+        if seed_untracked_fs:
+            print(
+                f'冷启动提示：本章召唤清单含未建账伏笔（{"、".join(seed_untracked_fs)}），启用 记忆/状态账.md 后将自动召回。',
+                file=sys.stderr,
+            )
+        if act_contract_stripped:
+            print('防剧透隔离：当前为幕前中段，已自动剥离幕末状态变更合同（写幕末 2 章或传 --include-act-contract 时可见）。', file=sys.stderr)
         if takeover_pub_hint:
             print(f'接管提示：正文目录已有 {total_book_chapters} 章但 book.yaml 中 published_chapter 为 0，若为已发旧书请先填实际已发章号以锁定不可逆保护。', file=sys.stderr)
+        if est_tokens > 19000 and not no_prose:
+            print(f'体积提示：当前装包约 {est_tokens:,} token，若需进一步收紧上下文可加 --budget-tokens 14000 或 --prose-window 2。', file=sys.stderr)
         if no_prose:
             han_desc = f'纯结构包（待实读 {len(full_chapters)} 章 / 幕内累计 {total_act_han:,} 汉字）'
         elif degraded:

@@ -34,14 +34,19 @@ from .common import (
     split_title_with_num,
 )
 from .rules import (
-    AI_COLLAPSED_NAMES,
+    AI_NAME_PATTERN,
     AI_TONE_PATTERNS,
+    BARE_CID_LEAK_RE,
     CHAPTER_SHORT_HINT_FANQIE,
+    CHAPTER_WORDS_TOLERANCE,
     CROSS_CLICHE_MIN_CHAPTERS,
     CROSS_CLICHE_WINDOW,
     DASH_RE,
     DRIFT_AVG_PARA_DELTA,
-    DRIFT_AVG_PARA_MIN,
+    DRIFT_AVG_PARA_MIN_FAST,
+    DRIFT_AVG_PARA_MIN_MID,
+    DRIFT_AVG_PARA_MIN_WIDE,
+    DRIFT_AVG_PARA_REL_RATIO,
     DRIFT_MODAL_DELTA,
     DRIFT_MODAL_MAX,
     DRIFT_STRUCT_DELTA,
@@ -58,6 +63,10 @@ from .rules import (
     HYGIENE_PAIRED_DASH_MIN,
     HYGIENE_SECOND_ORDER_PER_1K,
     HYGIENE_SYMMETRIC_MIN,
+    HYGIENE_SYMMETRIC_PER_1K,
+    INWORLD_CODE_LINE_RE,
+    INWORLD_DOC_PREFIX_RE,
+    INWORLD_DOC_SUFFIX_RE,
     LUCHEN_IDIOM_RE,
     MODAL_COLLOQ_RE,
     NON_STORY_TITLE_RE,
@@ -72,6 +81,7 @@ from .rules import (
     SYMMETRIC_CLICHE_RE,
     UI_INTERACTION_RE,
     VITALITY_AVG_PARA_FAST,
+    VITALITY_AVG_PARA_MID,
     VITALITY_AVG_PARA_WIDE,
     VITALITY_DASH_MIN_COUNT,
     VITALITY_DASH_PER_1K,
@@ -85,8 +95,7 @@ from .rules import (
     VOICE_BASELINE_MIN_CHAPTERS,
     VOICE_BASELINE_MIN_HAN,
     VOICE_BASELINE_WINDOW,
-    WIDE_PARA_GENRE_HINTS,
-    XIAOMAN_NAME_RE,
+    resolve_rhythm_tier,
     semi_classical_limit,
 )
 
@@ -97,7 +106,7 @@ _SCENE_BREAK_LEAD = frozenset('*＊-※—=~')
 _FIRST_ORDER_RE = re.compile('|'.join(FIRST_ORDER_PATTERNS))
 _AI_TONE_RE = re.compile('|'.join(AI_TONE_PATTERNS))
 _SECOND_ORDER_RE = re.compile('|'.join(re.escape(x) for x in sorted(SECOND_ORDER_CLICHES, key=len, reverse=True)))
-_AI_NAMES_RE = re.compile('|'.join([re.escape(x) for x in AI_COLLAPSED_NAMES] + [XIAOMAN_NAME_RE.pattern]))
+_AI_NAMES_RE = re.compile(AI_NAME_PATTERN)
 _QUOTED_DLG_RE = re.compile(r'“[^”\n]*”|「[^」\n]*」|『[^』\n]*』|"[^"\n]*"')
 _DLG_OPEN_QUOTES = ('“', '「', '『', '"')
 _DLG_CLOSE_QUOTES = ('”', '」', '』', '"')
@@ -197,6 +206,7 @@ def inspect_chapter(
     chk_bm = '《' in body or '》' in body
     chk_sq = '"' in body
 
+    prose_lines: list[tuple[int, str, str]] = []
     for i, line in enumerate(body.split('\n'), offset):
         stripped = line.strip()
         if not stripped:
@@ -204,6 +214,11 @@ def inspect_chapter(
         c0 = stripped[0]
         if (c0 in _SCENE_BREAK_LEAD and SCENE_BREAK_RE.match(stripped)) or SEPARATOR_LINE_RE.match(stripped):
             continue
+        prose_lines.append((i, line, stripped))
+
+    in_multi_dq = False
+    for idx_p, (i, line, stripped) in enumerate(prose_lines):
+        c0 = stripped[0]
         if collect_seams:
             if len(head2) < 2:
                 head2.append(stripped)
@@ -218,7 +233,41 @@ def inspect_chapter(
             hints.append({'line': i, 'type': 'markdown_leak', 'message': f'第{i}行疑似残留反引号、斜体星号、子标题或Markdown列表符'})
 
         issue: str | None = None
-        if chk_dq and stripped.count('“') != stripped.count('”'):
+        dq_open = stripped.count('“') if chk_dq else 0
+        dq_close = stripped.count('”') if chk_dq else 0
+        dq_unbalanced = False
+        if chk_dq and dq_open != dq_close:
+            if dq_open == dq_close + 1:
+                # Look ahead up to 5 paragraphs for standard Chinese multi-paragraph speech continuation/closure
+                found_cont = False
+                for la in range(idx_p + 1, min(len(prose_lines), idx_p + 6)):
+                    la_s = prose_lines[la][2]
+                    la_o, la_c = la_s.count('“'), la_s.count('”')
+                    if la_c == la_o + 1:
+                        found_cont = True
+                        break
+                    if la_s.startswith('“') and la_o == la_c:
+                        found_cont = True
+                        break
+                    if la_s.startswith('“') and la_o == la_c + 1:
+                        found_cont = True
+                        break
+                    if la_o > 0 or la_c > 0:
+                        break
+                if found_cont:
+                    in_multi_dq = True
+                else:
+                    in_multi_dq = False
+                    dq_unbalanced = True
+            elif in_multi_dq and dq_close == dq_open + 1:
+                in_multi_dq = False
+            else:
+                in_multi_dq = False
+                dq_unbalanced = True
+        elif chk_dq and (dq_open > 0 or dq_close > 0):
+            in_multi_dq = False
+
+        if dq_unbalanced:
             issue = '双引号未闭合待复核'
         elif chk_cj and (stripped.count('「') != stripped.count('」') or stripped.count('『') != stripped.count('』')):
             issue = '直角引号未闭合待复核'
@@ -231,7 +280,8 @@ def inspect_chapter(
         else:
             last = stripped[-1]
             if last in _DANGLING_END_CHARS:
-                issue = '段末疑似切句断腰未收尾'
+                if not (in_multi_dq and last == '；'):
+                    issue = '段末疑似切句断腰未收尾'
             elif (last not in _TERMINAL_PARA_CHARS or last in ("'", '’')) and len(stripped) >= 12:
                 if any(c in stripped for c in '，,、；;'):
                     if c0 not in '#-*>':
@@ -261,12 +311,23 @@ def _is_luchen_idiom_hit(text: str, m: re.Match[str]) -> bool:
     return any(im.start() <= m.start() and m.end() <= im.end() for im in LUCHEN_IDIOM_RE.finditer(text))
 
 
+def _is_inworld_doc_chapter(line: str, m: re.Match[str]) -> bool:
+    """Exempt in-universe laws, regulations, or books citing '第X章/卷'."""
+    tok = m.group(0).strip()
+    if not tok.startswith('第'):
+        return False
+    prefix = line[:m.start()]
+    suffix = line[m.end():]
+    return bool(INWORLD_DOC_PREFIX_RE.search(prefix) or INWORLD_DOC_SUFFIX_RE.match(suffix))
+
+
 def inspect_hygiene(
     text: str,
     *,
     ignore_names: set[str] | None = None,
     rhythm_mode: str = 'fast',
     genre: str = '',
+    register: str = '',
     expected_n: int | None = None,
 ) -> dict[str, Any]:
     """Recalibrated dual-track deterministic audit emitting canonical diagnostic codes and core vitality metrics."""
@@ -296,6 +357,7 @@ def inspect_hygiene(
     has_sym = bool(SYMMETRIC_CLICHE_RE.search(body))
     has_ai_name = bool(_AI_NAMES_RE.search(body))
     has_fw = (not is_non_story) and bool(FOURTH_WALL_RE.search(body))
+    has_bare_cid = (not is_non_story) and bool(BARE_CID_LEAK_RE.search(body))
 
     sec2_counts: collections.Counter[str] = collections.Counter()
     sec2_lines: list[int] = []
@@ -335,17 +397,28 @@ def inspect_hygiene(
             for m in _AI_NAMES_RE.finditer(line):
                 if not _is_ignored_ai_name(m.group(0), ignored) and not _is_luchen_idiom_hit(line, m):
                     issues.append({'line': i, 'code': 'ai_collapsed_name', 'match': m.group(0), 'message': f'第{i}行命中 AI 坍缩名「{m.group(0)}」'})
+        fw_spans: list[tuple[int, int]] = []
         if has_fw:
             for m in FOURTH_WALL_RE.finditer(line):
+                if _is_inworld_doc_chapter(line, m):
+                    continue
+                fw_spans.append((m.start(), m.end()))
                 issues.append({'line': i, 'code': 'fourth_wall', 'match': m.group(0).strip(), 'message': f'第{i}行正文疑似破第四面墙「{m.group(0).strip()}」'})
+        if has_bare_cid and not INWORLD_CODE_LINE_RE.search(line):
+            for m in BARE_CID_LEAK_RE.finditer(line):
+                if any(s <= m.start() and m.end() <= e for s, e in fw_spans):
+                    continue
+                issues.append({'line': i, 'code': 'fourth_wall', 'match': m.group(0).strip(), 'message': f'第{i}行正文疑似残留工程章号「{m.group(0).strip()}」'})
+
+    p_cnt = len(para_hans)
+    tot_body_han = sum(para_hans)
 
     if len(fo_hits) >= HYGIENE_FIRST_ORDER_MIN:
         issues.extend(fo_hits)
     if len(sym_hits) >= HYGIENE_SYMMETRIC_MIN:
-        issues.extend(sym_hits)
-
-    p_cnt = len(para_hans)
-    tot_body_han = sum(para_hans)
+        sym_per_1k = (len(sym_hits) * 1000.0 / tot_body_han) if tot_body_han else float(len(sym_hits))
+        if sym_per_1k >= HYGIENE_SYMMETRIC_PER_1K:
+            issues.extend(sym_hits)
 
     sec2_total = sum(sec2_counts.values())
     sec2_weighted = sum(SECOND_ORDER_WEIGHTS.get(w, 1.0) * c for w, c in sec2_counts.items())
@@ -404,7 +477,8 @@ def inspect_hygiene(
     semi_per_10k = round(len(SEMI_CLASSICAL_RE.findall(narration_only)) * 10000.0 / tot_body_han, 1) if tot_body_han else 0.0
 
     # Track 1 (hard hygiene; gates exit code when --strict)
-    is_wide = rhythm_mode in ('steady', 'slow') or any(k in genre for k in WIDE_PARA_GENRE_HINTS)
+    rhythm_tier = resolve_rhythm_tier(rhythm_mode, genre)
+    is_wide = rhythm_tier == 'wide'
     brick_avg_cap = HYGIENE_BRICK_AVG_WIDE if is_wide else HYGIENE_BRICK_AVG_FAST
     brick_triggered = (
         tot_body_han >= 400
@@ -430,15 +504,18 @@ def inspect_hygiene(
 
     # Track 2 (advisory vitality & anti-drift hints; never blocks exit code)
     vitality_hints: list[dict[str, Any]] = []
-    semi_cap = semi_classical_limit(genre)
+    semi_cap = semi_classical_limit(genre, register)
     if tot_body_han >= 800:
-        avg_para_warn = VITALITY_AVG_PARA_WIDE if is_wide else VITALITY_AVG_PARA_FAST
+        avg_para_warn = (
+            VITALITY_AVG_PARA_WIDE if rhythm_tier == 'wide'
+            else (VITALITY_AVG_PARA_MID if rhythm_tier == 'mid' else VITALITY_AVG_PARA_FAST)
+        )
         if p_cnt >= 3 and not brick_triggered:
             if avg_p > avg_para_warn:
                 vitality_hints.append({
                     'code': 'para_thick',
                     'value': avg_p,
-                    'message': f'段均偏厚（{avg_p} 字，告警线 {int(avg_para_warn)}）',
+                    'message': f'段均偏厚（{avg_p} 字，{rhythm_tier} 档告警线 {int(avg_para_warn)}）',
                 })
             elif is_wide and avg_p > VITALITY_WIDE_GE80_AVG_MIN and ultra_long_pct > VITALITY_WIDE_GE80_PCT:
                 vitality_hints.append({
@@ -565,6 +642,17 @@ def cmd_stats(book: Path, args) -> int:
             'days_fanqie': round(stock_fq / daily, 1) if daily else None,
         }
 
+    raw_cw = cfg.get('chapter_words')
+    target_cw = raw_cw if isinstance(raw_cw, int) and raw_cw > 0 else None
+    cw_lo = int(target_cw * (1.0 - CHAPTER_WORDS_TOLERANCE)) if target_cw else None
+    cw_hi = int(target_cw * (1.0 + CHAPTER_WORDS_TOLERANCE)) if target_cw else None
+    length_outliers: list[dict[str, Any]] = []
+    if target_cw and cw_lo is not None and cw_hi is not None:
+        for n in ch_map:
+            h = han_sizes[n]
+            if h > 0 and (h < cw_lo or h > cw_hi):
+                length_outliers.append({'chapter': n, 'cid': cid(n), 'han': h, 'status': '偏短' if h < cw_lo else '偏长'})
+
     has_data_issue = bool(missing or empty_chapters)
     if want_json:
         payload: dict[str, Any] = {
@@ -577,6 +665,8 @@ def cmd_stats(book: Path, args) -> int:
             'avg_fanqie': avg_fq,
             'min_han': min(han_sizes.values()) if han_sizes else 0,
             'max_han': max(han_sizes.values()) if han_sizes else 0,
+            'chapter_words': target_cw,
+            'length_outliers': length_outliers,
             'missing': missing,
             'missing_ranges': range_list(missing),
             'empty_chapters': empty_chapters,
@@ -598,9 +688,14 @@ def cmd_stats(book: Path, args) -> int:
         print('空稿：' + short_ranges(empty_chapters))
     if short_chapters:
         print(f'偏短提示（<{CHAPTER_SHORT_HINT_FANQIE} 番茄字）：' + short_ranges(short_chapters))
+    if length_outliers and target_cw:
+        desc = '、'.join(f'{x["cid"]}({x["han"]}字/{x["status"]})' for x in length_outliers[:12])
+        print(f'章长偏离提示（目标 {target_cw} 汉字 ±30%）：{desc}')
     if getattr(args, 'per_chapter', False):
+        outlier_map = {x['chapter']: x['status'] for x in length_outliers}
         for n in ch_map:
-            print(f'  {cid(n)}｜{han_sizes[n]:,} 汉字（番茄约 {fq_sizes[n]:,}）')
+            tag = f' [{outlier_map[n]}]' if n in outlier_map else ''
+            print(f'  {cid(n)}｜{han_sizes[n]:,} 汉字（番茄约 {fq_sizes[n]:,}）{tag}')
     if stock_info:
         pub_val = stock_info['published']
         prefix = '尚未发布（从 C001 起算）' if pub_val == 0 else f'已发布到 {cid(pub_val)} 后'
@@ -612,6 +707,8 @@ def cmd_stats(book: Path, args) -> int:
             print(f'按日更 {stock_info["daily"]:,} 字估算：纯汉字 {stock_info["days_han"]:.1f} 天 / 番茄口径 {stock_info["days_fanqie"]:.1f} 天')
     if voice_baseline:
         print(f'声线基准（近{voice_baseline["window_chapters"]}章实测）：{format_voice_baseline(voice_baseline)}')
+    elif non_empty_nums:
+        print(f'声线基准：当前已写 {len(non_empty_nums)} 章，满 {VOICE_BASELINE_MIN_CHAPTERS} 章且累计 ≥{VOICE_BASELINE_MIN_HAN} 汉字后自动生成')
     return int(has_data_issue)
 
 
@@ -639,8 +736,30 @@ def _build_seams(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[str, An
     return seams
 
 
+def _han_only(text: str) -> str:
+    return ''.join(re.findall(r'[\u4e00-\u9fff]', text))
+
+
+def _is_seam_echo(tail_line: str, head_line: str) -> bool:
+    """Detect mechanical sentence echo across chapter seam (contiguous >=10 Han or bigram Jaccard >=0.45)."""
+    a = _han_only(tail_line)
+    b = _han_only(head_line)
+    if len(a) < 8 or len(b) < 8:
+        return False
+    # Check contiguous >=10 Han substring
+    if len(a) >= 10 and len(b) >= 10:
+        shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
+        for i in range(len(shorter) - 9):
+            if shorter[i:i + 10] in longer:
+                return True
+    bg_a = {a[i:i + 2] for i in range(len(a) - 1)}
+    bg_b = {b[i:i + 2] for i in range(len(b) - 1)}
+    union = bg_a | bg_b
+    return bool(union) and (len(bg_a & bg_b) / len(union)) >= 0.45
+
+
 def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
-    """Detect ultra-low-noise structural homogeneity across chapter openings and endings."""
+    """Detect ultra-low-noise structural homogeneity and cross-chapter echoes."""
     hints: list[dict[str, Any]] = []
     tj_run: list[int] = []
     prev_n: int | None = None
@@ -655,7 +774,7 @@ def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[s
             })
         tj_run.clear()
 
-    for n, rec in ordered:
+    for idx_o, (n, rec) in enumerate(ordered):
         head2 = rec.get('head2') or []
         tail2 = rec.get('tail2') or []
         is_tj = bool(head2 and SEAM_TIME_JUMP_RE.match(head2[0].strip()))
@@ -677,6 +796,16 @@ def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[s
                     'chapter': cid(n),
                     'match': m_end.group(0),
                     'message': f'{cid(n)} 章尾出现模板预告套句（「{m_end.group(0)}」）',
+                })
+        if idx_o + 1 < len(ordered):
+            nxt_n, nxt_rec = ordered[idx_o + 1]
+            nxt_head2 = nxt_rec.get('head2') or []
+            if nxt_n == n + 1 and tail2 and nxt_head2 and _is_seam_echo(tail2[-1], nxt_head2[0]):
+                hints.append({
+                    'kind': 'seam_echo',
+                    'from_cid': cid(n),
+                    'to_cid': cid(nxt_n),
+                    'message': f'[{cid(n)} -> {cid(nxt_n)}] 跨章首尾句高度复读，建议删去复述直接切入新动作',
                 })
     _flush_tj()
     return hints
@@ -749,9 +878,22 @@ def cmd_check(book: Path, args) -> int:
     tot_han = tot_fq = hygiene_flagged = vitality_flagged = 0
     code_counts: collections.Counter[str] = collections.Counter()
 
+    raw_cw = cfg.get('chapter_words')
+    target_cw = raw_cw if isinstance(raw_cw, int) and raw_cw > 0 else None
+    cw_lo = int(target_cw * (1.0 - CHAPTER_WORDS_TOLERANCE)) if target_cw else None
+    cw_hi = int(target_cw * (1.0 + CHAPTER_WORDS_TOLERANCE)) if target_cw else None
+
     for n, (p, f_rel) in entries.items():
         raw_text = read(p)  # single disk read per chapter
         rec = inspect_chapter(raw_text, collect_seams=want_seams, expected_n=n)
+        if target_cw and cw_lo is not None and cw_hi is not None and rec['han'] >= 400:
+            if rec['han'] < cw_lo or rec['han'] > cw_hi:
+                side = '偏短' if rec['han'] < cw_lo else '偏长'
+                rec['hints'].append({
+                    'line': 1,
+                    'type': 'chapter_words',
+                    'message': f'本章正文 {rec["han"]} 汉字（{side}），偏离 book.yaml 目标 chapter_words={target_cw} 超过 30%',
+                })
         tot_han += rec['han']
         tot_fq += rec['fanqie']
         hard_found |= bool(rec['hard'])
@@ -772,6 +914,7 @@ def cmd_check(book: Path, args) -> int:
                 ignore_names=ignore_names,
                 rhythm_mode=str(cfg.get('rhythm') or 'fast'),
                 genre=str(cfg.get('genre') or ''),
+                register=str(cfg.get('register') or ''),
                 expected_n=n,
             )
             for iss in hyg['issues']:
@@ -852,17 +995,25 @@ def cmd_check(book: Path, args) -> int:
         avg_para_delta = round(t_avg_p - h_avg_p, 1)
         struct_delta = round(t_struct - h_struct, 1)
         modal_delta = round(t_modal - h_modal, 2)
+        drift_tier = resolve_rhythm_tier(str(cfg.get('rhythm') or 'fast'), str(cfg.get('genre') or ''))
+        drift_para_min = {
+            'fast': DRIFT_AVG_PARA_MIN_FAST,
+            'mid': DRIFT_AVG_PARA_MIN_MID,
+            'wide': DRIFT_AVG_PARA_MIN_WIDE,
+        }[drift_tier]
         drift_flags: list[str] = []
-        if t_avg_p > DRIFT_AVG_PARA_MIN and avg_para_delta >= DRIFT_AVG_PARA_DELTA:
+        rel_para_rise = ((t_avg_p - h_avg_p) / h_avg_p) if h_avg_p > 0 else 0.0
+        if t_avg_p >= drift_para_min and (avg_para_delta >= DRIFT_AVG_PARA_DELTA or rel_para_rise >= DRIFT_AVG_PARA_REL_RATIO):
             drift_flags.append('段长膨胀')
         if t_struct < DRIFT_STRUCT_MAX and struct_delta <= DRIFT_STRUCT_DELTA:
             drift_flags.append('口语脱水')
-        if t_modal < DRIFT_MODAL_MAX and modal_delta <= DRIFT_MODAL_DELTA:
+        if len(rows) >= 4 and t_modal < DRIFT_MODAL_MAX and modal_delta <= DRIFT_MODAL_DELTA:
             drift_flags.append('语气发干')
         drift_trend = {
             'from_cid': rows[0]['cid'],
             'to_cid': rows[-1]['cid'],
             'window_size': win,
+            'rhythm_tier': drift_tier,
             'avg_para_han': [h_avg_p, t_avg_p],
             'struct_colloq_per_1k': [h_struct, t_struct],
             'modal_colloq_per_1k': [h_modal, t_modal],
@@ -910,6 +1061,12 @@ def cmd_check(book: Path, args) -> int:
         return int(hard_found)
 
     print(f'机械校验汇总：{len(rows)} 章｜正文汉字 {tot_han:,}（番茄约 {tot_fq:,}）｜均章 {tot_han // cnt:,}｜有提示 {flagged} 章')
+    if args.brief and not summary_only and rows and len(selected_rows) < len(rows):
+        if want_hygiene:
+            compact = '｜'.join(f'{r["cid"]} {r["han"]}字(段均{r["hygiene"]["rhythm"]["avg_para_han"]})' for r in rows)
+        else:
+            compact = '｜'.join(f'{r["cid"]} {r["han"]}字' for r in rows)
+        print(f'各章速览：{compact}')
     if duplicates:
         detail = '；'.join(f'{cid(n)}（{"、".join(dup_files[n])}）' for n in duplicates)
         print('跨目录重复章号冲突：' + detail)
@@ -937,8 +1094,9 @@ def cmd_check(book: Path, args) -> int:
         desc = '；'.join(f'{c["term"]}（{"、".join(c["chapters"])}）' for c in cross_cliches)
         print(f'跨章套话复读预警：[生命力/cliche_cross_repeat] {desc}')
     if drift_trend is not None:
+        win = drift_trend['window_size']
         print(
-            f'跨章漂移趋势（{drift_trend["from_cid"]}→{drift_trend["to_cid"]}）：'
+            f'跨章漂移趋势（前半{win}章→后半{win}章｜{drift_trend["from_cid"]}..{drift_trend["to_cid"]}）：'
             f'段均 {drift_trend["avg_para_han"][0]}→{drift_trend["avg_para_han"][1]}｜'
             f'的了着 {drift_trend["struct_colloq_per_1k"][0]}→{drift_trend["struct_colloq_per_1k"][1]}｜'
             f'语气 {drift_trend["modal_colloq_per_1k"][0]}→{drift_trend["modal_colloq_per_1k"][1]}｜[{drift_trend["status"]}]'

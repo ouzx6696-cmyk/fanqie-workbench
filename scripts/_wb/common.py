@@ -9,7 +9,7 @@ from typing import Any
 
 from .rules import BOOK_CONFIG_KEYS
 
-VERSION = '5.6.0'
+VERSION = '6.1.0'
 SCHEMA_VERSION = '5.1'
 ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 200 * 1024 * 1024  # 200 MB safety guard

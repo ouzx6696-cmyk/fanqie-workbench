@@ -458,42 +458,42 @@ class WorkbenchCLITest(unittest.TestCase):
             r_init = run_cli('-C', str(book), 'init', '--stage', 'serial', '--json')
             self.assertEqual(r_init.returncode, 0, r_init.stderr)
 
-            # Fill minimal real values directly into generated builtin templates
+            # Fill minimal real values directly into generated builtin V6 templates
             bible_p = book / '设定/作品设定.md'
             bible_txt = bible_p.read_text(encoding='utf-8')
             bible_txt = bible_txt.replace(
-                '- 物理禁区、留白边界与战力上限：',
-                '- 物理禁区、留白边界与战力上限：冷库不凭空生粮生水，排热口必须外排。',
+                '- 能力、代价和不能越过的限制：',
+                '- 能力、代价和不能越过的限制：冷库不凭空生粮生水，排热口必须外排。',
             ).replace(
-                '- **唯一换算公式**：',
-                '- **唯一换算公式**：1 吨纯钢 = 10 单位冷核热容。',
+                '- 必要的时间、资源或数值换算：',
+                '- 必要的时间、资源或数值换算：1 吨纯钢 = 10 单位冷核热容。',
             ).replace(
                 '### [规则或势力名称]',
                 '### 吞铁排热铁律',
             ).replace(
-                '- 触发条件与作用范围：',
-                '- 触发条件与作用范围：吞噬金属须保持排风畅通。',
+                '- 在什么条件下起作用：',
+                '- 在什么条件下起作用：吞噬金属须保持排风畅通。',
             )
             bible_p.write_text(bible_txt, encoding='utf-8')
 
             cast_p = book / '设定/人物.md'
             cast_txt = cast_p.read_text(encoding='utf-8').replace(
-                '### [姓名]（定位：主角 / 常驻搭档 / 首卷贴身宿敌 ｜ 阵营）',
+                '### [姓名]（身份与立场）',
                 '### 许岩（主角）',
             )
             cast_p.write_text(cast_txt, encoding='utf-8')
 
             state_p = book / '记忆/状态账.md'
             state_txt = state_p.read_text(encoding='utf-8').replace(
-                '- 赛道核心账即时态：',
-                '- 赛道核心账即时态：一阶冷库 10㎡，距二阶差 15 吨废钢。',
+                '- 仍然有效的约定与生活微承诺：',
+                '- 仍然有效的约定与生活微承诺：一阶冷库 10㎡，距二阶差 15 吨废钢。',
             )
             state_p.write_text(state_txt, encoding='utf-8')
 
             out_p = book / '大纲/全书规划.md'
             out_txt = out_p.read_text(encoding='utf-8').replace(
-                '- 核心主戏（40–70 字纯因果）：',
-                '- 核心主戏（40–70 字纯因果）：许岩撬开废弃冷库，吞下第一吨废钢。',
+                '- 核心主戏：',
+                '- 核心主戏：许岩撬开废弃冷库，吞下第一吨废钢。',
             ).replace(
                 '  - 出场人物：',
                 '  - 出场人物：许岩',
@@ -516,13 +516,13 @@ class WorkbenchCLITest(unittest.TestCase):
             self.assertIn('距二阶差 15 吨废钢', lmap['L1_ACT_STATE'])
             # Unfilled template bullets must not leak into L0/L1 as noise
             self.assertNotIn('时间锚点', lmap['L1_ACT_STATE'])
-            self.assertNotIn('情绪商品契约与调性红线', lmap['L0_BOOK_CONSTANTS'])
+            self.assertNotIn('读者为哪种感受回来', lmap['L0_BOOK_CONSTANTS'])
 
             # Filled 创作基因 (tone red line / POV) must reach the writer via L0
             bible_p.write_text(
                 bible_p.read_text(encoding='utf-8').replace(
-                    '- 情绪商品契约与调性红线：',
-                    '- 情绪商品契约与调性红线：第一人称囤货爽，禁绝症苦情。',
+                    '- 读者为哪种感受回来，什么会破坏这种乐趣：',
+                    '- 读者为哪种感受回来，什么会破坏这种乐趣：第一人称囤货爽，禁绝症苦情。',
                 ),
                 encoding='utf-8',
             )
@@ -1093,23 +1093,31 @@ class WorkbenchCLITest(unittest.TestCase):
                 encoding='utf-8',
             )
 
-            # Build 9 chapters first (<10): voice_baseline must stay None
+            # Build 3 chapters first (<4): voice_baseline must stay None
             ch_body = (
                 '他把茶杯往桌上一墩，斜眼瞧着门口那个穿灰夹克的瘦子，心里盘算着今天这笔账怎么算才不亏。\n\n'
                 '“你来得倒巧，我刚准备关门呢。”\n\n'
                 '“别装了，上次那批货的尾款今天必须清了。”\n\n'
                 '偏偏这时候后院铁门吱呀响了一声，大黄狗摇着尾巴窜出来，叼着一只破胶鞋就往瘦子裤脚蹭。\n\n'
                 '“哎哟喂，你这狗怎么还认熟人呐！”\n\n'
-            ) * 4
-            for i in range(1, 10):
+            ) * 7
+            for i in range(1, 4):
                 (book / f'正文/C{i:03d}.md').write_text(f'# 第{i}章 铺垫{i}\n\n{ch_body}', encoding='utf-8')
 
-            r_s9 = run_cli('-C', str(book), 'stats', '--json')
-            self.assertEqual(r_s9.returncode, 0, r_s9.stderr)
-            self.assertIsNone(json.loads(r_s9.stdout)['voice_baseline'])
+            r_s3 = run_cli('-C', str(book), 'stats', '--json')
+            self.assertEqual(r_s3.returncode, 0, r_s3.stderr)
+            self.assertIsNone(json.loads(r_s3.stdout)['voice_baseline'])
 
-            # Add C010 & C011 (>=10 chapters): voice_baseline activates in stats and pack L0; overdue F01 detected
-            for i in (10, 11):
+            # Add C004 (==4 chapters): voice_baseline activates early for the 10k->20k opening window
+            (book / '正文/C004.md').write_text(f'# 第4章 铺垫4\n\n{ch_body}', encoding='utf-8')
+            r_s4 = run_cli('-C', str(book), 'stats', '--json')
+            self.assertEqual(r_s4.returncode, 0, r_s4.stderr)
+            vb4 = json.loads(r_s4.stdout)['voice_baseline']
+            self.assertIsNotNone(vb4)
+            self.assertEqual(vb4['window_chapters'], 4)
+
+            # Add C005..C011 (>=10 chapters): voice_baseline caps at 10 chapters; overdue F01 detected
+            for i in range(5, 12):
                 (book / f'正文/C{i:03d}.md').write_text(f'# 第{i}章 铺垫{i}\n\n{ch_body}', encoding='utf-8')
 
             r_s11 = run_cli('-C', str(book), 'stats', '--json')
@@ -1267,6 +1275,140 @@ class WorkbenchCLITest(unittest.TestCase):
             r_early = run_cli('-C', str(book), 'pack', 'C003', '--json')
             self.assertEqual(r_early.returncode, 0, r_early.stderr)
             self.assertIsNone(json.loads(r_early.stdout)['meta']['voice_baseline'])
+
+    def test_v610_spoiler_isolation_window_register_fourth_wall_and_seams(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / 'v610全景回归书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+
+            # 1) register=plain decouples vernacular xianxia from archaic semi-classical ceiling; chapter_words active
+            (book / 'book.yaml').write_text(
+                'title: 白话苟道测试\n'
+                'genre: 长生修仙\n'
+                'rhythm: slow\n'
+                'register: plain\n'
+                'chapter_words: 1000\n'
+                'chapters_dir: 正文\n'
+                'daily_target: 6000\n'
+                'published_chapter: 0\n',
+                encoding='utf-8',
+            )
+            (book / '设定/作品设定.md').write_text(
+                '# 作品设定\n\n## 创作基因\n- 白话烟火修仙，禁酸腔。\n\n'
+                '## 锁定边界\n- 每年仅加 1 点。\n\n'
+                '## 世界刻度\n- 1 两银子 = 1000 文钱。\n\n'
+                '## 规则与势力\n\n### 黑风堂\n- 城外暗桩极多。\n',
+                encoding='utf-8',
+            )
+            (book / '设定/人物.md').write_text(
+                '# 人物库\n\n## 核心人物\n\n'
+                '### 季禾（主角）\n'
+                '- 常用称呼：禾哥\n'
+                '- 目前能动用的筹码：1 点力量。\n'
+                '- 远期演进与未揭底牌（仅构盘可见，不入写手包）：C008 潜入宗门偷走筑基玉简。\n',
+                encoding='utf-8',
+            )
+            (book / '记忆/状态账.md').write_text(
+                '# 动态状态账\n\n## 本幕热态\n- 截至章号：C004\n\n'
+                '## 伏笔台账\n\n'
+                '| ID | 铺垫内容与当下用途 | 埋设章 | 谁知道 / 读者知道 | 预计回收 | 实际回收 |\n'
+                '|---|---|---|---|---|---|\n'
+                '| F01 | 断耳青驴护主 | C001 | 读者知道 | C008 | 待收 |\n',
+                encoding='utf-8',
+            )
+            (book / '大纲/全书规划.md').write_text(
+                '# 故事规划\n\n## 单幕幕纲\n\n'
+                '### 第1幕 苟出山村（C001-C008）\n'
+                '- 开始时的处境与已知事实：刚满一年。\n'
+                '- 幕初→幕末状态变更合同（预计，仅构盘与幕末 2 章可见，早章写手包自动剥离）：C008 夺取黑风堂令牌入城。\n\n'
+                '## 单章轻章纲\n\n'
+                '### C001\n'
+                '- 核心主戏：加点震裂手骨。\n'
+                '- 本场召唤清单：\n'
+                '  - 出场人物：季禾\n'
+                '  - 关联伏笔：F01\n\n'
+                '### C005\n'
+                '- 核心主戏：荒山反杀探子。\n'
+                '- 本场召唤清单：\n'
+                '  - 出场人物：季禾\n'
+                '  - 关联伏笔：F01\n\n'
+                '### C007\n'
+                '- 核心主戏：幕末入城。\n'
+                '- 本场召唤清单：\n'
+                '  - 出场人物：季禾\n',
+                encoding='utf-8',
+            )
+
+            # Pack C001: future act contract & future cast evolution stripped; ## 世界刻度 & ### 关联伏笔 preserved
+            rp1 = run_cli('-C', str(book), 'pack', 'C001', '--json')
+            self.assertEqual(rp1.returncode, 0, rp1.stderr)
+            d1 = json.loads(rp1.stdout)
+            l1_map = {x['id']: x['content'] for x in d1['layers']}
+            self.assertTrue(d1['meta']['act_contract_stripped'])
+            self.assertIn('## 世界刻度', l1_map['L0_BOOK_CONSTANTS'])
+            self.assertNotIn('夺取黑风堂令牌', l1_map['L1_ACT_STATE'])
+            self.assertNotIn('偷走筑基玉简', l1_map['L3_SUMMONED'])
+            self.assertIn('### 关联伏笔', l1_map['L3_SUMMONED'])
+
+            # Pack C007 (within last 2 chapters of C001-C008): act contract automatically revealed
+            rp7 = run_cli('-C', str(book), 'pack', 'C007', '--json')
+            self.assertEqual(rp7.returncode, 0, rp7.stderr)
+            d7 = json.loads(rp7.stdout)
+            self.assertFalse(d7['meta']['act_contract_stripped'])
+            self.assertIn('夺取黑风堂令牌', {x['id']: x['content'] for x in d7['layers']}['L1_ACT_STATE'])
+
+            # 2) L2 sliding window default=3 compresses C001 when packing C005
+            for idx in range(1, 5):
+                (book / f'正文/C{idx:03d}.md').write_text(
+                    f'# 第{idx}章 章节{idx}\n\n' + (f'第{idx}章日常白话场景，他牵着驴沿山道慢慢走过去，一路上脚底全是松针。\n\n' * 30),
+                    encoding='utf-8',
+                )
+            rp5 = run_cli('-C', str(book), 'pack', 'C005', '--json')
+            self.assertEqual(rp5.returncode, 0, rp5.stderr)
+            d5 = json.loads(rp5.stdout)
+            self.assertEqual(d5['meta']['included_chapters'], ['C002', 'C003', 'C004'])
+            self.assertEqual(d5['meta']['summarized_chapters'], ['C001'])
+
+            # 3) FOURTH_WALL_RE bidirectional fix: catches bare 'C001 诊所', exempts in-world laws & regulations
+            h_leak = inspect_hygiene('# 第4章 查物\n\n他从帆布腰包里掏出 C001 诊所里崩断的那半截锈钢锯。\n', genre='悬疑')
+            self.assertIn('fourth_wall', [x['code'] for x in h_leak['issues']])
+
+            h_law = inspect_hygiene(
+                '# 第1章 考核\n\n胡奎咳嗽一声，念起《极光城巡夜司外城考核暂行条例》第三章到第七章，又特意重读了第三章第一条。老周目玩家压根没听。\n',
+                genre='都市高武',
+            )
+            self.assertNotIn('fourth_wall', [x['code'] for x in h_law['issues']])
+            self.assertNotIn('ai_collapsed_name', [x['code'] for x in h_law['issues']])
+
+            # 4) First-order near-variants caught
+            h_var = inspect_hygiene('# 第5章 谈价\n\n他喉结微动，嘴角挑起一抹冷弧，眼里闪过一抹贪婪的笑意。\n', genre='都市')
+            self.assertIn('first_order_cliche', [x['code'] for x in h_var['issues']])
+
+            # 5) Vernacular xianxia with register=plain catches archaic prose (<=15/10k ceiling, >=800 han)
+            archaic_ch = '# 第5章 酸腔\n\n' + ('闻言他微蹙眉头，默然颔首，旋即径自沉声道，颇觉不妥，遂拂袖而去。\n\n' * 35)
+            (book / '正文/C005.md').write_text(archaic_ch, encoding='utf-8')
+            rc5 = run_cli('-C', str(book), 'check', 'C005', '--hygiene', '--json')
+            vh5 = {x['code'] for x in json.loads(rc5.stdout)['chapters'][0]['hygiene']['vitality_hints']}
+            self.assertIn('semi_classical_hardening', vh5)
+
+            # 6) Multi-paragraph Chinese quotation zero false positive + seam_echo detection
+            (book / '正文/C006.md').write_text(
+                '# 第6章 多段话\n\n'
+                '“第一段话还没说完；\n\n'
+                '中间这段继续补充条件。\n\n'
+                '最后一段才把引号收住。”\n\n'
+                '他把那块生锈的铁牌重重拍在红木茶桌上发出闷响。\n',
+                encoding='utf-8',
+            )
+            (book / '正文/C007.md').write_text(
+                '# 第7章 复读测试\n\n'
+                '他把那块生锈的铁牌重重拍在红木茶桌上发出闷响，屋里众人吓了一跳。\n',
+                encoding='utf-8',
+            )
+            rc67 = run_cli('-C', str(book), 'check', 'C006-C007', '--seams', '--json')
+            d67 = json.loads(rc67.stdout)
+            self.assertEqual(d67['chapters'][0]['hints'], [])
+            self.assertTrue(any(sh['kind'] == 'seam_echo' for sh in d67['seam_hints']))
 
 
 if __name__ == '__main__':

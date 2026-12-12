@@ -8,20 +8,23 @@ BOOK_CONFIG_KEYS = (
     'title',
     'genre',
     'rhythm',
+    'register',
+    'chapter_words',
     'chapters_dir',
     'daily_target',
     'published_chapter',
     'ignore_names',
 )
 
-# Track 1: hard hygiene patterns and wordlists (recalibrated against 24 hit novels / 27,000+ chapters)
+# Track 1: hard hygiene patterns and wordlists (recalibrated against 24 hit novels + S17 4-track stress test)
 FIRST_ORDER_PATTERNS = (
     r'指节(?:微微|都|已经)?(?:发白|泛白)',
     r'瞳孔(?:微缩|骤缩|微微(?:一缩|收缩))',
-    r'喉结(?:上下)?滚动',
-    r'(?:嘴角|唇角)(?:微微)?勾起一抹',
+    r'喉结(?:上下)?(?:滚动|微动|轻动)',
+    r'(?:嘴角|唇角)(?:微微)?[勾挑扬]起一抹',
     r'唇角(?:微微)?勾起',
     r'唇角一勾',
+    r'(?:眼[里底中]?|眸[中底里]?)闪过一抹',
     r'空气(?:仿佛|似乎|好像)?(?:在这一刻)?(?:都)?凝固',
     r'倒(?:吸|抽)一口(?:凉气|冷气)',
     r'炸开?了锅',
@@ -85,6 +88,9 @@ _XIAOMAN_SURNAMES = (
 )
 XIAOMAN_NAME_RE = re.compile(rf'[{_XIAOMAN_SURNAMES}]小满')
 LUCHEN_IDIOM_RE = re.compile(r'(?:神州|中原|九州|华夏|江左|赤县|天下|百年)陆沉')
+AI_NAME_PATTERN = '|'.join(
+    [(r'老周(?!目)' if x == '老周' else re.escape(x)) for x in AI_COLLAPSED_NAMES] + [XIAOMAN_NAME_RE.pattern]
+)
 SYMMETRIC_CLICHE_RE = re.compile(r'不是[^。！？\n]{1,20}而是|与其说[^。！？\n]{1,20}不如说')
 FOURTH_WALL_RE = re.compile(
     r'(?<!宪法)(?<!刑法)(?<!民法)(?<!民法典)(?<!法规)(?<!条例)(?<!通则)'
@@ -94,6 +100,16 @@ FOURTH_WALL_RE = re.compile(
     r'|(?:第\s*|(?:详见|参见|承接|回顾|参考|见)\s*)[Cc]\d{3,5}(?!\d)'
     r'|[（(\[【]\s*[Cc]\d{3,5}(?:\s*[-–~～]\s*[Cc]\d{3,5})?\s*[）)\]】]'
     r'|(?<![A-Za-z0-9])[Cc]\d{3,5}(?!\d)\s*(?:章|的?(?:伏笔|铺垫)|记下|写过|提到|说过|埋下|(?:中|里)[^。！？\n]{0,4}(?:提到|写过|说过|埋下))'
+)
+BARE_CID_LEAK_RE = re.compile(r'(?<![A-Za-z0-9])[Cc]0\d{2,3}(?!\d)')
+INWORLD_CODE_LINE_RE = re.compile(
+    r'(?:柜|门|格|号|架|箱|区|栋|楼|座|舱|室|库|层|机|车|牌|卡|型|级|通道|房间|密码|编号|样本|实验|病房|车厢|泊位|站台|货位|病床|牢房)'
+)
+INWORLD_DOC_PREFIX_RE = re.compile(
+    r'(?:《[^》\n]{1,30}》|(?:宪法|刑法|民法典?|法规|条例|细则|通则|法典|规章|章程|守则|公约|律法|典籍|圣典|残卷|古籍|手札|笔记|药典|医书|兵法|秘籍|卷宗|教材|课本|手册))[^\n。！？；]{0,16}$'
+)
+INWORLD_DOC_SUFFIX_RE = re.compile(
+    r'^(?:\s*(?:到|至|-|—|~|～)\s*第[一二三四五六七八九十百千万0-9]+章|第[一二三四五六七八九十百千万0-9]+[条节款项])'
 )
 UI_INTERACTION_RE = re.compile(r'【[^】\n]{2,}】')
 NON_STORY_TITLE_RE = re.compile(r'感言|卷末总结|请假|作者的话|作者有话说|单章通知|后记')
@@ -153,15 +169,17 @@ HYGIENE_FIRST_ORDER_MIN = 2
 HYGIENE_AI_TONE_PER_1K = 1.5
 HYGIENE_SECOND_ORDER_PER_1K = 3.0
 HYGIENE_SYMMETRIC_MIN = 3
+HYGIENE_SYMMETRIC_PER_1K = 1.0
 HYGIENE_PAIRED_DASH_MIN = 3
 HYGIENE_BRICK_AVG_FAST = 55.0
 HYGIENE_BRICK_AVG_WIDE = 60.0
 HYGIENE_BRICK_GT100_PCT = 15.0
 HYGIENE_BRICK_GE80_PCT = 40.0
 
-VITALITY_AVG_PARA_FAST = 48.0
+VITALITY_AVG_PARA_FAST = 38.0
+VITALITY_AVG_PARA_MID = 42.0
 VITALITY_AVG_PARA_WIDE = 52.0
-VITALITY_WIDE_GE80_AVG_MIN = 44.0
+VITALITY_WIDE_GE80_AVG_MIN = 42.0
 VITALITY_WIDE_GE80_PCT = 14.0
 VITALITY_STRUCT_MIN = 25.0
 VITALITY_MODAL_MIN = 0.0  # Disabled per-chapter (fighting/action chapters naturally have 0); kept for drift
@@ -176,7 +194,7 @@ VITALITY_EXCL_MIN_COUNT = 22
 CROSS_CLICHE_WINDOW = 10
 CROSS_CLICHE_MIN_CHAPTERS = 2
 
-VOICE_BASELINE_MIN_CHAPTERS = 10
+VOICE_BASELINE_MIN_CHAPTERS = 4
 VOICE_BASELINE_WINDOW = 10
 VOICE_BASELINE_MIN_HAN = 3000
 TAKEOVER_PUBLISHED_MIN = 20
@@ -187,17 +205,22 @@ SEAM_TIME_JUMP_RE = re.compile(
 SEAM_TEMPLATE_END_RE = re.compile(r'才刚刚开始|命运的齿轮|山雨欲来|暗流涌动|拭目以待')
 SEAM_TIME_JUMP_MIN_RUN = 3
 
-DRIFT_AVG_PARA_MIN = 42.0
-DRIFT_AVG_PARA_DELTA = 6.0
+DRIFT_AVG_PARA_MIN_FAST = 30.0
+DRIFT_AVG_PARA_MIN_MID = 35.0
+DRIFT_AVG_PARA_MIN_WIDE = 40.0
+DRIFT_AVG_PARA_MIN = 40.0
+DRIFT_AVG_PARA_DELTA = 5.0
+DRIFT_AVG_PARA_REL_RATIO = 0.20
 DRIFT_STRUCT_MAX = 38.0
 DRIFT_STRUCT_DELTA = -8.0
 DRIFT_MODAL_MAX = 1.2
 DRIFT_MODAL_DELTA = -1.0
 
-L0_SAMPLE_AVG_PARA_MAX = 50.0
+L0_SAMPLE_AVG_PARA_MAX = 46.0
 L0_SAMPLE_STRUCT_MIN = 25.0
 
 CHAPTER_SHORT_HINT_FANQIE = 1000
+CHAPTER_WORDS_TOLERANCE = 0.30
 
 _ARCHAIC_GENRE_HINTS = ('修仙', '仙侠', '古言', '古风', '宫斗', '宅斗', '古典', '武侠', '种田', '世情')
 _HYBRID_GENRE_HINTS = ('高武', '玄幻', '奇幻', '历史', '架空', '异能', '灵异', '克苏鲁', '无限', '诸天')
@@ -205,8 +228,26 @@ _MODERN_GENRE_HINTS = ('都市', '现代', '职场', '校园', '悬疑', '规则
 WIDE_PARA_GENRE_HINTS = ('历史', '古风', '古言', '世情')
 
 
-def semi_classical_limit(genre: str) -> float:
-    """Genre-tiered non-dialogue semi-classical density ceiling (hits per 10k han)."""
+def resolve_rhythm_tier(rhythm_mode: str, genre: str = '') -> str:
+    """Single source of truth mapping (rhythm, genre) to 'fast' | 'mid' | 'wide' paragraph tiers."""
+    rm = (rhythm_mode or '').strip().lower()
+    g = (genre or '').strip()
+    if rm == 'slow' or any(k in g for k in WIDE_PARA_GENRE_HINTS):
+        return 'wide'
+    if rm in ('steady', 'layered'):
+        return 'mid'
+    return 'fast'
+
+
+def semi_classical_limit(genre: str, register: str = '') -> float:
+    """Decoupled register override (plain/balanced/semi) with genre-tiered fallback (hits per 10k han)."""
+    reg = (register or '').strip().lower()
+    if reg in ('plain', 'modern', 'colloquial', '白话', '现代'):
+        return VITALITY_SEMI_MAX_MODERN
+    if reg in ('balanced', 'mid', 'hybrid', '克制', '中档'):
+        return VITALITY_SEMI_MAX_DEFAULT
+    if reg in ('semi', 'archaic', 'classical', '古意', '半文言'):
+        return VITALITY_SEMI_MAX_ARCHAIC
     g = (genre or '').strip()
     if any(k in g for k in _ARCHAIC_GENRE_HINTS):
         return VITALITY_SEMI_MAX_ARCHAIC

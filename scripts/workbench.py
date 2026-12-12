@@ -73,6 +73,13 @@ def _positive_int(value: str) -> int:
     return int(s)
 
 
+def _non_negative_int(value: str) -> int:
+    s = normalize_digits(value.strip())
+    if not re.fullmatch(r'[0-9]{1,9}', s):
+        raise argparse.ArgumentTypeError('请输入非负纯数字整数')
+    return int(s)
+
+
 def build_parser() -> argparse.ArgumentParser:
     epilog = (
         '退出码约定：\n'
@@ -102,6 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
     s_pack.add_argument('--outline', default=None, help='指定大纲相对路径（默认自动扫描 大纲/*.md）')
     s_pack.add_argument('--dir', '--chapters-dir', dest='dir', default=None, help='书内稿件目录')
     s_pack.add_argument('--max-act-han', type=_positive_int, default=40000, help='单幕正文汉字预算上限（超限从幕首逐章渐进降级，默认 40000）')
+    s_pack.add_argument('--prose-window', type=_non_negative_int, default=3, help='L2 默认保留近 N 章完整正文（更早本幕章自动压缩为首尾锚点；默认 3，0 表示不限章数）')
+    s_pack.add_argument('--include-act-contract', action='store_true', help='显式保留幕初→幕末状态变更合同（默认仅在幕末 2 章放行，防早期写手剧透）')
     s_pack.add_argument('--budget-tokens', type=_positive_int, default=None, help='可选总 token 预算上限（按字符估算，超限从幕首逐章渐进降级）')
     s_pack.add_argument('--no-prose', action='store_true', help='仅输出结构切片包与正文路径清单（永不截断 stdout）')
     s_pack.add_argument('--out', default=None, help='将完整装包无损写入 草稿/ 下暂存文件，再由 read_file 读取（防终端截断）')
@@ -109,7 +118,7 @@ def build_parser() -> argparse.ArgumentParser:
     s_pack.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
 
     for name, func, help_text in [
-        ('stats', cmd_stats, '章数、缺章与空章检测、双口径计字、存稿天数推演与近 10 章声线基准'),
+        ('stats', cmd_stats, '章数、缺章与空章检测、双口径计字、单章字数带、存稿天数推演与近章声线基准（满 4 章激活）'),
         ('check', cmd_check, '机械硬伤快检、--seams 接缝、--hygiene 双轨审计与 --merge-dirs 合库预检'),
         ('export', cmd_export, '流式无损合并纯净 TXT 成稿'),
     ]:

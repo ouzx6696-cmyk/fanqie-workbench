@@ -1,8 +1,10 @@
-# 作品配置（放于：作品根目录/book.yaml；全部字段由 workbench.py 自动读取，CLI 显式传参优先）
+# 作品配置（放于：作品根目录/book.yaml；全部 9 个键由 workbench.py 读取，实际写法写入 设定/作品设定.md 的创作基因）
 title: 作品名称
-genre: 都市脑洞                 # 题材分类（半文言三级：都市现代15 / 高武玄幻历史40 / 修仙古言古风世情80；含历史/古风/古言/世情放宽段均档）
-rhythm: fast                    # fast 快爽 | steady 稳推 | slow 慢燃 | layered 叠档（steady/slow 放宽段长档）
+genre: 都市脑洞                 # 题材分类（自动推断语域：都市现代15 / 高武玄幻历史40 / 修仙古言古风世情80；历史/古风/古言/世情自动走宽段档）
+rhythm: fast                    # fast 快爽窄档 | steady 稳推中档 | layered 叠档中档 | slow 慢燃宽档
+# register: plain               # 可选语域覆盖：plain 白话(15) | balanced 克制(40) | semi 古意(80)；不填按 genre 自动推断（如白话修仙填 plain）
+chapter_words: 2200             # 单章目标汉字数（偏差超 ±30% 在 check/stats 给出非阻断提示）
 chapters_dir: 正文
 daily_target: 6000
-published_chapter: 0            # 0 表示未发布；旧书接管须改为实际已发章号，已发布章严禁改号、合章或拆章
-# ignore_names: 老周,小满        # 可选：check --hygiene 豁免的本书既有角色名
+published_chapter: 0            # 0 表示未发布；旧书接管按实际已发章号填写，已发章严禁合拆改号
+# ignore_names: 老周,小满        # 可选：check --hygiene 与 pack 豁免的本书既有角色名
