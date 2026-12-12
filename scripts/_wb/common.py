@@ -7,10 +7,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .rules import BOOK_CONFIG_KEYS
+from .rules import BOOK_CONFIG_KEYS, CHAPTER_WORDS_TOLERANCE
 
-VERSION = '6.1.0'
-SCHEMA_VERSION = '5.1'
+VERSION = '6.2.0'
+SCHEMA_VERSION = '6.2'
 ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 200 * 1024 * 1024  # 200 MB safety guard
 
@@ -41,6 +41,8 @@ TITLE = re.compile(
 )
 BARE_H1_TITLE = re.compile(r'^\s*#\s+(.+?)\s*$')
 CHAPTER_SPAN_RE = re.compile(r'^\s*C?([0-9]{1,5})(?:\s*[-–~～]\s*C?([0-9]{1,5}))?\s*$', re.I)
+SUFFIX_CHAPTER_STEM_RE = re.compile(r'^C0*([1-9]\d{0,4})(?:[b-z]|_[2-9]\d*)$', re.I)
+_CHAPTER_WORDS_RANGE_RE = re.compile(r'^([0-9]{1,6})\s*[-–~～]\s*([0-9]{1,6})$')
 SCENE_BREAK_RE = re.compile(r'^\s*(?:(?:[*＊]\s*){3,}|(?:-\s*){3,}|(?:※\s*)+|—{4,}|={4,}|~{4,})\s*$')
 RESIDUE = re.compile(
     r'<!--|^\s*(?:```|~~~)|(?-i:(?<![A-Za-z0-9_])(?:TODO|TBD|FIXME)(?![A-Za-z0-9_]))'
@@ -409,6 +411,63 @@ def chapter_number(path: Path) -> int | None:
     if not match:
         return None
     return parse_cn_int(match[1] or match[2] or match[3] or match[4])
+
+
+def parse_chapter_words_band(raw_val: Any) -> tuple[int, int, str] | None:
+    """Parse book.yaml chapter_words as single positive int (±30% band) or 'min-max' range."""
+    if isinstance(raw_val, bool):
+        return None
+    if isinstance(raw_val, int):
+        if raw_val <= 0:
+            return None
+        lo = int(raw_val * (1.0 - CHAPTER_WORDS_TOLERANCE))
+        hi = int(raw_val * (1.0 + CHAPTER_WORDS_TOLERANCE))
+        return lo, hi, f'{raw_val} ±30%'
+    if isinstance(raw_val, str):
+        s = normalize_digits(raw_val).strip()
+        if not s:
+            return None
+        if s.isascii() and s.isdigit():
+            val = int(s)
+            if val <= 0:
+                return None
+            lo = int(val * (1.0 - CHAPTER_WORDS_TOLERANCE))
+            hi = int(val * (1.0 + CHAPTER_WORDS_TOLERANCE))
+            return lo, hi, f'{val} ±30%'
+        m = _CHAPTER_WORDS_RANGE_RE.fullmatch(s)
+        if m:
+            lo, hi = int(m[1]), int(m[2])
+            if 0 < lo <= hi:
+                return lo, hi, f'{lo}-{hi}'
+    return None
+
+
+def find_suffix_chapter_files(
+    folder: Path, lo: int | None = None, hi: int | None = None
+) -> list[str]:
+    """Detect split duplicate-suffix chapter files (e.g. C002b.md) in folder."""
+    if not folder.is_dir():
+        return []
+    found: list[str] = []
+    with os.scandir(folder) as it:
+        for entry in sorted(it, key=lambda e: e.name):
+            name = entry.name
+            dot = name.rfind('.')
+            if dot <= 0 or name[dot:].lower() not in ('.md', '.txt'):
+                continue
+            if not entry.is_file(follow_symlinks=True):
+                continue
+            stem = normalize_digits(name[:dot])
+            m = SUFFIX_CHAPTER_STEM_RE.fullmatch(stem)
+            if not m:
+                continue
+            n = int(m[1])
+            if lo is not None and n < lo:
+                continue
+            if hi is not None and n > hi:
+                continue
+            found.append(name)
+    return found
 
 
 def cid(n: int) -> str:

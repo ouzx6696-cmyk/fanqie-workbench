@@ -7,6 +7,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+import functools
 import json
 import re
 from pathlib import Path
@@ -80,7 +81,26 @@ def _non_negative_int(value: str) -> int:
     return int(s)
 
 
-def build_parser() -> argparse.ArgumentParser:
+class _JsonAwareParser(argparse.ArgumentParser):
+    """ArgumentParser emitting structured JSON errors when --json is present."""
+
+    def __init__(self, *args, want_json: bool = False, **kwargs) -> None:
+        self._want_json = want_json
+        super().__init__(*args, **kwargs)
+
+    def error(self, message: str) -> None:
+        if self._want_json:
+            print(json.dumps({
+                'ok': False,
+                'schema_version': SCHEMA_VERSION,
+                'error': {'code': 'invalid_args', 'message': message},
+                'exit': 2,
+            }, ensure_ascii=False, indent=2))
+            self.exit(2)
+        super().error(message)
+
+
+def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     epilog = (
         '退出码约定：\n'
         '  0  成功（check 仍可能输出排版或生命力复核提示）\n'
@@ -88,13 +108,18 @@ def build_parser() -> argparse.ArgumentParser:
         '  2  参数或路径非法、编码/文件错误或覆写防护拦截\n\n'
         '契约：对已有正文与原始生肉只读（无隐藏缓存副作用）；全命令及错误路径均支持结构化 JSON 输出。'
     )
-    p = argparse.ArgumentParser(
+    p = _JsonAwareParser(
+        want_json=want_json,
         description=f'番茄工作台 · 精炼确定性辅助工具箱（v{VERSION}）',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=epilog,
     )
     p.add_argument('-C', default='.', metavar='作品目录')
-    sub = p.add_subparsers(dest='command', required=True)
+    sub = p.add_subparsers(
+        dest='command',
+        required=True,
+        parser_class=functools.partial(_JsonAwareParser, want_json=want_json),
+    )
 
     s_init = sub.add_parser('init', help='渐进初始化作品骨架（严格非覆写，保留已有文件）')
     s_init.set_defaults(func=cmd_init, _create_book=True)
@@ -140,6 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
             s.add_argument('--seams', action='store_true', help='抽取相邻章节去章题直连首尾 2 段（附连章起收同质提示）')
             s.add_argument('--hygiene', action='store_true', help='双轨审计：轨 1 卫生硬红线 + 轨 2 生命力与窗口漂移雷达（输出标准诊断码）')
             s.add_argument('--strict', action='store_true', help='必须配合 --hygiene：命中轨 1 硬红线时返回退出码 1（轨 2 生命力提示仍不阻断）')
+            s.add_argument('--strict-single', action='store_true', help='必须配合 --hygiene：逐行列出单处一阶套话、纯 AI 腔与章中 *** 分隔符（不改变默认拦截门槛）')
             s.add_argument('--ignore-names', default=None, help='逗号分隔的允许姓名白名单（与 book.yaml ignore_names 合并）')
             s.add_argument('--merge-dirs', nargs='+', default=None, help='多幕并行合库前跨目录联合预检')
             s.add_argument('--json', action='store_true', help='输出结构化 JSON')
@@ -151,6 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
             s.add_argument('--overwrite', action='store_true', help='仅允许覆盖作品目录 导出/ 下的同名旧导出文件')
             s.add_argument('--allow-outside', action='store_true', help='允许导出至作品目录之外的独立路径')
             s.add_argument('--number-format', choices=['chinese', 'arabic'], default='chinese')
+            s.add_argument('--ignore-suffix', action='store_true', help='忽略同目录后缀副章（如 C002b.md），仍仅导出标准章号正文')
             s.add_argument('--json', action='store_true', help='输出结构化 JSON（不可与 --preview 同用）')
 
     s_split = sub.add_parser('split', help='无损切分单文件生肉 TXT 至书内章节目录（原件零修改）')
@@ -161,6 +188,8 @@ def build_parser() -> argparse.ArgumentParser:
     s_split.add_argument('--on-duplicate', choices=['refuse', 'sequential', 'suffix'], default='refuse', help='重号处理策略：refuse 拦截（默认）| sequential 顺序重编 | suffix 后缀保留')
     s_split.add_argument('--preface', choices=['file', 'merge-into-first', 'drop'], default='file', help='序言/第0章/卷首语处理：file 独立落盘（默认）| merge-into-first 并入首章 | drop 丢弃')
     s_split.add_argument('--allow-empty', action='store_true', help='允许写出正文为空的章节')
+    s_split.add_argument('--allow-gaps', action='store_true', help='允许在存在缺章时仍写入（明确接管残本）')
+    s_split.add_argument('--keep-dup-headings', action='store_true', help='保留连续空重复章题（默认自动折叠仅多打一行标题的假重号）')
     s_split.add_argument('--strip-notes', action='store_true', help='可选剥离章末纯分隔线与作者求票/加更话（默认关闭，严格保真）')
     s_split.add_argument('--overwrite', action='store_true', help='仅允许覆盖 草稿/ 下的同名暂存目录')
     s_split.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
@@ -173,11 +202,13 @@ def main(argv=None) -> int:
     _ensure_utf8_stdio()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     want_json_hint = '--json' in raw_argv
-    args = build_parser().parse_args(raw_argv)
+    args = build_parser(want_json=want_json_hint).parse_args(raw_argv)
     want_json = bool(getattr(args, 'json', False)) or want_json_hint
     try:
         if getattr(args, 'strict', False) and not getattr(args, 'hygiene', False):
             raise WorkbenchError('--strict 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
+        if getattr(args, 'strict_single', False) and not getattr(args, 'hygiene', False):
+            raise WorkbenchError('--strict-single 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
         if getattr(args, '_no_book', False):
             return args.func(args)
         book = Path(args.C).expanduser().resolve()

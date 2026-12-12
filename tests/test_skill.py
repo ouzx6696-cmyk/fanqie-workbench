@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V6.0 skill architecture contract suite: 6-module topology, budgets, Code-ID loop, schema, examples, LF, stdlib."""
+"""V6.2 skill architecture contract suite: 6-module topology, budgets, Code-ID loop, schema, examples, LF, stdlib."""
 from __future__ import annotations
 
 import ast
@@ -89,7 +89,7 @@ class SkillContractTest(unittest.TestCase):
         for md in sorted(refs.rglob('*.md')):
             self.assertIn(md.relative_to(ROOT).as_posix(), direct_links)
 
-        # V6.0 6-module anti-bloat character budgets
+        # V6.2 6-module anti-bloat character budgets
         budgets = {
             'base.md': 3400,
             'opening.md': 4600,
@@ -104,26 +104,36 @@ class SkillContractTest(unittest.TestCase):
             texts[name] = txt
             self.assertLessEqual(len(txt), limit, f'{name} len={len(txt)} > {limit}')
 
-        # Key V6.0 behavioral & safety anchors
+        # Key V6.2 behavioral & safety anchors
         self.assertIn('裁决序', skill_text)
         self.assertIn('不让未选方向挤进写作', skill_text)
         self.assertIn('仅轨 1 卫生码', skill_text)
-        self.assertIn('check Cxxx --hygiene', skill_text)
+        self.assertIn('--hygiene', skill_text)
+        self.assertIn('check Cxxx', skill_text)
         self.assertIn('published_chapter', skill_text)
 
         self.assertIn('禁反转前抢跑推理复盘', texts['base.md'])
         self.assertIn('允配角粗粝留白', texts['base.md'])
         self.assertIn('手机屏轻盈分段', texts['base.md'])
-        self.assertIn('零容忍洁癖护栏', texts['base.md'])
-        self.assertIn('老周', texts['base.md'])
+        self.assertIn('极简红线与反机检盲区 4 项人工快核', texts['base.md'])
+        self.assertIn('爆款呼吸弹性', texts['base.md'])
+        self.assertNotIn('老周', texts['base.md'])
+        self.assertIn('老许', texts['base.md'])
+        neg_re = re.compile(r'禁|严禁|忌|切忌|绝不|不得|不要|不可|不许|不准|防|避开|绕开|删|砍|杜绝|剥离|零容忍|拦截')
+        base_sents = [s for s in re.split(r'[。；\n]', texts['base.md']) if len(s.strip()) > 6]
+        neg_ratio = sum(1 for s in base_sents if neg_re.search(s)) / max(len(base_sents), 1)
+        self.assertLess(neg_ratio, 0.20, f'base.md negative sentence ratio too high: {neg_ratio:.2%}')
         self.assertIn('先找一双眼睛', texts['opening.md'])
         self.assertIn('最晚一刻', texts['opening.md'])
+        self.assertIn('直球脑洞段子开', texts['opening.md'])
         self.assertIn('三维写法插件库', texts['plan.md'])
         self.assertIn('场景技法速查表', texts['plan.md'])
         self.assertIn('开头救稿', texts['edit.md'])
         self.assertIn('每章只修一轮', texts['edit.md'])
         self.assertIn('禁抽同题材', texts['edit.md'])
         self.assertIn('微创四刀', texts['edit.md'])
+        self.assertIn('--strict-single', texts['edit.md'])
+        self.assertIn('授权边界铁律', texts['edit.md'])
         self.assertIn('候选不记账', texts['dispatch.md'])
         self.assertIn('references/production.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
 
@@ -215,7 +225,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertEqual(h_act['issues'], [], f'False positive on human action prose: {h_act["issues"]}')
         self.assertEqual(h_act['vitality_hints'], [], f'False vitality hint on action prose: {h_act["vitality_hints"]}')
 
-        # 2) V6.0 calibration: 4,000+ han chapter with 3 natural symmetric turns (< 1.0/1k) MUST NOT false-positive,
+        # 2) V6.x calibration: 4,000+ han chapter with 3 natural symmetric turns (< 1.0/1k) MUST NOT false-positive,
         # while a compact 1,500-han chapter with 3 symmetric cliches (>= 1.0/1k) MUST still be caught.
         filler = [
             '江风拍着岸边乱石，几个人围在草坡边争得面红耳赤，谁也不肯先让一步。',
@@ -255,6 +265,24 @@ class SkillContractTest(unittest.TestCase):
         ai_codes = {x['code'] for x in h_ai['issues']}
         self.assertIn('first_order_cliche', ai_codes)
         self.assertIn('ai_tone_density', ai_codes)
+
+        # 4) V6.2 calibration: 老周 & 建国路 safe; 建国 & 喉结滚了滚/眼底翻涌 caught accurately
+        h_safe_names = workbench.inspect_hygiene('# 第3章 老街\n\n老周把菜筐摆到建国路拐角，喊了一声张大爷。\n', genre='都市')
+        self.assertNotIn('ai_collapsed_name', {x['code'] for x in h_safe_names['issues']})
+
+        h_bad_name = workbench.inspect_hygiene('# 第4章 点名\n\n张建国站在柜台里头低头算账。\n', genre='都市')
+        self.assertIn('ai_collapsed_name', {x['code'] for x in h_bad_name['issues']})
+
+        h_v62 = workbench.inspect_hygiene(
+            '# 第5章 单处\n\n他喉结滚了滚，眼底翻涌着压不住的躁意，转身推开了铁门。\n\n'
+            + ('外头集市正热闹，摊贩吆喝声连成一片，老张提着菜篮子慢慢往巷口走。\n\n' * 60),
+            genre='都市',
+            strict_single=True,
+        )
+        self.assertEqual(h_v62['issues'], [])  # default Track-1 keeps low-density single hits safe (<1.5/1k)
+        ss_matches = {x['match'] for x in h_v62['strict_single_hits']}
+        self.assertIn('喉结滚了滚', ss_matches)
+        self.assertIn('眼底翻涌', ss_matches)
 
     def test_links_lf_and_zero_fossils(self):
         win_pat = re.compile(r'(?:references|scripts|assets|tests)\\')

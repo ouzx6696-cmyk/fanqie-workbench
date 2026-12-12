@@ -518,7 +518,23 @@ def _extract_locked_boundaries(bible_txt: str) -> str:
     return '\n'.join(captured).strip()
 
 
-def _extract_recent_table_rows(section_text: str, limit: int = 15) -> str:
+def _extract_row_chapter_nums(cell_text: str) -> list[int]:
+    norm = normalize_digits(cell_text or '')
+    nums = [int(x) for x in _DUE_C_RE.findall(norm)]
+    for m in _DUE_ZH_RE.finditer(norm):
+        nums.append(int(m[1]))
+        if m[2]:
+            nums.append(int(m[2]))
+    return nums
+
+
+def _extract_irreversible_log(
+    section_text: str,
+    *,
+    limit: int = 15,
+    focus_tokens: list[str] | None = None,
+    max_chapter: int | None = None,
+) -> str:
     if not section_text:
         return ''
     lines = [ln for ln in section_text.split('\n') if ln.strip().startswith('|')]
@@ -529,16 +545,40 @@ def _extract_recent_table_rows(section_text: str, limit: int = 15) -> str:
         r for r in lines[2:]
         if any(c.strip() for c in r.strip().strip('|').split('|'))
     ]
+    if max_chapter is not None:
+        filtered: list[str] = []
+        for r in data_rows:
+            cells = [c.strip() for c in r.strip().strip('|').split('|')]
+            src_cell = cells[1] if len(cells) >= 2 else ''
+            c_nums = _extract_row_chapter_nums(src_cell)
+            if c_nums and min(c_nums) > max_chapter:
+                continue
+            filtered.append(r)
+        data_rows = filtered
     if not data_rows:
         return ''
-    return '### 不可逆后果与里程碑（近条）\n' + '\n'.join(header + data_rows[-limit:])
+    recent_rows = data_rows[-limit:]
+    older_hits: list[str] = []
+    if focus_tokens and len(data_rows) > limit:
+        toks = [t for t in dict.fromkeys(focus_tokens) if len(t) >= 2]
+        if toks:
+            for r in data_rows[:-limit]:
+                if any(t in r for t in toks):
+                    older_hits.append(r)
+                    if len(older_hits) >= 8:
+                        break
+    return '### 不可逆后果与里程碑（近条与关联旧条）\n' + '\n'.join(header + older_hits + recent_rows)
 
 
-def _extract_latest_snapshot(section_text: str) -> str:
+def _extract_latest_snapshot(section_text: str, *, max_chapter: int | None = None) -> str:
     if not section_text:
         return ''
     snaps = split_markdown_sections(section_text, level=3)
-    for _, body in reversed(snaps):
+    for title, body in reversed(snaps):
+        if max_chapter is not None:
+            c_nums = _extract_row_chapter_nums(title)
+            if c_nums and max(c_nums) > max_chapter:
+                continue
         for ln in body.split('\n')[1:]:
             s = ln.strip()
             if not s or s.startswith('<!--'):
@@ -551,20 +591,27 @@ def _extract_latest_snapshot(section_text: str) -> str:
     return ''
 
 
+def _is_placeholder_sample_line(s: str) -> bool:
+    if not s or s.startswith(('<!--', '#', '- ', '* ', '• ')):
+        return True
+    if s.startswith(('（', '(')) and s.endswith(('）', ')')):
+        return True
+    if re.fullmatch(r'[-=*_~—–·\s]+', s):
+        return True
+    core = re.sub(r'[（()）【】\[\]：:\s]', '', s)
+    return core in ('待填', '待补', '待定', '暂无', '空', '无', '略')
+
+
 def _has_real_native_samples(section_text: str) -> bool:
     if not section_text:
         return False
-    for _, body in split_markdown_sections(section_text, level=3):
-        lines = [ln.strip() for ln in body.split('\n')[1:] if ln.strip() and not ln.strip().startswith('<!--')]
-        if lines:
-            return True
     prose_lines: list[str] = []
     for raw in section_text.split('\n')[1:]:
         s = raw.strip()
-        if not s or s.startswith(('<!--', '#', '- ', '* ', '• ')) or (s.startswith(('（', '(')) and s.endswith(('）', ')'))):
+        if _is_placeholder_sample_line(s):
             continue
         prose_lines.append(s)
-    return count_han('\n'.join(prose_lines)) >= 30
+    return count_han('\n'.join(prose_lines)) >= 12
 
 
 def _lint_native_samples(section_text: str, is_takeover: bool = False) -> list[str]:
@@ -602,11 +649,14 @@ _DUE_ZH_RE = re.compile(r'第\s*(\d{1,5})(?:\s*[-–~～]\s*(\d{1,5}))?\s*章')
 _UNCOLLECTED_MARKERS = frozenset({'', '-', '—', '–', '无', '暂无', '待收', '未收', '未回收', '待回收', 'N/A', 'None'})
 
 
-def _find_overdue_foreshadowing(state_txt: str, target_n: int) -> list[str]:
-    """Scan ## 伏笔台账 for uncollected items whose expected payoff chapter < target_n."""
+def _scan_foreshadowing_windows(
+    state_txt: str, target_n: int, *, historical_rewrite: bool = False
+) -> tuple[list[str], list[str]]:
+    """Scan ## 伏笔台账 for items entering payoff window or overdue at target_n."""
     fs_sec = extract_h2_section(state_txt, '伏笔')
     if not fs_sec:
-        return []
+        return [], []
+    due_now: list[str] = []
     overdue: list[str] = []
     for raw_ln in fs_sec.splitlines():
         s = raw_ln.strip()
@@ -619,20 +669,40 @@ def _find_overdue_foreshadowing(state_txt: str, target_n: int) -> list[str]:
         if not fid or fid.upper() == 'ID' or '预计回收' in due_raw:
             continue
         actual_norm = actual.strip()
-        if actual_norm not in _UNCOLLECTED_MARKERS and not actual_norm.startswith(('待', '未')):
+        is_uncollected = actual_norm in _UNCOLLECTED_MARKERS or actual_norm.startswith(('待', '未'))
+        if not is_uncollected and historical_rewrite:
+            actual_nums = _extract_row_chapter_nums(actual_norm)
+            if actual_nums and max(actual_nums) >= target_n:
+                is_uncollected = True
+        if not is_uncollected:
             continue
-        norm_due = normalize_digits(due_raw)
-        nums = [int(x) for x in _DUE_C_RE.findall(norm_due)]
-        for m in _DUE_ZH_RE.finditer(norm_due):
-            nums.append(int(m[1]))
-            if m[2]:
-                nums.append(int(m[2]))
+        nums = _extract_row_chapter_nums(due_raw)
         if not nums:
             continue
-        due_max = max(nums)
+        due_min, due_max = min(nums), max(nums)
         if 0 < due_max < target_n:
             overdue.append(f'{fid}（预计 {due_raw} 回收，现已至 {cid(target_n)} 仍未核销）')
-    return overdue
+        elif due_min <= target_n <= due_max:
+            due_now.append(f'{fid}（预计 {due_raw} 回收，已进入 {cid(target_n)} 回收窗）')
+    return due_now, overdue
+
+
+def _mask_future_foreshadow_rows(rows: list[str], target_n: int) -> list[str]:
+    """Hide future actual payoff notes when repacking a historical chapter."""
+    masked: list[str] = []
+    for ln in rows:
+        if not ln.strip().startswith('|') or re.match(r'^\|[\s\-:|]+\|$', ln.strip()):
+            masked.append(ln)
+            continue
+        cells = [c.strip() for c in ln.strip().strip('|').split('|')]
+        if len(cells) >= 6 and cells[0].upper() != 'ID' and '实际回收' not in cells[5]:
+            actual_nums = _extract_row_chapter_nums(cells[5])
+            if actual_nums and max(actual_nums) >= target_n:
+                cells[5] = '（未收·历史回写已遮蔽）'
+                masked.append('| ' + ' | '.join(cells) + ' |')
+                continue
+        masked.append(ln)
+    return masked
 
 
 def _write_pack_out(book: Path, out_arg: str, content: str) -> Path:
@@ -712,13 +782,49 @@ def cmd_pack(book: Path, args) -> int:
         'missing_outline': outline_warn,
         'structure_drift': struct_warns,
         'empty_manifest': manifest_warn,
+        'missing_prev_chapter': [],
+        'rewrite_spoiler_risk': [],
         'missing_characters': [],
         'missing_rules': [],
         'missing_foreshadowing': [],
+        'due_foreshadowing': [],
         'overdue_foreshadowing': [],
+        'budget_overflow': [],
         'sample_hygiene': [],
         'ai_collapsed_names': [],
     }
+
+    # Pre-scan chapters dir early so historical rewrite state & missing-prev check drive L1/L3/L0 accurately
+    ch_map: dict[int, Path] = {}
+    folder_rel = directory
+    body_cache: dict[int, str] = {}
+    han_cache: dict[int, int] = {}
+    raw_cache: dict[int, str] = {}
+    total_book_chapters = 0
+    if prose_folder.is_dir():
+        ch_map, _, folder_rel = scan_chapters(
+            book, directory, None, start_from_one=False, allow_empty=True, quiet_ignored=want_json
+        )
+        total_book_chapters = len(ch_map)
+
+    is_historical_rewrite = bool(ch_map) and max(ch_map) > target_n
+    if is_historical_rewrite:
+        warnings['rewrite_spoiler_risk'] = [
+            f'检测到历史回写（装包 {cid(target_n)}，正文已有至 {cid(max(ch_map))}）：已自动屏蔽后续总账/快照/伏笔实收，请人工复核热态与角色卡防剧透'
+        ]
+    if target_n > 1:
+        prev_n = target_n - 1
+        if prev_n not in ch_map:
+            warnings['missing_prev_chapter'] = [f'缺少紧前章 {cid(prev_n)} 正文（若非明确中段接管起点，请先补齐前章后再续写）']
+        else:
+            prev_raw = read(ch_map[prev_n]).strip()
+            raw_cache[prev_n] = prev_raw
+            _, prev_body, _ = split_title(prev_raw, expected_n=prev_n)
+            body_cache[prev_n] = prev_body
+            prev_han = count_han(prev_body)
+            han_cache[prev_n] = prev_han
+            if prev_han == 0:
+                warnings['missing_prev_chapter'] = [f'紧前章 {cid(prev_n)} 为空稿，尚不具备连续续写前文']
 
     raw_pub = cfg.get('published_chapter')
     published_ch = raw_pub if isinstance(raw_pub, int) else 0
@@ -802,18 +908,34 @@ def cmd_pack(book: Path, args) -> int:
     if state_initialized:
         state_txt = read(state_path)
         hot_state = _strip_empty_fields(extract_h2_section(state_txt, '热态', '本幕起跑'))
-        irreversible_log = _extract_recent_table_rows(extract_h2_section(state_txt, '不可逆总账', '不可逆后果', '里程碑'), limit=15)
-        latest_snapshot = _extract_latest_snapshot(extract_h2_section(state_txt, '阶段快照'))
+        focus_tokens: list[str] = []
+        if manifest.get('state_focus'):
+            focus_tokens.extend(re.split(r'[、,，/／;；\s]+', manifest['state_focus']))
+        focus_tokens.extend(manifest.get('rules', []))
+        focus_tokens.extend(manifest.get('foreshadowing', []))
+        focus_tokens.extend(manifest.get('characters', []))
+        hist_cap = (target_n - 1) if is_historical_rewrite else None
+        irreversible_log = _extract_irreversible_log(
+            extract_h2_section(state_txt, '不可逆总账', '不可逆后果', '里程碑'),
+            limit=15,
+            focus_tokens=focus_tokens,
+            max_chapter=hist_cap,
+        )
+        latest_snapshot = _extract_latest_snapshot(extract_h2_section(state_txt, '阶段快照'), max_chapter=hist_cap)
         if manifest['foreshadowing']:
             fs_rows, found_fs = _match_table_rows(
                 extract_h2_section(state_txt, '伏笔'), manifest['foreshadowing'], id_mode=True
             )
-            summoned_foreshadow = fs_rows
+            summoned_foreshadow = _mask_future_foreshadow_rows(fs_rows, target_n) if is_historical_rewrite else fs_rows
             new_fs_low = {t.lower() for t in manifest.get('foreshadowing_new', [])}
             warnings['missing_foreshadowing'] = [
                 t for t in manifest['foreshadowing'] if t not in found_fs and t.lower() not in new_fs_low
             ]
-        warnings['overdue_foreshadowing'] = _find_overdue_foreshadowing(state_txt, target_n)
+        due_fs, overdue_fs = _scan_foreshadowing_windows(
+            state_txt, target_n, historical_rewrite=is_historical_rewrite
+        )
+        warnings['due_foreshadowing'] = due_fs
+        warnings['overdue_foreshadowing'] = overdue_fs
     elif manifest['foreshadowing'] and not cold_start:
         new_fs_low = {t.lower() for t in manifest.get('foreshadowing_new', [])}
         warnings['missing_foreshadowing'] = [t for t in manifest['foreshadowing'] if t.lower() not in new_fs_low]
@@ -830,37 +952,43 @@ def cmd_pack(book: Path, args) -> int:
         else []
     )
 
-    # L2_ACT_PROSE + automatic 1-line voice baseline (>= 10 chapters) injected into L0
+    # L2_ACT_PROSE + automatic 1-line voice baseline (non-empty chapters only, consistent with stats)
     no_prose = bool(getattr(args, 'no_prose', False))
     act_chapters: list[tuple[int, str, int, str, str]] = []  # (n, cid, han, raw_text, rel_path)
-    body_cache: dict[int, str] = {}
-    total_book_chapters = 0
     voice_baseline: dict[str, Any] | None = None
-    if prose_folder.is_dir():
-        ch_map, _, folder_rel = scan_chapters(
-            book, directory, None, start_from_one=False, allow_empty=True, quiet_ignored=want_json
-        )
-        total_book_chapters = len(ch_map)
+    if ch_map:
         min_ch = act_start - 1 if target_n == act_start and act_start > 1 else act_start
         for n in sorted(ch_map):
             if min_ch <= n < target_n:
                 p_ch = ch_map[n]
                 rel_p = f'{folder_rel}/{p_ch.name}' if folder_rel != '.' else p_ch.name
-                raw_t = read(p_ch).strip()
-                _, body_t, _ = split_title(raw_t, expected_n=n)
-                body_cache[n] = body_t
-                act_chapters.append((n, cid(n), count_han(body_t), raw_t, rel_p))
-        prior_nums = [n for n in sorted(ch_map) if n < target_n]
-        if len(prior_nums) >= VOICE_BASELINE_MIN_CHAPTERS:
-            win_nums = prior_nums[-VOICE_BASELINE_WINDOW:]
-            vb_bodies: list[str] = []
-            for n in win_nums:
+                raw_t = raw_cache.get(n)
+                if raw_t is None:
+                    raw_t = read(p_ch).strip()
+                    raw_cache[n] = raw_t
                 if n in body_cache:
-                    vb_bodies.append(body_cache[n])
+                    body_t = body_cache[n]
+                    h_t = han_cache[n]
                 else:
-                    _, b_t, _ = split_title(read(ch_map[n]), expected_n=n)
-                    vb_bodies.append(b_t)
-            voice_baseline = compute_voice_baseline(vb_bodies)
+                    _, body_t, _ = split_title(raw_t, expected_n=n)
+                    body_cache[n] = body_t
+                    h_t = count_han(body_t)
+                    han_cache[n] = h_t
+                act_chapters.append((n, cid(n), h_t, raw_t, rel_p))
+
+        non_empty_prior: list[int] = []
+        for n in sorted(ch_map):
+            if n >= target_n:
+                continue
+            if n not in han_cache:
+                _, b_t, _ = split_title(read(ch_map[n]), expected_n=n)
+                body_cache[n] = b_t
+                han_cache[n] = count_han(b_t)
+            if han_cache[n] > 0:
+                non_empty_prior.append(n)
+        if len(non_empty_prior) >= VOICE_BASELINE_MIN_CHAPTERS:
+            win_nums = non_empty_prior[-VOICE_BASELINE_WINDOW:]
+            voice_baseline = compute_voice_baseline([body_cache[n] for n in win_nums])
 
     voice_baseline_block = ''
     if voice_baseline:
@@ -876,73 +1004,78 @@ def cmd_pack(book: Path, args) -> int:
     budget_tokens = getattr(args, 'budget_tokens', None)
     raw_prose_window = getattr(args, 'prose_window', 3)
     prose_window = 3 if raw_prose_window is None else int(raw_prose_window)
-    fixed_tokens = _estimate_tokens(l0_content + l1_content + l3_content + chapter_outline)
 
-    def _over_budget(kept: list[tuple[int, str, int, str, str]]) -> bool:
-        if prose_window > 0 and len(kept) > prose_window:
-            return True
-        if sum(x[2] for x in kept) > args.max_act_han:
-            return True
-        if budget_tokens is not None and not no_prose:
-            prose_tokens = sum(_estimate_tokens(x[3]) for x in kept)
-            if fixed_tokens + prose_tokens > budget_tokens:
-                return True
-        return False
+    def _compile_pack(
+        kept_chs: list[tuple[int, str, int, str, str]],
+        dropped_chs: list[tuple[int, str, int, str, str]],
+    ) -> tuple[str, list[tuple[str, str]], str, dict[str, str], int, int]:
+        if no_prose:
+            prose_manifest_lines = [
+                f'- {c_id}：{rel_p}（{h_cnt:,} 汉字）' for _, c_id, h_cnt, _, rel_p in kept_chs
+            ]
+            l2_txt = (
+                '### 待用 read_file 实读的本幕正文清单\n' + '\n'.join(prose_manifest_lines)
+                if prose_manifest_lines else ''
+            )
+        else:
+            summarized_earlier: list[str] = []
+            for ch_n, c_id, h_cnt, raw_t, _ in dropped_chs:
+                t_title, b_txt, _ = split_title(raw_t, expected_n=ch_n)
+                head = _extract_meaningful_head(b_txt)
+                tail = _extract_meaningful_tail(b_txt)
+                head_part = f'｜首段：{head}' if head and head != tail else ''
+                summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）{head_part}｜正文末段（非完整事实摘要）：{tail}')
+            l2_txt = '\n\n'.join(
+                (['### 前段已渐进降级摘要（超预算）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
+                + [txt for _, _, _, txt, _ in kept_chs]
+            )
+        cur_layers = [
+            ('L0_BOOK_CONSTANTS', l0_content),
+            ('L1_ACT_STATE', l1_content),
+            ('L2_ACT_PROSE', l2_txt),
+            ('L3_SUMMONED', l3_content),
+            ('L4_TARGET_OUTLINE', chapter_outline),
+        ]
+        parts: list[str] = []
+        ranges: dict[str, str] = {}
+        line_cursor = 1
+        for lid, content in cur_layers:
+            if not content:
+                continue
+            block = f'<!-- {lid} -->\n{content}\n\n'
+            n_lines = block.count('\n')
+            ranges[lid.split('_')[0]] = f'L{line_cursor}-L{line_cursor + n_lines - 1}'
+            line_cursor += n_lines
+            parts.append(block)
+        assembled = ''.join(parts)
+        return l2_txt, cur_layers, assembled, ranges, line_cursor, _estimate_tokens(assembled)
 
     degraded = False
     dropped_chapters: list[tuple[int, str, int, str, str]] = []
     full_chapters = list(act_chapters)
-    # Progressive drop from earliest chapter in act, keeping at least 1 chapter when chapters exist
-    while len(full_chapters) > 1 and _over_budget(full_chapters):
-        degraded = True
-        dropped_chapters.append(full_chapters.pop(0))
+    l2_prose_content, layers, prompt_text, layer_ranges, cur_line, est_tokens = _compile_pack(full_chapters, dropped_chapters)
 
-    summarized_earlier: list[str] = []
-    for ch_n, c_id, h_cnt, raw_t, _ in dropped_chapters:
-        t_title, b_txt, _ = split_title(raw_t, expected_n=ch_n)
-        # Adopted prose outranks planned outline; preserve opening anchor and tail hook.
-        head = _extract_meaningful_head(b_txt)
-        tail = _extract_meaningful_tail(b_txt)
-        head_part = f'｜首段：{head}' if head and head != tail else ''
-        summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）{head_part}｜正文末段（非完整事实摘要）：{tail}')
+    if not no_prose:
+        while len(full_chapters) > 1 and (
+            (prose_window > 0 and len(full_chapters) > prose_window)
+            or sum(x[2] for x in full_chapters) > args.max_act_han
+            or (budget_tokens is not None and est_tokens > budget_tokens)
+        ):
+            degraded = True
+            dropped_chapters.append(full_chapters.pop(0))
+            l2_prose_content, layers, prompt_text, layer_ranges, cur_line, est_tokens = _compile_pack(
+                full_chapters, dropped_chapters
+            )
 
     loaded_han = 0 if no_prose else sum(x[2] for x in full_chapters)
-    if no_prose:
-        prose_manifest_lines = [
-            f'- {c_id}：{rel_p}（{h_cnt:,} 汉字）' for _, c_id, h_cnt, _, rel_p in full_chapters
+    over_budget = bool(budget_tokens is not None and not no_prose and est_tokens > budget_tokens)
+    budget_overflow_tokens = (est_tokens - budget_tokens) if (over_budget and budget_tokens is not None) else 0
+    if over_budget and budget_tokens is not None:
+        warnings['budget_overflow'] = [
+            f'最终装包约 {est_tokens:,} token，超出 --budget-tokens={budget_tokens:,} 上限 {budget_overflow_tokens:,}（已保留保底最近 1 章全文）'
         ]
-        l2_prose_content = '\n'.join(
-            (['### 前段已渐进降级摘要（超预算）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
-            + (['### 待用 read_file 实读的本幕正文清单\n' + '\n'.join(prose_manifest_lines)] if prose_manifest_lines else [])
-        )
-    else:
-        l2_prose_content = '\n\n'.join(
-            (['### 前段已渐进降级摘要（超预算）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
-            + [txt for _, _, _, txt, _ in full_chapters]
-        )
-
-    layers = [
-        ('L0_BOOK_CONSTANTS', l0_content),
-        ('L1_ACT_STATE', l1_content),
-        ('L2_ACT_PROSE', l2_prose_content),
-        ('L3_SUMMONED', l3_content),
-        ('L4_TARGET_OUTLINE', chapter_outline),
-    ]
 
     active_warnings = {k: v for k, v in warnings.items() if v}
-    prompt_parts: list[str] = []
-    layer_ranges: dict[str, str] = {}
-    cur_line = 1
-    for lid, content in layers:
-        if not content:
-            continue
-        block = f'<!-- {lid} -->\n{content}\n\n'
-        n_lines = block.count('\n')
-        layer_ranges[lid.split('_')[0]] = f'L{cur_line}-L{cur_line + n_lines - 1}'
-        cur_line += n_lines
-        prompt_parts.append(block)
-    prompt_text = ''.join(prompt_parts)
-    est_tokens = _estimate_tokens(prompt_text)
 
     out_arg = getattr(args, 'out', None)
     written_out: str | None = None
@@ -971,7 +1104,11 @@ def cmd_pack(book: Path, args) -> int:
         'loaded_han': loaded_han,
         'total_act_han': total_act_han,
         'est_tokens': est_tokens,
+        'budget_tokens': budget_tokens,
+        'over_budget': over_budget,
+        'budget_overflow_tokens': budget_overflow_tokens,
         'degraded': degraded,
+        'historical_rewrite': is_historical_rewrite,
         'voice_baseline': voice_baseline,
         'manifest': manifest,
         'warnings': active_warnings,

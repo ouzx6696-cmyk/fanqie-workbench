@@ -20,7 +20,7 @@ BOOK_CONFIG_KEYS = (
 FIRST_ORDER_PATTERNS = (
     r'指节(?:微微|都|已经)?(?:发白|泛白)',
     r'瞳孔(?:微缩|骤缩|微微(?:一缩|收缩))',
-    r'喉结(?:上下)?(?:滚动|微动|轻动)',
+    r'喉结(?:上下)?(?:滚了滚|滚动|微动|轻动|艰难地?滑动)',
     r'(?:嘴角|唇角)(?:微微)?[勾挑扬]起一抹',
     r'唇角(?:微微)?勾起',
     r'唇角一勾',
@@ -60,6 +60,7 @@ AI_TONE_PATTERNS = (
     r'漏了半拍',
     r'不(?:仅仅|只)是[^。！？\n]{1,16}更是',
     r'一抹[^。！？\n]{0,6}弧度',
+    r'眼[底里中]翻涌',
 )
 
 # Second-order density wordlist (human-dominant words removed; common transitional words down-weighted)
@@ -77,7 +78,7 @@ SECOND_ORDER_WEIGHTS: dict[str, float] = {
 }
 
 AI_COLLAPSED_NAMES = (
-    '陆沉', '林渊', '沈砚', '苏清雪', '顾霆琛', '老周', '老许', '建国', '德海', '阿彪',
+    '陆沉', '林渊', '沈砚', '苏清雪', '顾霆琛', '老许', '建国', '德海', '阿彪',
     '林小满', '苏小满', '沈小满', '姜小满', '何小满', '冯小满', '陈小满', '周小满',
 )
 _XIAOMAN_SURNAMES = (
@@ -88,8 +89,11 @@ _XIAOMAN_SURNAMES = (
 )
 XIAOMAN_NAME_RE = re.compile(rf'[{_XIAOMAN_SURNAMES}]小满')
 LUCHEN_IDIOM_RE = re.compile(r'(?:神州|中原|九州|华夏|江左|赤县|天下|百年)陆沉')
+JIANGUO_PLACE_RE = re.compile(
+    r'建国(?:路|街|门|大|初|前|后|以来|周年|之初|初期|时期|北路|南路|东路|西路|中路|桥|广场|村|乡|镇|县|区)'
+)
 AI_NAME_PATTERN = '|'.join(
-    [(r'老周(?!目)' if x == '老周' else re.escape(x)) for x in AI_COLLAPSED_NAMES] + [XIAOMAN_NAME_RE.pattern]
+    [re.escape(x) for x in AI_COLLAPSED_NAMES] + [XIAOMAN_NAME_RE.pattern]
 )
 SYMMETRIC_CLICHE_RE = re.compile(r'不是[^。！？\n]{1,20}而是|与其说[^。！？\n]{1,20}不如说')
 FOURTH_WALL_RE = re.compile(
@@ -106,14 +110,18 @@ INWORLD_CODE_LINE_RE = re.compile(
     r'(?:柜|门|格|号|架|箱|区|栋|楼|座|舱|室|库|层|机|车|牌|卡|型|级|通道|房间|密码|编号|样本|实验|病房|车厢|泊位|站台|货位|病床|牢房)'
 )
 INWORLD_DOC_PREFIX_RE = re.compile(
-    r'(?:《[^》\n]{1,30}》|(?:宪法|刑法|民法典?|法规|条例|细则|通则|法典|规章|章程|守则|公约|律法|典籍|圣典|残卷|古籍|手札|笔记|药典|医书|兵法|秘籍|卷宗|教材|课本|手册))[^\n。！？；]{0,16}$'
+    r'(?:《[^》\n]{1,30}》|(?:宪法|刑法|民法典?|法规|条例|细则|通则|法典|规章|章程|守则|公约|律法|典籍|圣典|残卷|古籍|手札|笔记|药典|医书|兵法|秘籍|卷宗|教材|课本|手册|教科书|典藏|史书|注疏|传记))[^\n。！？；]{0,16}$'
 )
 INWORLD_DOC_SUFFIX_RE = re.compile(
     r'^(?:\s*(?:到|至|-|—|~|～)\s*第[一二三四五六七八九十百千万0-9]+章|第[一二三四五六七八九十百千万0-9]+[条节款项])'
 )
+INWORLD_BOOK_TITLE_CHAPTER_RE = re.compile(
+    r'《[^》\n]{1,24}[·•・\s]+第[一二三四五六七八九十百千万0-9]+[章卷节回]》'
+)
 UI_INTERACTION_RE = re.compile(r'【[^】\n]{2,}】')
 NON_STORY_TITLE_RE = re.compile(r'感言|卷末总结|请假|作者的话|作者有话说|单章通知|后记')
-PAIRED_DASH_RE = re.compile(r'——[^——\n]{2,40}——')
+PAIRED_DASH_RE = re.compile(r'——[^——\n“”「」『』"]{2,40}——')
+STRICT_SINGLE_DIVIDER_RE = re.compile(r'^\s*\*{3,}\s*$')
 DASH_RE = re.compile(r'——')
 EXCL_RE = re.compile(r'[!！]')
 
@@ -203,6 +211,12 @@ SEAM_TIME_JUMP_RE = re.compile(
     r'^(?:次日|第二天|第三天|翌日|转眼(?:间|之间)?|一转眼|几天后|数日后|两日后|三日后|三天后|一周后|半个月后|不知过了多久)'
 )
 SEAM_TEMPLATE_END_RE = re.compile(r'才刚刚开始|命运的齿轮|山雨欲来|暗流涌动|拭目以待')
+SEAM_ENDING_AI_RE = re.compile(
+    r'(?:对此)?(?:还|仍|尚)?(?:一无所知|毫不知情|浑然不知|尚不知晓)'
+    r'|把(?:两道|他们的|几道)?身影拖得老长'
+    r'|灯芯[“"「]?[哔噼啪噗][剥啪]?[”"」]?一声[^。\n]{0,12}(?:暗了下去|灭了)'
+    r'|只是[^。\n]{0,18}再也不会[^。\n]{0,20}了[。！]?$'
+)
 SEAM_TIME_JUMP_MIN_RUN = 3
 
 DRIFT_AVG_PARA_MIN_FAST = 30.0
@@ -215,6 +229,10 @@ DRIFT_STRUCT_MAX = 38.0
 DRIFT_STRUCT_DELTA = -8.0
 DRIFT_MODAL_MAX = 1.2
 DRIFT_MODAL_DELTA = -1.0
+DRIFT_FLAT_MIN_CHAPTERS = 6
+DRIFT_FLAT_AVG_PARA_MIN = 26.0
+DRIFT_FLAT_CH_SD_MAX = 2.0
+DRIFT_FLAT_CV_MAX = 0.50
 
 L0_SAMPLE_AVG_PARA_MAX = 46.0
 L0_SAMPLE_STRUCT_MIN = 25.0

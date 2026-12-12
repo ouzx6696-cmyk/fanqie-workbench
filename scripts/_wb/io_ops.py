@@ -23,6 +23,7 @@ from .common import (
     clean_invisible,
     count_han,
     count_han_and_fanqie,
+    find_suffix_chapter_files,
     in_book,
     is_default_chapters_dir,
     load_book_config,
@@ -229,23 +230,79 @@ def cmd_export(book: Path, args) -> int:
         _, body, _ = split_title(raw_text, expected_n=n)
         records.append((n, heading, body.strip('\n')))
 
+    bad_extras: list[dict[str, Any]] = []
     front_extras: list[tuple[str, str]] = []
     back_extras: list[tuple[str, str]] = []
     if getattr(args, 'include_extras', False):
         src_dir_tmp = in_book(book, directory)
         front_paths, back_paths = _collect_extra_files(src_dir_tmp)
         for ep in front_paths:
-            front_extras.append((ep.stem, read(ep).strip('\n')))
+            ep_txt = read(ep)
+            ep_det = inspect_chapter(ep_txt)
+            if ep_det['hard']:
+                bad_extras.append({'file': ep.name, 'hard': ep_det['hard']})
+            front_extras.append((ep.stem, ep_txt.strip('\n')))
         for ep in back_paths:
-            back_extras.append((ep.stem, read(ep).strip('\n')))
+            ep_txt = read(ep)
+            ep_det = inspect_chapter(ep_txt)
+            if ep_det['hard']:
+                bad_extras.append({'file': ep.name, 'hard': ep_det['hard']})
+            back_extras.append((ep.stem, ep_txt.strip('\n')))
+
+    src_dir_chk = in_book(book, directory)
+    if args.chapters:
+        lo_ch, hi_ch = min(ch_map), max(ch_map)
+        suffix_files = find_suffix_chapter_files(src_dir_chk, lo=lo_ch, hi=hi_ch)
+    else:
+        suffix_files = find_suffix_chapter_files(src_dir_chk)
+    unexported_suffix = [] if getattr(args, 'ignore_suffix', False) else suffix_files
+    has_blocking = bool(missing or bad or bad_extras or unexported_suffix)
 
     if not want_json:
         if missing:
             print('缺章：' + short_ranges(missing), file=sys.stderr)
         if bad:
             print('空稿或疑似施工残留：' + short_ranges(bad), file=sys.stderr)
+        if bad_extras:
+            print('附加稿存在空稿或施工残留：' + '、'.join(x['file'] for x in bad_extras), file=sys.stderr)
+        if unexported_suffix:
+            print('存在未纳入导出的后缀副章（核留删后改名或加 --ignore-suffix）：' + '、'.join(unexported_suffix), file=sys.stderr)
         if hints:
             print('格式复核提示：' + short_ranges(hints), file=sys.stderr)
+
+    # Validate output destination before dry-run/real write so --dry-run and real export agree on path/conflict checks
+    dest: Path | None = None
+    in_real_export_dir = False
+    overwrite = getattr(args, 'overwrite', False)
+    if not is_preview:
+        raw_dest = Path(args.out).expanduser()
+        unresolved_dest = raw_dest if raw_dest.is_absolute() else (book / raw_dest)
+        if unresolved_dest.is_symlink():
+            raise WorkbenchError(f'禁止通过符号链接导出：{args.out}', code='symlink_blocked', exit_code=2)
+        dest = resolve_export_dest(book, args.out, allow_outside=getattr(args, 'allow_outside', False))
+        src_dir = in_book(book, directory)
+        if dest.suffix.lower() != '.txt' or dest.is_relative_to(src_dir):
+            raise WorkbenchError('输出须为独立 TXT 文件，不能放在输入稿件目录内', code='invalid_dest', exit_code=2)
+        if dest.is_relative_to(book) and any(dest.is_relative_to((book / name).resolve()) for name in PROTECTED_BOOK_DIRS):
+            raise WorkbenchError('请将输出放在独立导出目录', code='invalid_dest', exit_code=2)
+        export_dir_raw = book / '导出'
+        in_real_export_dir = (
+            not export_dir_raw.is_symlink()
+            and dest.is_relative_to(export_dir_raw.resolve())
+            and (
+                raw_dest.is_absolute()
+                or not any((book / part).is_symlink() for part in raw_dest.parts[:1])
+            )
+        )
+        if overwrite and dest.exists() and not in_real_export_dir:
+            raise WorkbenchError(
+                f'--overwrite 仅允许覆盖作品目录 导出/ 下的旧导出文件；{dest} 已存在且不在真实 导出/ 内',
+                code='overwrite_blocked',
+                exit_code=2,
+            )
+        if dest.exists() and not overwrite:
+            hint = '可加 --overwrite 覆盖或更换文件名' if in_real_export_dir else '请更换 --out 文件名或先移走已有文件'
+            raise WorkbenchError(f'目标文件已存在：{dest}（{hint}）', code='file_exists', exit_code=2)
 
     def _stream(writer) -> None:
         first = True
@@ -268,7 +325,7 @@ def cmd_export(book: Path, args) -> int:
 
     if is_dry_run and want_json:
         print(json.dumps({
-            'ok': not (missing or bad),
+            'ok': not has_blocking,
             'schema_version': SCHEMA_VERSION,
             'dry_run': True,
             'exported': False,
@@ -278,14 +335,16 @@ def cmd_export(book: Path, args) -> int:
             'missing': missing,
             'missing_ranges': range_list(missing),
             'bad': bad,
+            'bad_extras': bad_extras,
+            'unexported_suffix_files': unexported_suffix,
             'hints': hints,
         }, ensure_ascii=False, indent=2))
-        return int(bool(missing or bad))
+        return int(has_blocking)
     if is_preview or is_dry_run:
         _stream(sys.stdout.write)
         print(f'预览 {len(records)} 章（仅输出到标准输出，未写入任何文件）', file=sys.stderr)
-        return int(bool(missing or bad))
-    if missing or bad:
+        return int(has_blocking)
+    if has_blocking:
         if want_json:
             print(json.dumps({
                 'ok': False,
@@ -296,41 +355,15 @@ def cmd_export(book: Path, args) -> int:
                 'missing': missing,
                 'missing_ranges': range_list(missing),
                 'bad': bad,
+                'bad_extras': bad_extras,
+                'unexported_suffix_files': unexported_suffix,
                 'hints': hints,
             }, ensure_ascii=False, indent=2))
         else:
             print('未导出；核对稿件，或使用 --preview 预览。', file=sys.stderr)
         return 1
 
-    raw_dest = Path(args.out).expanduser()
-    unresolved_dest = raw_dest if raw_dest.is_absolute() else (book / raw_dest)
-    if unresolved_dest.is_symlink():
-        raise WorkbenchError(f'禁止通过符号链接导出：{args.out}', code='symlink_blocked', exit_code=2)
-    dest = resolve_export_dest(book, args.out, allow_outside=getattr(args, 'allow_outside', False))
-    src_dir = in_book(book, directory)
-    if dest.suffix.lower() != '.txt' or dest.is_relative_to(src_dir):
-        raise WorkbenchError('输出须为独立 TXT 文件，不能放在输入稿件目录内', code='invalid_dest', exit_code=2)
-    if dest.is_relative_to(book) and any(dest.is_relative_to((book / name).resolve()) for name in PROTECTED_BOOK_DIRS):
-        raise WorkbenchError('请将输出放在独立导出目录', code='invalid_dest', exit_code=2)
-
-    # L14: Verify 导出/ itself is not a symlink when checking --overwrite permission
-    export_dir_raw = book / '导出'
-    in_real_export_dir = (
-        not export_dir_raw.is_symlink()
-        and dest.is_relative_to(export_dir_raw.resolve())
-        and (
-            raw_dest.is_absolute()
-            or not any((book / part).is_symlink() for part in raw_dest.parts[:1])
-        )
-    )
-    overwrite = getattr(args, 'overwrite', False)
-    if overwrite and dest.exists() and not in_real_export_dir:
-        raise WorkbenchError(
-            f'--overwrite 仅允许覆盖作品目录 导出/ 下的旧导出文件；{dest} 已存在且不在真实 导出/ 内',
-            code='overwrite_blocked',
-            exit_code=2,
-        )
-
+    assert dest is not None
     dest.parent.mkdir(parents=True, exist_ok=True)
     if overwrite and dest.exists():
         tmp_dest = dest.with_name(f'.{dest.name}.{os.getpid()}.tmp')
@@ -358,22 +391,43 @@ def cmd_export(book: Path, args) -> int:
                 dest.unlink(missing_ok=True)
             raise
 
+    # Read-back verification (E04)
+    rb_lines = read(dest).split('\n')
+    pos_idx = 0
+    matched_headings = 0
+    for _, heading, _ in records:
+        while pos_idx < len(rb_lines):
+            if rb_lines[pos_idx] == heading:
+                matched_headings += 1
+                pos_idx += 1
+                break
+            pos_idx += 1
+    if matched_headings != len(records):
+        raise WorkbenchError(
+            f'导出读回核验失败：预期 {len(records)} 章，实读仅命中 {matched_headings} 章',
+            code='export_verify_failed',
+            exit_code=2,
+        )
+
     out_display = dest.relative_to(book).as_posix() if dest.is_relative_to(book) else str(dest)
     if want_json:
         print(json.dumps({
             'ok': True,
             'schema_version': SCHEMA_VERSION,
             'exported': True,
+            'verified': True,
             'chapter_count': len(records),
             'extras_included': len(front_extras) + len(back_extras),
             'out': out_display,
             'missing': missing,
             'missing_ranges': range_list(missing),
             'bad': bad,
+            'bad_extras': bad_extras,
+            'unexported_suffix_files': unexported_suffix,
             'hints': hints,
         }, ensure_ascii=False, indent=2))
     else:
-        print(f'已导出 {len(records)} 章：{dest}')
+        print(f'已导出并读回核验 {len(records)} 章：{dest}')
     return 0
 
 
@@ -382,6 +436,7 @@ def parse_raw_txt_chapters(
     *,
     include_body: bool = True,
     strip_notes: bool = False,
+    collapse_empty_dup_headings: bool = True,
 ) -> dict[str, Any]:
     """Two-pass sequentiality-aware raw TXT chapter splitter."""
     if '\r' in text:
@@ -675,6 +730,29 @@ def parse_raw_txt_chapters(
             if include_body:
                 target['body'] = body
 
+    collapsed_dup_headings: list[dict[str, Any]] = []
+    if collapse_empty_dup_headings and len(entries) >= 2:
+        filtered_entries: list[dict[str, Any]] = []
+        idx_e = 0
+        while idx_e < len(entries):
+            cur_e = entries[idx_e]
+            if (
+                idx_e + 1 < len(entries)
+                and cur_e['han'] == 0
+                and entries[idx_e + 1]['chapter'] == cur_e['chapter']
+                and entries[idx_e + 1]['han'] > 0
+            ):
+                collapsed_dup_headings.append({
+                    'chapter': cur_e['chapter'],
+                    'line': cur_e['line'],
+                    'title': cur_e['title'],
+                })
+                idx_e += 1
+                continue
+            filtered_entries.append(cur_e)
+            idx_e += 1
+        entries = filtered_entries
+
     seen = collections.Counter(e['chapter'] for e in entries)
     duplicates = sorted(n for n, cnt in seen.items() if cnt > 1)
     duplicate_details = [
@@ -704,6 +782,7 @@ def parse_raw_txt_chapters(
         'entries': entries,
         'duplicates': duplicates,
         'duplicate_details': duplicate_details,
+        'collapsed_duplicate_headings': collapsed_dup_headings,
         'missing': missing,
         'empty_chapters': empty_chapters,
         'garble_count': text.count('\ufffd'),
@@ -738,7 +817,12 @@ def cmd_split(book: Path, args) -> int:
     allow_empty = bool(getattr(args, 'allow_empty', False))
 
     text, encoding = read_with_encoding(src)
-    parsed = parse_raw_txt_chapters(text, include_body=not args.dry_run, strip_notes=strip_notes)
+    parsed = parse_raw_txt_chapters(
+        text,
+        include_body=not args.dry_run,
+        strip_notes=strip_notes,
+        collapse_empty_dup_headings=not getattr(args, 'keep_dup_headings', False),
+    )
     entries = parsed['entries']
     if not entries:
         raise WorkbenchError(
@@ -777,7 +861,8 @@ def cmd_split(book: Path, args) -> int:
 
     dup_blocking = bool(parsed['duplicates']) and on_duplicate == 'refuse'
     empty_blocking = bool(parsed['empty_chapters']) and not allow_empty
-    has_blocking = dup_blocking or empty_blocking
+    gap_blocking = bool(parsed['missing']) and not getattr(args, 'allow_gaps', False)
+    has_blocking = dup_blocking or empty_blocking or gap_blocking
 
     # Build target filenames for chapters
     dup_seen: collections.Counter[int] = collections.Counter()
@@ -844,7 +929,7 @@ def cmd_split(book: Path, args) -> int:
 
     written = 0
     extra_written: list[str] = []
-    if not args.dry_run and not has_blocking:
+    if not args.dry_run:
         all_target_names = [fname for _, fname in entry_filenames] + [fname for fname, _, _ in extra_writes]
         new_num_names = {e['chapter']: fname for e, fname in entry_filenames if not fname.endswith(('b.md', 'c.md'))}
         if any((out_dir / name).resolve() == src for name in all_target_names):
@@ -853,6 +938,17 @@ def cmd_split(book: Path, args) -> int:
                 code='source_collision',
                 exit_code=2,
             )
+        out_resolved = out_dir.resolve()
+        for name in all_target_names:
+            cand = out_dir / name
+            if cand.is_symlink():
+                raise WorkbenchError(f'禁止写入或覆盖符号链接目标：{name}', code='symlink_blocked', exit_code=2)
+            if cand.is_dir():
+                raise WorkbenchError(f'目标文件名被同名子目录占用：{name}', code='path_conflict', exit_code=2)
+            if not cand.resolve().is_relative_to(out_resolved):
+                raise WorkbenchError(f'目标路径越界：{name}', code='path_outside_book', exit_code=2)
+
+    if not args.dry_run and not has_blocking:
         same_name, other_name = [], []
         if out_dir.is_dir():
             for p in sorted(out_dir.iterdir()):
@@ -869,15 +965,6 @@ def cmd_split(book: Path, args) -> int:
                 code='duplicate_chapter',
                 exit_code=1,
             )
-        out_resolved = out_dir.resolve()
-        for name in all_target_names:
-            cand = out_dir / name
-            if cand.is_symlink():
-                raise WorkbenchError(f'禁止写入或覆盖符号链接目标：{name}', code='symlink_blocked', exit_code=2)
-            if cand.is_dir():
-                raise WorkbenchError(f'目标文件名被同名子目录占用：{name}', code='path_conflict', exit_code=2)
-            if not cand.resolve().is_relative_to(out_resolved):
-                raise WorkbenchError(f'目标路径越界：{name}', code='path_outside_book', exit_code=2)
         if same_name:
             in_drafts = out_dir.is_relative_to((book / '草稿').resolve())
             if not args.overwrite:
@@ -961,7 +1048,7 @@ def cmd_split(book: Path, args) -> int:
     # Strip body from volumes/zero_chapters for JSON summary
     json_volumes = [{'line': v['line'], 'label': v['label'], 'preface_han': v['preface_han']} for v in parsed['volumes']]
     json_zeros = [{'line': z['line'], 'title': z['title'], 'han': z['han']} for z in parsed['zero_chapters']]
-    exit_code = int(has_blocking or bool(parsed['missing']))
+    exit_code = int(has_blocking)
 
     if getattr(args, 'json', False):
         print(json.dumps({
@@ -984,6 +1071,7 @@ def cmd_split(book: Path, args) -> int:
             'skipped_segments': skipped_segments,
             'duplicates': parsed['duplicates'],
             'duplicate_details': parsed['duplicate_details'],
+            'collapsed_duplicate_headings': parsed['collapsed_duplicate_headings'],
             'renumber_map': renumber_map,
             'missing': parsed['missing'],
             'missing_ranges': range_list(parsed['missing']),
