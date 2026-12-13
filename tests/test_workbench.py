@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive deterministic CLI regression suite covering all 6 commands, edge cases, and security guards."""
+"""Comprehensive deterministic CLI regression suite covering all 7 commands, edge cases, and security guards."""
 from __future__ import annotations
 
 import json
@@ -1600,6 +1600,230 @@ class WorkbenchCLITest(unittest.TestCase):
                 )
             d_flat = json.loads(run_cli('-C', str(b5), 'check', '--hygiene', '--summary-only', '--json').stdout)
             self.assertIn('节奏板结', d_flat['summary']['drift_trend']['flags'])
+
+    def test_v63_drift_health_delta_pack_and_adopt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+
+            # 1) V6.3 relative paragraph bloat (16 -> 25 in fast tier) + bimodal split + cold emotion
+            b_rel = tmp_p / 'v63_rel_bimodal_cold'
+            (b_rel / '正文').mkdir(parents=True)
+            (b_rel / 'book.yaml').write_text('title: 测试\ngenre: 悬疑脑洞\nrhythm: fast\n', encoding='utf-8')
+            p_short15 = '老李推门进屋把杯子搁在桌上。'  # 14 han
+            p_mid25 = '老李沿着走廊往尽头走，皮鞋踩过积水留下两行湿脚印。'  # 25 han
+            p_long105 = (
+                '巷口那盏昏黄路灯底下站着个穿灰布雨衣的矮个子男人，手里攥着半截没点着的纸卷，'
+                '眼神一直盯着对街二楼那扇拉着半截绿布帘子的小木窗，仿佛里头正有一双眼睛顺着门缝往街角瞄过来似的，过了好一会儿才慢吞吞转过身去。'
+            )  # >95 han
+            for idx in range(1, 11):
+                if idx <= 3:
+                    body = '\n\n'.join([p_short15] * 60 + ['“人呢？”老李问。'] * 10)
+                else:
+                    # ~46% <=10 han micro-lines + ~19% >=95 han bricks + >=25 avg para han + 0 exclamations -> relative bloat + bimodal & cold!
+                    body = '\n\n'.join(['老李抬头。'] * 34 + [p_mid25] * 26 + [p_long105] * 14)
+                (b_rel / f'正文/C{idx:03d}.md').write_text(f'# 第{idx}章 节{idx}\n\n{body}\n', encoding='utf-8')
+            d_rel = json.loads(run_cli('-C', str(b_rel), 'check', '--hygiene', '--summary-only', '--json').stdout)
+            dt_flags = set(d_rel['summary']['drift_trend']['flags'])
+            self.assertIn('段长膨胀', dt_flags)
+            self.assertIn('两极段长畸变', dt_flags)
+            self.assertIn('情绪发冷', dt_flags)
+
+            # High exclamation heat (>= 8.0/1k) protects historical/passionate prose from '情绪发冷' even if modal drops >50%
+            b_warm = tmp_p / 'v63_warm_excl'
+            (b_warm / '正文').mkdir(parents=True)
+            (b_warm / 'book.yaml').write_text('title: 热血\ngenre: 历史古代\nrhythm: steady\n', encoding='utf-8')
+            w_head = '“好啊！真有你的！这账咱今天非算清不可！”老裴拍案大笑，眼里亮得很。'
+            w_tail = '“开门！把账本交出来！谁敢拦我！”陈锋一脚踹开木门，声震屋瓦！'
+            for idx in range(1, 11):
+                line = w_head if idx <= 3 else w_tail
+                (b_warm / f'正文/C{idx:03d}.md').write_text(
+                    f'# 第{idx}章 争锋{idx}\n\n' + '\n\n'.join([line] * 40) + '\n',
+                    encoding='utf-8',
+                )
+            d_warm = json.loads(run_cli('-C', str(b_warm), 'check', '--hygiene', '--summary-only', '--json').stdout)
+            self.assertNotIn('情绪发冷', d_warm['summary']['drift_trend']['flags'])
+
+            # Healthy book stays 稳定
+            b_ok = tmp_p / 'v63_healthy'
+            (b_ok / '正文').mkdir(parents=True)
+            (b_ok / 'book.yaml').write_text('title: 稳\ngenre: 都市脑洞\nrhythm: fast\n', encoding='utf-8')
+            p_ok1 = '“啥玩意儿？你管这叫报废件！”老陈拍着铁皮柜子直乐。'
+            p_ok2 = '老李低头看表，指针停在三点一刻，门口雨水顺着屋檐滴滴答答往下淌。'
+            for idx in range(1, 11):
+                (b_ok / f'正文/C{idx:03d}.md').write_text(
+                    f'# 第{idx}章 正常{idx}\n\n' + '\n\n'.join([p_ok1, p_ok2] * 30) + '\n',
+                    encoding='utf-8',
+                )
+            d_ok = json.loads(run_cli('-C', str(b_ok), 'check', '--hygiene', '--summary-only', '--json').stdout)
+            self.assertEqual(d_ok['summary']['drift_trend']['flags'], [])
+
+            # 2) Library health + archived cast isolation + pack --delta + adopt
+            book = tmp_p / 'v63_full_flow'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+            (book / 'book.yaml').write_text(
+                'title: 船坞\ngenre: 科幻末世\nrhythm: fast\nregister: plain\npublished_chapter: 1\n',
+                encoding='utf-8',
+            )
+            rules_md = '\n'.join(f'### 规则{i}\n- 条件：测试{i}。' for i in range(1, 28))  # 27 > 25
+            (book / '设定/作品设定.md').write_text(
+                '# 船坞\n\n## 创作基因\n- 核心母题与复利主轴：地球玩家手搓方舟。\n\n## 规则与势力\n'
+                + rules_md
+                + '\n\n## 原生样段\n\n他拧开油桶往泵里倒了半瓢柴油，冲玩家喊了一声开工。\n',
+                encoding='utf-8',
+            )
+            active_chars = '\n'.join(f'### 角色{i}\n- 立场：活跃{i}。' for i in range(1, 5))
+            (book / '设定/人物.md').write_text(
+                '# 人物库\n\n## 核心人物\n'
+                + active_chars
+                + '\n\n## 归档与退场人物\n| 姓名与称呼 | 退场章号与去向 | 留存关系 |\n|---|---|---|\n| 屠三斤 | C002落海退场 | 黑鳍旧账 |\n',
+                encoding='utf-8',
+            )
+            (book / '记忆/状态账.md').write_text(
+                '# 状态账\n\n## 本幕热态\n- 截至章号：C002\n',
+                encoding='utf-8',
+            )
+            (book / '大纲/全书规划.md').write_text(
+                '# 规划\n\n### 第1幕 首秀（C001-C008）\n- 开始处境：缺人。\n\n'
+                '### C002\n- 核心主戏：招工。\n- 本场召唤清单：\n  - 出场人物：角色1\n\n'
+                '### C003\n- 核心主戏：扩建。\n- 本场召唤清单：\n  - 出场人物：角色1、屠三斤\n\n'
+                '### C004\n- 核心主戏：试航。\n- 本场召唤清单：\n  - 出场人物：角色1\n\n'
+                '### C005\n- 核心主戏：巡航。\n- 本场召唤清单：\n  - 出场人物：角色1\n',
+                encoding='utf-8',
+            )
+            for idx, title in ((1, '开张'), (2, '招工'), (3, '扩建')):
+                (book / f'正文/C{idx:03d}.md').write_text(
+                    f'# 第{idx}章 {title}\n\n' + '\n\n'.join([p_ok1, p_ok2] * 35) + '\n',
+                    encoding='utf-8',
+                )
+
+            st_h = json.loads(run_cli('-C', str(book), 'stats', '--json').stdout)
+            lh = st_h['library_health']
+            self.assertEqual(lh['active_rules'], 27)
+            self.assertEqual(lh['active_cast'], 4)
+            self.assertEqual(lh['archived_cast'], 1)
+            self.assertIn('规则膨胀', lh['flags'])
+
+            # pack C003 full -> update hot state -> pack C004 --delta MUST retain act heading in L1
+            pk3 = json.loads(run_cli('-C', str(book), 'pack', 'C003', '--out', '草稿/pack_C003.md', '--json').stdout)
+            self.assertEqual(pk3['meta']['warnings'].get('missing_characters', []), [])
+            self.assertTrue(pk3['meta']['warnings'].get('library_entropy'))
+            self.assertIn('屠三斤', (book / '草稿/pack_C003.md').read_text(encoding='utf-8'))
+
+            (book / '记忆/状态账.md').write_text(
+                '# 状态账\n\n## 本幕热态\n- 截至章号：C003\n- 新状态：船壳焊完。\n',
+                encoding='utf-8',
+            )
+            pk4_d = json.loads(
+                run_cli('-C', str(book), 'pack', 'C004', '--delta', '--out', '草稿/pack_C004.md', '--json').stdout
+            )
+            self.assertTrue(pk4_d['meta']['delta_mode'])
+            self.assertFalse(pk4_d['meta']['delta_fallback'])
+            self.assertGreater(pk4_d['meta']['delta_saved_chars'], 500)
+            pk4_txt = (book / '草稿/pack_C004.md').read_text(encoding='utf-8')
+            self.assertIn('### 第1幕 首秀（C001-C008）', pk4_txt)
+            self.assertIn('船壳焊完', pk4_txt)
+            self.assertIn('同前包未变', pk4_txt)
+            self.assertIn('已读同稿', pk4_txt)
+
+            # pack C001 --delta falls back cleanly on missing prev / act start
+            pk1_d = json.loads(run_cli('-C', str(book), 'pack', 'C001', '--delta', '--json').stdout)
+            self.assertFalse(pk1_d['meta']['delta_mode'])
+            self.assertTrue(pk1_d['meta']['delta_fallback'])
+
+            # adopt: C004 clean candidate + receipt
+            cand_dir = book / '草稿/候选'
+            cand_dir.mkdir(parents=True, exist_ok=True)
+            cand4 = cand_dir / 'C004.md'
+            cand4.write_text('# 第4章 试航\n\n' + '\n\n'.join([p_ok1, p_ok2] * 35) + '\n', encoding='utf-8', newline='\n')
+            r_dry = run_cli('-C', str(book), 'adopt', 'C004', '--from', '草稿/候选/C004.md', '--dry-run', '--json')
+            self.assertEqual(r_dry.returncode, 0, r_dry.stderr)
+            self.assertFalse((book / '正文/C004.md').exists())
+
+            r_ad = run_cli(
+                '-C', str(book), 'adopt', 'C004', '--from', '草稿/候选/C004.md',
+                '--receipt', '草稿/证据/C004.adopt.json', '--json',
+            )
+            self.assertEqual(r_ad.returncode, 0, r_ad.stderr)
+            d_ad = json.loads(r_ad.stdout)
+            self.assertTrue(d_ad['adopted'])
+            self.assertEqual(d_ad['candidate_sha256'], d_ad['adopted_sha256'])
+            self.assertTrue((book / '正文/C004.md').is_file())
+            self.assertTrue((book / '草稿/证据/C004.adopt.json').is_file())
+
+            # Chained 3rd-chapter --delta (C005 against folded pack_C004) keeps L1/L2/L3 folded without oscillation
+            pk5_d = json.loads(
+                run_cli('-C', str(book), 'pack', 'C005', '--delta', '--out', '草稿/pack_C005.md', '--json').stdout
+            )
+            self.assertTrue(pk5_d['meta']['delta_mode'])
+            self.assertGreater(pk5_d['meta']['delta_saved_chars'], 500)
+            pk5_txt = (book / '草稿/pack_C005.md').read_text(encoding='utf-8')
+            self.assertIn('### 第1幕 首秀（C001-C008）\n> 〔同前包未变', pk5_txt)
+            self.assertIn('## 本幕热态\n> 〔同前包未变', pk5_txt)
+            self.assertIn('已实读同前包', pk5_txt)
+            self.assertIn('C002 招工（', pk5_txt)
+            self.assertIn('C003 扩建（', pk5_txt)
+            self.assertIn('# 第4章 试航', pk5_txt)
+
+            # adopt: published_chapter=1 locks C001 (exit 2)
+            (cand_dir / 'C001.md').write_text('# 第1章 改\n\n' + '\n\n'.join([p_ok1] * 30) + '\n', encoding='utf-8')
+            r_pub = run_cli('-C', str(book), 'adopt', 'C001', '--from', '草稿/候选/C001.md', '--backup-existing', '--json')
+            self.assertEqual(r_pub.returncode, 2)
+            self.assertEqual(json.loads(r_pub.stdout)['error']['code'], 'published_locked')
+
+            # adopt: existing unpublished C002 blocks without --backup-existing, succeeds with --backup-existing
+            (cand_dir / 'C002.md').write_text('# 第2章 改\n\n' + '\n\n'.join([p_ok1, p_ok2] * 35) + '\n', encoding='utf-8')
+            r_ex = run_cli('-C', str(book), 'adopt', 'C002', '--from', '草稿/候选/C002.md', '--json')
+            self.assertEqual(r_ex.returncode, 2)
+            r_bak = run_cli(
+                '-C', str(book), 'adopt', 'C002', '--from', '草稿/候选/C002.md', '--backup-existing', '--json'
+            )
+            self.assertEqual(r_bak.returncode, 0, r_bak.stderr)
+            self.assertTrue(json.loads(r_bak.stdout)['backup_path'].startswith('正文/旧版/C002_'))
+
+            # adopt: Track-1 AI slop & TODO residue block with exit 1 and accurate blocker codes
+            (cand_dir / 'C005.md').write_text(
+                '# 第5章 废稿\n\n空气仿佛在这一刻凝固了，他指节微微发白，嘴角勾起一抹弧度，鸦雀无声，倒吸一口凉气。\n',
+                encoding='utf-8',
+            )
+            r_bad = run_cli('-C', str(book), 'adopt', 'C005', '--from', '草稿/候选/C005.md', '--json')
+            self.assertEqual(r_bad.returncode, 1)
+            self.assertFalse((book / '正文/C005.md').exists())
+
+            # Adopt clean C005, then verify C006 --delta collapses unchanged L0/L1 as whole layers
+            (cand_dir / 'C005.md').write_text('# 第5章 巡航\n\n' + '\n\n'.join([p_ok1, p_ok2] * 35) + '\n', encoding='utf-8')
+            self.assertEqual(run_cli('-C', str(book), 'adopt', 'C005', '--from', '草稿/候选/C005.md', '--json').returncode, 0)
+            pk6_d = json.loads(
+                run_cli('-C', str(book), 'pack', 'C006', '--delta', '--out', '草稿/pack_C006.md', '--json').stdout
+            )
+            self.assertTrue(pk6_d['meta']['delta_mode'])
+            pk6_txt = (book / '草稿/pack_C006.md').read_text(encoding='utf-8')
+            self.assertIn('整层同前包未变', pk6_txt)
+            self.assertIn('C004 试航（', pk6_txt)
+            self.assertIn('# 第5章 巡航', pk6_txt)
+
+            (cand_dir / 'C007.md').write_text('# 第7章 残留\n\n正文。\n\nTODO待补\n', encoding='utf-8')
+            r_res = run_cli('-C', str(book), 'adopt', 'C007', '--from', '草稿/候选/C007.md', '--json')
+            self.assertEqual(r_res.returncode, 1)
+            self.assertEqual(json.loads(r_res.stdout)['blockers'][0]['code'], 'residue')
+
+            # adopt: Chinese/colon heading + --strict-single succeeds; --receipt outside 草稿 & --dir 设定 blocked (exit 2)
+            (cand_dir / 'C006.md').write_text(
+                '# 第六章：巡检\n\n他喉结滚了滚，拎着扳手走进船舱。\n\n' + '\n\n'.join([p_ok1, p_ok2] * 35) + '\n',
+                encoding='utf-8',
+            )
+            r_ss_ad = run_cli('-C', str(book), 'adopt', 'C006', '--from', '草稿/候选/C006.md', '--strict-single', '--json')
+            self.assertEqual(r_ss_ad.returncode, 0, r_ss_ad.stdout + r_ss_ad.stderr)
+            d_ss_ad = json.loads(r_ss_ad.stdout)
+            self.assertTrue(d_ss_ad['adopted'])
+            self.assertEqual([x['match'] for x in d_ss_ad['strict_single_hits']], ['喉结滚了滚'])
+
+            r_bad_rec = run_cli('-C', str(book), 'adopt', 'C007', '--from', '草稿/候选/C007.md', '--receipt', '设定/bad.json', '--json')
+            self.assertEqual(r_bad_rec.returncode, 2)
+            self.assertEqual(json.loads(r_bad_rec.stdout)['error']['code'], 'invalid_receipt_path')
+
+            r_bad_dir = run_cli('-C', str(book), 'adopt', 'C007', '--from', '草稿/候选/C007.md', '--dir', '设定', '--json')
+            self.assertEqual(r_bad_dir.returncode, 2)
+            self.assertEqual(json.loads(r_bad_dir.stdout)['error']['code'], 'invalid_dest')
 
 
 if __name__ == '__main__':

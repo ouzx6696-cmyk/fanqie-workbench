@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V6.2 skill architecture contract suite: 6-module topology, budgets, Code-ID loop, schema, examples, LF, stdlib."""
+"""V6.3 skill architecture contract suite: 6-module topology, budgets, Code-ID loop, schema, examples, LF, stdlib."""
 from __future__ import annotations
 
 import ast
@@ -89,7 +89,7 @@ class SkillContractTest(unittest.TestCase):
         for md in sorted(refs.rglob('*.md')):
             self.assertIn(md.relative_to(ROOT).as_posix(), direct_links)
 
-        # V6.2 6-module anti-bloat character budgets
+        # V6.3 6-module anti-bloat character budgets
         budgets = {
             'base.md': 3400,
             'opening.md': 4600,
@@ -104,7 +104,7 @@ class SkillContractTest(unittest.TestCase):
             texts[name] = txt
             self.assertLessEqual(len(txt), limit, f'{name} len={len(txt)} > {limit}')
 
-        # Key V6.2 behavioral & safety anchors
+        # Key V6.3 behavioral & safety anchors
         self.assertIn('裁决序', skill_text)
         self.assertIn('不让未选方向挤进写作', skill_text)
         self.assertIn('仅轨 1 卫生码', skill_text)
@@ -115,7 +115,11 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('禁反转前抢跑推理复盘', texts['base.md'])
         self.assertIn('允配角粗粝留白', texts['base.md'])
         self.assertIn('手机屏轻盈分段', texts['base.md'])
-        self.assertIn('极简红线与反机检盲区 4 项人工快核', texts['base.md'])
+        self.assertIn('极简红线与反机检盲区 5 项人工快核', texts['base.md'])
+        self.assertIn('清晰度与主轴在场', texts['base.md'])
+        self.assertIn('百章纵向复利与清熵法则', texts['plan.md'])
+        self.assertIn('adopt', texts['production.md'])
+        self.assertIn('--delta', texts['production.md'])
         self.assertIn('爆款呼吸弹性', texts['base.md'])
         self.assertNotIn('老周', texts['base.md'])
         self.assertIn('老许', texts['base.md'])
@@ -178,10 +182,13 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('本场召唤清单', out_tpl)
         self.assertIn('首章入场', out_tpl)
         self.assertIn('## 创作基因', bible_tpl)
+        self.assertIn('核心母题与复利主轴', bible_tpl)
+        self.assertIn('世界观画风边界与禁区', bible_tpl)
         self.assertIn('## 锁定边界', bible_tpl)
         self.assertIn('## 世界刻度', bible_tpl)
         self.assertIn('## 原生样段', bible_tpl)
         self.assertIn('## 核心人物', cast_tpl)
+        self.assertIn('## 归档与退场人物', cast_tpl)
         self.assertIn('## 本幕热态', state_tpl)
         self.assertIn('## 不可逆总账', state_tpl)
         self.assertIn('## 伏笔台账', state_tpl)
@@ -331,7 +338,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn(f'v{workbench.VERSION}', res.stdout)
         self.assertIn('退出码约定', res.stdout)
-        for cmd in ('init', 'pack', 'stats', 'check', 'export', 'split'):
+        for cmd in ('init', 'pack', 'stats', 'check', 'adopt', 'export', 'split'):
             self.assertIn(cmd, res.stdout)
 
 

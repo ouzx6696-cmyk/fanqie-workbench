@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional, read-only-on-prose deterministic CLI toolkit for fanqie-workbench (Python 3.10+, stdlib only)."""
+"""Optional deterministic CLI toolkit for fanqie-workbench (Python 3.10+, stdlib only)."""
 from __future__ import annotations
 
 import sys
@@ -30,7 +30,7 @@ from _wb import (
 from _wb.common import normalize_digits
 from _wb.context import cmd_pack
 from _wb.inspect import cmd_check, cmd_stats
-from _wb.io_ops import cmd_export, cmd_init, cmd_split
+from _wb.io_ops import cmd_adopt, cmd_export, cmd_init, cmd_split
 
 __all__ = [
     'AI_COLLAPSED_NAMES',
@@ -104,9 +104,9 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     epilog = (
         '退出码约定：\n'
         '  0  成功（check 仍可能输出排版或生命力复核提示）\n'
-        '  1  数据类问题：缺章、空稿、单目录或合库重号冲突、施工乱码残留、--strict 卫生硬红线命中、切分缺号/空章/重号拦截\n'
-        '  2  参数或路径非法、编码/文件错误或覆写防护拦截\n\n'
-        '契约：对已有正文与原始生肉只读（无隐藏缓存副作用）；全命令及错误路径均支持结构化 JSON 输出。'
+        '  1  数据类问题：缺章、空稿、单目录或合库重号冲突、施工乱码残留、--strict 或 adopt 轨 1 硬红线命中、切分缺号/空章/重号拦截\n'
+        '  2  参数或路径非法、编码/文件错误、已发章锁或覆写防护拦截\n\n'
+        '契约：check/stats/pack 对已有正文与生肉只读（无隐藏缓存）；init/adopt/split/export 显式安全写盘；全命令支持 --json。'
     )
     p = _JsonAwareParser(
         want_json=want_json,
@@ -138,6 +138,8 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     s_pack.add_argument('--include-act-contract', action='store_true', help='显式保留幕初→幕末状态变更合同（默认仅在幕末 2 章放行，防早期写手剧透）')
     s_pack.add_argument('--budget-tokens', type=_positive_int, default=None, help='可选总 token 预算上限（按字符估算，超限从幕首逐章渐进降级）')
     s_pack.add_argument('--no-prose', action='store_true', help='仅输出结构切片包与正文路径清单（永不截断 stdout）')
+    s_pack.add_argument('--delta', action='store_true', help='增量装包：对照前包折叠未变 L0/L1/L3 节与已读早章 L2，仅完整保留紧前 1 章（首章或跨幕自动回退全量）')
+    s_pack.add_argument('--against', default=None, help='配合 --delta：显式指定对照的上一版 pack 相对路径（默认自动查 草稿/pack_Cprev.md）')
     s_pack.add_argument('--out', default=None, help='将完整装包无损写入 草稿/ 下暂存文件，再由 read_file 读取（防终端截断）')
     s_pack.add_argument('--json', action='store_true', help='输出结构化 JSON')
     s_pack.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
@@ -180,6 +182,19 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
             s.add_argument('--ignore-suffix', action='store_true', help='忽略同目录后缀副章（如 C002b.md），仍仅导出标准章号正文')
             s.add_argument('--json', action='store_true', help='输出结构化 JSON（不可与 --preview 同用）')
 
+    s_adopt = sub.add_parser('adopt', help='验证候选稿（首行章号、published_chapter 锁、轨 1 卫生红线）并按 SHA-256 原子写入正式章目录')
+    s_adopt.set_defaults(func=cmd_adopt)
+    s_adopt.add_argument('chapter', type=_chapter_index, help='目标章号（如 C037）')
+    s_adopt.add_argument('--from', dest='source', required=True, help='书内候选稿相对路径（如 草稿/候选/C037.md）')
+    s_adopt.add_argument('--dir', '--chapters-dir', dest='dir', default=None, help='书内目标正文目录（默认读 book.yaml 或 正文）')
+    s_adopt.add_argument('--strict-single', action='store_true', help='回执一并检出单处终审提示（不改变轨 1 阻断门槛）')
+    s_adopt.add_argument('--backup-existing', action='store_true', help='若目标章已存在，先备份至 正文/旧版/ 再替换（默认拒绝覆写）')
+    s_adopt.add_argument('--receipt', default=None, help='可选将验证与采用 SHA-256 回执写入 草稿/ 下 JSON 文件')
+    s_adopt.add_argument('--dry-run', action='store_true', help='仅预演候选验证与 SHA-256 计算，不写入正式章与回执')
+    s_adopt.add_argument('--ignore-names', default=None, help='逗号分隔的允许姓名白名单（与 book.yaml ignore_names 合并）')
+    s_adopt.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
+    s_adopt.add_argument('--json', action='store_true', help='输出结构化 JSON')
+
     s_split = sub.add_parser('split', help='无损切分单文件生肉 TXT 至书内章节目录（原件零修改）')
     s_split.set_defaults(func=cmd_split)
     s_split.add_argument('source', help='原始生肉 TXT 路径（只读不动，可位于作品目录外）')
@@ -207,7 +222,7 @@ def main(argv=None) -> int:
     try:
         if getattr(args, 'strict', False) and not getattr(args, 'hygiene', False):
             raise WorkbenchError('--strict 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
-        if getattr(args, 'strict_single', False) and not getattr(args, 'hygiene', False):
+        if args.command == 'check' and getattr(args, 'strict_single', False) and not getattr(args, 'hygiene', False):
             raise WorkbenchError('--strict-single 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
         if getattr(args, '_no_book', False):
             return args.func(args)

@@ -9,8 +9,8 @@ from typing import Any
 
 from .rules import BOOK_CONFIG_KEYS, CHAPTER_WORDS_TOLERANCE
 
-VERSION = '6.2.0'
-SCHEMA_VERSION = '6.2'
+VERSION = '6.3.0'
+SCHEMA_VERSION = '6.3'
 ROOT = Path(__file__).resolve().parents[2]
 MAX_FILE_BYTES = 200 * 1024 * 1024  # 200 MB safety guard
 

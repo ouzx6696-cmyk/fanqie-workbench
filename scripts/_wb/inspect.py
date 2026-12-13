@@ -20,6 +20,7 @@ from .common import (
     cid,
     count_han,
     count_han_and_fanqie,
+    extract_h2_section,
     find_suffix_chapter_files,
     in_book,
     is_default_chapters_dir,
@@ -33,6 +34,7 @@ from .common import (
     scan_chapters,
     short_ranges,
     span,
+    split_markdown_sections,
     split_title,
     split_title_with_num,
 )
@@ -40,6 +42,7 @@ from .rules import (
     AI_NAME_PATTERN,
     AI_TONE_PATTERNS,
     ALL_DIAGNOSTIC_CODES,
+    ARCHIVED_CAST_H2_TITLES,
     BARE_CID_LEAK_RE,
     CHAPTER_SHORT_HINT_FANQIE,
     CROSS_CLICHE_MIN_CHAPTERS,
@@ -50,12 +53,25 @@ from .rules import (
     DRIFT_AVG_PARA_MIN_MID,
     DRIFT_AVG_PARA_MIN_WIDE,
     DRIFT_AVG_PARA_REL_RATIO,
+    DRIFT_BIMODAL_CV_MIN,
+    DRIFT_BIMODAL_GE80_MIN,
+    DRIFT_BIMODAL_LE15_MIN,
+    DRIFT_BIMODAL_MIN_CHAPTERS,
+    DRIFT_COLD_EXCL_MAX,
+    DRIFT_COLD_MIN_CHAPTERS,
+    DRIFT_COLD_MODAL_DROP_RATIO,
+    DRIFT_COLD_MODAL_EXCL_MAX,
+    DRIFT_COLD_MODAL_MAX,
     DRIFT_FLAT_AVG_PARA_MIN,
     DRIFT_FLAT_CH_SD_MAX,
     DRIFT_FLAT_CV_MAX,
     DRIFT_FLAT_MIN_CHAPTERS,
     DRIFT_MODAL_DELTA,
     DRIFT_MODAL_MAX,
+    DRIFT_REL_FLOOR_FAST,
+    DRIFT_REL_FLOOR_MID,
+    DRIFT_REL_FLOOR_WIDE,
+    DRIFT_REL_RISE_RATIO,
     DRIFT_STRUCT_DELTA,
     DRIFT_STRUCT_MAX,
     EXCL_RE,
@@ -76,6 +92,10 @@ from .rules import (
     INWORLD_DOC_PREFIX_RE,
     INWORLD_DOC_SUFFIX_RE,
     JIANGUO_PLACE_RE,
+    LIBRARY_MAX_ACTIVE_CAST,
+    LIBRARY_MAX_ACTIVE_RULES,
+    LIBRARY_MAX_HOT_STATE_LINES,
+    LIBRARY_MAX_STATE_BYTES,
     LUCHEN_IDIOM_RE,
     MODAL_COLLOQ_RE,
     NON_STORY_TITLE_RE,
@@ -205,6 +225,103 @@ def format_voice_baseline(vb: dict[str, Any]) -> str:
         f'段均 {vb["avg_para_han"]} 字（弹性 CV {vb["para_cv"]}｜≤15字 {vb["le15_para_pct"]}%｜≥80字 {vb["ge80_para_pct"]}%）｜'
         f'对话 {vb["dialogue_para_pct"]}%（裸对话 {vb["bare_dialogue_pct"]}%）｜'
         f'！/千 {vb["excl_per_1k"]}｜的了着 {vb["struct_colloq_per_1k"]}/千'
+    )
+
+
+def _count_real_table_rows(section_text: str) -> int:
+    cnt = 0
+    for ln in section_text.splitlines():
+        s = ln.strip()
+        if not s.startswith('|') or re.match(r'^\|[\s\-:|]+\|$', s):
+            continue
+        cells = [c.strip() for c in s.strip('|').split('|') if c.strip()]
+        if not cells:
+            continue
+        first = cells[0]
+        if first in ('-', '—', '–', '暂无', '无', '空', '待填') or any(h in first for h in ('姓名', '事实', 'ID', '卷次', '幕次')):
+            continue
+        cnt += 1
+    return cnt
+
+
+def compute_library_health(book: Path) -> dict[str, Any] | None:
+    """Measure book-library entropy across 设定/作品设定.md, 设定/人物.md, and 记忆/状态账.md."""
+    bible_path = book / '设定' / '作品设定.md'
+    cast_path = book / '设定' / '人物.md'
+    state_path = book / '记忆' / '状态账.md'
+    if not any(p.is_file() for p in (bible_path, cast_path, state_path)):
+        return None
+
+    active_rules = 0
+    if bible_path.is_file():
+        bible_txt = read(bible_path)
+        rules_h2 = extract_h2_section(bible_txt, '规则与势力')
+        if rules_h2:
+            rule_secs = [(t, b) for t, b in split_markdown_sections(rules_h2, level=3) if not t.startswith('切片')]
+        else:
+            rule_secs = [(t, b) for t, b in split_markdown_sections(bible_txt, level=3) if not t.startswith('切片')]
+        active_rules = sum(1 for t, _ in rule_secs if '[规则或势力名称]' not in t)
+
+    active_cast = 0
+    archived_cast = 0
+    if cast_path.is_file():
+        cast_txt = read(cast_path)
+        for h2_title, h2_body in split_markdown_sections(cast_txt, level=2):
+            is_archived = any(k in h2_title for k in ARCHIVED_CAST_H2_TITLES)
+            h3_list = [t for t, _ in split_markdown_sections(h2_body, level=3) if '[姓名]' not in t]
+            if is_archived:
+                archived_cast += len(h3_list) + _count_real_table_rows(h2_body)
+            else:
+                active_cast += len(h3_list)
+                if '小人物' in h2_title:
+                    active_cast += _count_real_table_rows(h2_body)
+
+    state_bytes = 0
+    hot_state_lines = 0
+    if state_path.is_file():
+        state_bytes = state_path.stat().st_size
+        state_txt = read(state_path)
+        hot_h2 = extract_h2_section(state_txt, '本幕热态', '热态', '本幕起跑')
+        if hot_h2:
+            hot_state_lines = sum(
+                1 for ln in hot_h2.splitlines()[1:]
+                if ln.strip() and not ln.strip().startswith('<!--') and not ln.strip().endswith('：')
+            )
+
+    flags: list[str] = []
+    if active_rules > LIBRARY_MAX_ACTIVE_RULES:
+        flags.append('规则膨胀')
+    if active_cast > LIBRARY_MAX_ACTIVE_CAST:
+        flags.append('活跃人物膨胀')
+    if state_bytes > LIBRARY_MAX_STATE_BYTES:
+        flags.append('状态账膨胀')
+    if hot_state_lines > LIBRARY_MAX_HOT_STATE_LINES:
+        flags.append('热态偏长')
+
+    return {
+        'active_rules': active_rules,
+        'active_cast': active_cast,
+        'archived_cast': archived_cast,
+        'state_bytes': state_bytes,
+        'hot_state_lines': hot_state_lines,
+        'thresholds': {
+            'max_active_rules': LIBRARY_MAX_ACTIVE_RULES,
+            'max_active_cast': LIBRARY_MAX_ACTIVE_CAST,
+            'max_state_bytes': LIBRARY_MAX_STATE_BYTES,
+            'max_hot_state_lines': LIBRARY_MAX_HOT_STATE_LINES,
+        },
+        'flags': flags,
+        'status': '健康' if not flags else '建议清熵：' + '、'.join(flags),
+    }
+
+
+def format_library_health(health: dict[str, Any]) -> str:
+    arch = f'(已归档{health["archived_cast"]})' if health.get('archived_cast') else ''
+    kb = round(health['state_bytes'] / 1024.0, 1)
+    return (
+        f'活跃规则 {health["active_rules"]}/{LIBRARY_MAX_ACTIVE_RULES}｜'
+        f'活跃人物 {health["active_cast"]}{arch}/{LIBRARY_MAX_ACTIVE_CAST}｜'
+        f'状态账 {kb:.1f}KB(热态{health["hot_state_lines"]}行)｜[{health["status"]}]'
     )
 
 
@@ -753,6 +870,7 @@ def cmd_stats(book: Path, args) -> int:
         }
 
     suffix_files = find_suffix_chapter_files(in_book(book, directory))
+    library_health = compute_library_health(book)
     has_data_issue = bool(missing or empty_chapters)
     if want_json:
         payload: dict[str, Any] = {
@@ -775,6 +893,7 @@ def cmd_stats(book: Path, args) -> int:
             'stock': stock_info,
             'milestones': milestones,
             'voice_baseline': voice_baseline,
+            'library_health': library_health,
         }
         if getattr(args, 'per_chapter', False):
             payload['per_chapter'] = [
@@ -820,6 +939,8 @@ def cmd_stats(book: Path, args) -> int:
         print(f'声线基准（近{voice_baseline["window_chapters"]}章实测）：{format_voice_baseline(voice_baseline)}')
     elif non_empty_nums:
         print(f'声线基准：当前已写 {len(non_empty_nums)} 章，满 {VOICE_BASELINE_MIN_CHAPTERS} 章且累计 ≥{VOICE_BASELINE_MIN_HAN} 汉字后自动生成')
+    if library_health:
+        print(f'书库熵值：{format_library_health(library_health)}')
     return int(has_data_issue)
 
 
@@ -1138,6 +1259,9 @@ def cmd_check(book: Path, args) -> int:
             math.sqrt(sum((x - ch_mean) ** 2 for x in ch_avgps) / (len(ch_avgps) - 1)), 2
         ) if len(ch_avgps) >= 2 else 0.0
         avg_para_cv = _weighted_rhythm_avg(rows, 'para_cv', 2)
+        avg_le15_pct = _weighted_rhythm_avg(rows, 'le15_para_pct', 1)
+        avg_ge80_pct = _weighted_rhythm_avg(rows, 'ultra_long_para_pct', 2)
+        avg_excl_per_1k = _weighted_rhythm_avg(rows, 'excl_per_1k', 2)
 
         avg_para_delta = round(t_avg_p - h_avg_p, 1)
         struct_delta = round(t_struct - h_struct, 1)
@@ -1148,9 +1272,17 @@ def cmd_check(book: Path, args) -> int:
             'mid': DRIFT_AVG_PARA_MIN_MID,
             'wide': DRIFT_AVG_PARA_MIN_WIDE,
         }[drift_tier]
+        drift_rel_floor = {
+            'fast': DRIFT_REL_FLOOR_FAST,
+            'mid': DRIFT_REL_FLOOR_MID,
+            'wide': DRIFT_REL_FLOOR_WIDE,
+        }[drift_tier]
         drift_flags: list[str] = []
         rel_para_rise = ((t_avg_p - h_avg_p) / h_avg_p) if h_avg_p > 0 else 0.0
-        if t_avg_p >= drift_para_min and (avg_para_delta >= DRIFT_AVG_PARA_DELTA or rel_para_rise >= DRIFT_AVG_PARA_REL_RATIO):
+        if (
+            (t_avg_p >= drift_para_min and (avg_para_delta >= DRIFT_AVG_PARA_DELTA or rel_para_rise >= DRIFT_AVG_PARA_REL_RATIO))
+            or (t_avg_p >= drift_rel_floor and rel_para_rise >= DRIFT_REL_RISE_RATIO)
+        ):
             drift_flags.append('段长膨胀')
         if t_struct < DRIFT_STRUCT_MAX and struct_delta <= DRIFT_STRUCT_DELTA:
             drift_flags.append('口语脱水')
@@ -1163,6 +1295,23 @@ def cmd_check(book: Path, args) -> int:
             and avg_para_cv < DRIFT_FLAT_CV_MAX
         ):
             drift_flags.append('节奏板结')
+        if (
+            len(rows) >= DRIFT_BIMODAL_MIN_CHAPTERS
+            and avg_para_cv >= DRIFT_BIMODAL_CV_MIN
+            and avg_le15_pct >= DRIFT_BIMODAL_LE15_MIN
+            and avg_ge80_pct >= DRIFT_BIMODAL_GE80_MIN
+        ):
+            drift_flags.append('两极段长畸变')
+        modal_drop_ratio = ((h_modal - t_modal) / h_modal) if h_modal > 0 else 0.0
+        if len(rows) >= DRIFT_COLD_MIN_CHAPTERS and (
+            avg_excl_per_1k < DRIFT_COLD_EXCL_MAX
+            or (
+                modal_drop_ratio >= DRIFT_COLD_MODAL_DROP_RATIO
+                and t_modal < DRIFT_COLD_MODAL_MAX
+                and avg_excl_per_1k < DRIFT_COLD_MODAL_EXCL_MAX
+            )
+        ):
+            drift_flags.append('情绪发冷')
         drift_trend = {
             'from_cid': rows[0]['cid'],
             'to_cid': rows[-1]['cid'],
@@ -1173,11 +1322,16 @@ def cmd_check(book: Path, args) -> int:
             'max_window_range': max_win_range,
             'ch_para_sd': ch_para_sd,
             'avg_para_cv': avg_para_cv,
+            'avg_le15_pct': avg_le15_pct,
+            'avg_ge80_pct': avg_ge80_pct,
+            'avg_excl_per_1k': avg_excl_per_1k,
             'struct_colloq_per_1k': [h_struct, t_struct],
             'modal_colloq_per_1k': [h_modal, t_modal],
             'status': '稳定' if not drift_flags else '漂移预警：' + '、'.join(drift_flags),
             'flags': drift_flags,
         }
+
+    library_health = compute_library_health(book)
 
     selected_rows = [] if summary_only else [r for r in rows if (not args.brief or _row_flagged(r))]
     if limit is not None:
@@ -1198,6 +1352,8 @@ def cmd_check(book: Path, args) -> int:
             'short_chapters': short_chapters,
             'hard_found': hard_found,
         }
+        if library_health is not None:
+            summary['library_health'] = library_health
         if want_hygiene:
             summary['hygiene_flagged'] = hygiene_flagged
             summary['vitality_flagged'] = vitality_flagged
@@ -1267,6 +1423,8 @@ def cmd_check(book: Path, args) -> int:
             f'的了着 {drift_trend["struct_colloq_per_1k"][0]}→{drift_trend["struct_colloq_per_1k"][1]}｜'
             f'语气 {drift_trend["modal_colloq_per_1k"][0]}→{drift_trend["modal_colloq_per_1k"][1]}｜[{drift_trend["status"]}]'
         )
+    if library_health and library_health['flags']:
+        print(f'书库熵值预警：{format_library_health(library_health)}')
     if seams_data is not None:
         if summary_only:
             print(f'接缝扫描汇总（共 {len(seams_data)} 处相邻接缝，已折叠原文）')

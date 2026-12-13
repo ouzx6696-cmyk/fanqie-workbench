@@ -1,6 +1,7 @@
 """Deterministic context compiler (pack) for fanqie-workbench."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -28,9 +29,15 @@ from .common import (
     split_markdown_sections,
     split_title,
 )
-from .inspect import compute_voice_baseline, format_voice_baseline
+from .inspect import (
+    compute_library_health,
+    compute_voice_baseline,
+    format_library_health,
+    format_voice_baseline,
+)
 from .rules import (
     AI_NAME_PATTERN,
+    ARCHIVED_CAST_H2_TITLES,
     FIRST_ORDER_PATTERNS,
     L0_SAMPLE_AVG_PARA_MAX,
     L0_SAMPLE_STRUCT_MIN,
@@ -705,6 +712,80 @@ def _mask_future_foreshadow_rows(rows: list[str], target_n: int) -> list[str]:
     return masked
 
 
+def _parse_pack_layers(pack_text: str) -> dict[str, str]:
+    """Parse a saved pack markdown into {layer_id: content} by <!-- Lx_... --> markers."""
+    out: dict[str, str] = {}
+    matches = list(re.finditer(r'^<!--\s*(L\d_[A-Z_]+)\s*-->\s*$', pack_text, re.M))
+    for i, m in enumerate(matches):
+        lid = m.group(1)
+        start = m.end() + 1 if m.end() < len(pack_text) and pack_text[m.end():m.end() + 1] == '\n' else m.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(pack_text)
+        out[lid] = pack_text[start:end].strip()
+    return out
+
+
+def _short_sha(text: str) -> str:
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:12]
+
+
+def _split_h2_with_preamble(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Separate any lines before the first ## heading from level-2 sections."""
+    lines = text.split('\n')
+    pre_lines: list[str] = []
+    rest_idx = len(lines)
+    for idx, ln in enumerate(lines):
+        if ln.startswith('## '):
+            rest_idx = idx
+            break
+        pre_lines.append(ln)
+    preamble = '\n'.join(pre_lines).strip()
+    rest = '\n'.join(lines[rest_idx:])
+    return preamble, split_markdown_sections(rest, level=2)
+
+
+def _delta_fold_h2(content: str, prev_layer_text: str) -> str:
+    """Fold top-level ## sections (and any leading preamble) unchanged since previous pack layer."""
+    if not content or not prev_layer_text:
+        return content
+    content_s = content.strip()
+    if content_s == prev_layer_text.strip() or f'sha256:{_short_sha(content)}' in prev_layer_text:
+        return f'> 〔整层同前包未变 · sha256:{_short_sha(content)}〕'
+    preamble, secs = _split_h2_with_preamble(content)
+    prev_preamble, prev_secs = _split_h2_with_preamble(prev_layer_text)
+    if not preamble and not secs:
+        return content
+    prev_map = {t: b for t, b in prev_secs}
+    out: list[str] = []
+    if preamble:
+        pre_tag = f'sha256:{_short_sha(preamble)}'
+        if (prev_preamble and prev_preamble == preamble) or (pre_tag in prev_layer_text):
+            out.append(f'{preamble.splitlines()[0]}\n> 〔同前包未变 · {pre_tag}〕')
+        else:
+            out.append(preamble)
+    for title, body in secs:
+        sec_tag = f'sha256:{_short_sha(body)}'
+        if title in prev_map and (prev_map[title] == body or sec_tag in prev_map[title]):
+            out.append(f'## {title}\n> 〔同前包未变 · {sec_tag}〕')
+        else:
+            out.append(body)
+    return '\n\n'.join(out)
+
+
+def _delta_fold_blocks(blocks: list[str], prev_layer_text: str) -> list[str]:
+    if not prev_layer_text:
+        return blocks
+    out: list[str] = []
+    for blk in blocks:
+        blk_s = blk.strip()
+        blk_tag = f'sha256:{_short_sha(blk_s)}' if blk_s else ''
+        if blk_s and (blk_s in prev_layer_text or blk_tag in prev_layer_text):
+            head_line = blk_s.splitlines()[0]
+            out.append(f'{head_line}\n> 〔已实读同前包 · {blk_tag}〕')
+        else:
+            out.append(blk)
+    return out
+
+
 def _write_pack_out(book: Path, out_arg: str, content: str) -> Path:
     """Safely write compiled pack strictly inside 草稿/ (atomic replace, no symlinks)."""
     raw_out = Path(out_arg).expanduser()
@@ -792,6 +873,7 @@ def cmd_pack(book: Path, args) -> int:
         'budget_overflow': [],
         'sample_hygiene': [],
         'ai_collapsed_names': [],
+        'library_entropy': [],
     }
 
     # Pre-scan chapters dir early so historical rewrite state & missing-prev check drive L1/L3/L0 accurately
@@ -872,7 +954,14 @@ def cmd_pack(book: Path, args) -> int:
             )
             if minor_rows:
                 summoned_chars.append('\n'.join(minor_rows))
-            warnings['missing_characters'] = [t for t in still_missing if t not in found_minors]
+            still_missing2 = [t for t in still_missing if t not in found_minors]
+            if still_missing2:
+                arch_sec = extract_h2_section(cast_txt, *ARCHIVED_CAST_H2_TITLES)
+                arch_rows, found_arch = _match_table_rows(arch_sec, still_missing2, first_col_only=True)
+                if arch_rows:
+                    summoned_chars.append('### 召回已归档角色\n' + '\n'.join(arch_rows))
+                still_missing2 = [t for t in still_missing2 if t not in found_arch]
+            warnings['missing_characters'] = still_missing2
     elif manifest['characters']:
         warnings['missing_characters'] = list(manifest['characters'])
 
@@ -1000,6 +1089,35 @@ def cmd_pack(book: Path, args) -> int:
         x for x in [creative_genes, locked_boundaries, scale_preamble, native_samples, voice_baseline_block] if x
     )
 
+    library_health = compute_library_health(book)
+    if library_health and library_health['flags']:
+        warnings['library_entropy'] = [format_library_health(library_health)]
+
+    want_delta = bool(getattr(args, 'delta', False))
+    against_arg = getattr(args, 'against', None)
+    delta_against_rel: str | None = None
+    prev_layers: dict[str, str] = {}
+    delta_mode = False
+    delta_fallback = False
+    if want_delta:
+        against_path: Path | None = None
+        if against_arg:
+            cand_against = in_book(book, against_arg)
+            if cand_against.is_file():
+                against_path = cand_against
+        elif target_n > 1:
+            auto_against = book / '草稿' / f'pack_{cid(target_n - 1)}.md'
+            if auto_against.is_file():
+                against_path = auto_against
+        if against_path is not None and target_n != act_start:
+            parsed_prev = _parse_pack_layers(read(against_path))
+            if parsed_prev:
+                prev_layers = parsed_prev
+                delta_mode = True
+                delta_against_rel = against_path.relative_to(book).as_posix()
+        if not delta_mode:
+            delta_fallback = True
+
     total_act_han = sum(x[2] for x in act_chapters)
     budget_tokens = getattr(args, 'budget_tokens', None)
     raw_prose_window = getattr(args, 'prose_window', 3)
@@ -1008,7 +1126,16 @@ def cmd_pack(book: Path, args) -> int:
     def _compile_pack(
         kept_chs: list[tuple[int, str, int, str, str]],
         dropped_chs: list[tuple[int, str, int, str, str]],
+        *,
+        use_delta: bool = False,
     ) -> tuple[str, list[tuple[str, str]], str, dict[str, str], int, int]:
+        eff_l0 = _delta_fold_h2(l0_content, prev_layers.get('L0_BOOK_CONSTANTS', '')) if use_delta else l0_content
+        eff_l1 = _delta_fold_h2(l1_content, prev_layers.get('L1_ACT_STATE', '')) if use_delta else l1_content
+        if use_delta and l3_summoned_parts:
+            eff_l3 = '\n\n'.join(_delta_fold_blocks(l3_summoned_parts, prev_layers.get('L3_SUMMONED', '')))
+        else:
+            eff_l3 = l3_content
+
         if no_prose:
             prose_manifest_lines = [
                 f'- {c_id}：{rel_p}（{h_cnt:,} 汉字）' for _, c_id, h_cnt, _, rel_p in kept_chs
@@ -1025,15 +1152,26 @@ def cmd_pack(book: Path, args) -> int:
                 tail = _extract_meaningful_tail(b_txt)
                 head_part = f'｜首段：{head}' if head and head != tail else ''
                 summarized_earlier.append(f'- {c_id} {t_title}（{h_cnt} 汉字）{head_part}｜正文末段（非完整事实摘要）：{tail}')
+            prev_l2 = prev_layers.get('L2_ACT_PROSE', '') if use_delta else ''
+            kept_blocks: list[str] = []
+            for ch_n, c_id, h_cnt, raw_t, _ in kept_chs:
+                raw_s = raw_t.strip()
+                raw_tag = f'sha256:{_short_sha(raw_s)}' if raw_s else ''
+                if use_delta and prev_l2 and ch_n < (target_n - 1) and raw_s and (raw_s in prev_l2 or raw_tag in prev_l2):
+                    t_title, b_txt, _ = split_title(raw_t, expected_n=ch_n)
+                    tail = _extract_meaningful_tail(b_txt, max_chars=160)
+                    kept_blocks.append(f'- {c_id} {t_title}（{h_cnt} 汉字｜已读同稿 {raw_tag}）｜衔接尾锚：{tail}')
+                else:
+                    kept_blocks.append(raw_t)
             l2_txt = '\n\n'.join(
                 (['### 前段已渐进降级摘要（超预算）\n' + '\n'.join(summarized_earlier)] if summarized_earlier else [])
-                + [txt for _, _, _, txt, _ in kept_chs]
+                + kept_blocks
             )
         cur_layers = [
-            ('L0_BOOK_CONSTANTS', l0_content),
-            ('L1_ACT_STATE', l1_content),
+            ('L0_BOOK_CONSTANTS', eff_l0),
+            ('L1_ACT_STATE', eff_l1),
             ('L2_ACT_PROSE', l2_txt),
-            ('L3_SUMMONED', l3_content),
+            ('L3_SUMMONED', eff_l3),
             ('L4_TARGET_OUTLINE', chapter_outline),
         ]
         parts: list[str] = []
@@ -1053,7 +1191,9 @@ def cmd_pack(book: Path, args) -> int:
     degraded = False
     dropped_chapters: list[tuple[int, str, int, str, str]] = []
     full_chapters = list(act_chapters)
-    l2_prose_content, layers, prompt_text, layer_ranges, cur_line, est_tokens = _compile_pack(full_chapters, dropped_chapters)
+    l2_prose_content, layers, prompt_text, layer_ranges, cur_line, est_tokens = _compile_pack(
+        full_chapters, dropped_chapters, use_delta=delta_mode
+    )
 
     if not no_prose:
         while len(full_chapters) > 1 and (
@@ -1064,8 +1204,13 @@ def cmd_pack(book: Path, args) -> int:
             degraded = True
             dropped_chapters.append(full_chapters.pop(0))
             l2_prose_content, layers, prompt_text, layer_ranges, cur_line, est_tokens = _compile_pack(
-                full_chapters, dropped_chapters
+                full_chapters, dropped_chapters, use_delta=delta_mode
             )
+
+    delta_saved_chars = 0
+    if delta_mode:
+        _, _, full_prompt_text, _, _, _ = _compile_pack(full_chapters, dropped_chapters, use_delta=False)
+        delta_saved_chars = max(0, len(full_prompt_text) - len(prompt_text))
 
     loaded_han = 0 if no_prose else sum(x[2] for x in full_chapters)
     over_budget = bool(budget_tokens is not None and not no_prose and est_tokens > budget_tokens)
@@ -1108,8 +1253,13 @@ def cmd_pack(book: Path, args) -> int:
         'over_budget': over_budget,
         'budget_overflow_tokens': budget_overflow_tokens,
         'degraded': degraded,
+        'delta_mode': delta_mode,
+        'delta_fallback': delta_fallback,
+        'delta_against': delta_against_rel,
+        'delta_saved_chars': delta_saved_chars,
         'historical_rewrite': is_historical_rewrite,
         'voice_baseline': voice_baseline,
+        'library_health': library_health,
         'manifest': manifest,
         'warnings': active_warnings,
     }
@@ -1155,6 +1305,7 @@ def cmd_pack(book: Path, args) -> int:
             han_desc = f'装入全文 {len(full_chapters)} 章（{loaded_han:,} 汉字，约 {est_tokens:,} token）'
         print(
             f'[pack] {cid(target_n)}｜本幕起算 {cid(act_start)}｜{han_desc}'
+            + ('｜已增量折叠' if delta_mode else '')
             + ('｜已渐进降级' if degraded else ''),
             file=sys.stderr,
         )
