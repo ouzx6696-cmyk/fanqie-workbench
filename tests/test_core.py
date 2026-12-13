@@ -12,7 +12,8 @@ from pathlib import Path
 from _helpers import ROOT, run_cli
 
 sys.path.insert(0, str(ROOT / 'scripts'))
-from _wb import WorkbenchError, load_book_config, parse_cn_int  # noqa: E402
+from _wb import AUTHOR_NOTE_RE, WorkbenchError, load_book_config, parse_cn_int  # noqa: E402
+from _wb.common import is_default_chapters_dir  # noqa: E402
 from _wb.fs import assert_no_symlink, atomic_write_text, resolve_drafts_dest  # noqa: E402
 
 
@@ -20,14 +21,38 @@ class CorePrimitivesTest(unittest.TestCase):
     def test_parse_cn_int_valid_colloquial_and_invalid_forms(self):
         cases = [
             ('12', 12), ('十', 10), ('十一', 11), ('一百十一', 111),
-            ('一千零十二', 1012), ('一万零二十', 10020), ('二零二六', 2026),
-            ('一百五', 150), ('一百一', 110), ('廿一', 21), ('卅二', 32),
+            ('一百零一', 101), ('一百零五', 105), ('二百零三', 203),
+            ('一千零一', 1001), ('一千零十二', 1012), ('一万零一', 10001),
+            ('一万零二十', 10020), ('一万零一百五', 10150), ('一万零一百零五', 10105),
+            ('二零二六', 2026), ('一百五', 150), ('一百一', 110),
+            ('二千五', 2500), ('一万五', 15000), ('廿一', 21), ('卅二', 32),
             ('壹拾贰', 12), ('２３', 23),
         ]
         for raw, expected in cases:
             self.assertEqual(parse_cn_int(raw), expected, raw)
         for bad in ('', '一二十', '十十', '零十', '二百三百', '二千零', '万', '²', '2²'):
             self.assertIsNone(parse_cn_int(bad), f'Should reject invalid numeral: {bad}')
+
+        # AUTHOR_NOTE_RE must match actual update notes without eating in-story prose
+        for note in (
+            '今日已更两章，求月票', '今日已更，求推荐票', '今日已更完', '今日第三更',
+            '今日两更', '今日更新完毕', '今日已发两章', '今日已发完', '今日更两章', '今日更一万字',
+        ):
+            self.assertTrue(bool(AUTHOR_NOTE_RE.match(note)), note)
+        for prose in (
+            '今日已是我入门的第三天', '今日第一战，绝不能退。', '今日第三场比试开始了。',
+            '今日更冷了。', '今日已经更冷了。', '今日更胜昨日。',
+            '今日已发现敌踪，速报将军。', '今日已经发生三起命案。', '今日已发出密信。', '今日已新来三名杂役。',
+        ):
+            self.assertFalse(bool(AUTHOR_NOTE_RE.match(prose)), prose)
+
+        # is_default_chapters_dir normalizes equivalent paths so published lock cannot be bypassed
+        class _Args:
+            def __init__(self, d: str | None) -> None:
+                self.dir = d
+        for equiv in (None, '正文', './正文', '正文/', '正文/../正文'):
+            self.assertTrue(is_default_chapters_dir(_Args(equiv), {}, equiv or '正文'), repr(equiv))
+        self.assertFalse(is_default_chapters_dir(_Args('草稿/候选'), {}, '草稿/候选'))
 
     def test_book_yaml_indented_nested_unicode_and_bracket_list(self):
         with tempfile.TemporaryDirectory() as tmp:

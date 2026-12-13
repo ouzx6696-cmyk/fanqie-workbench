@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -115,6 +116,25 @@ def _collect_extra_files(folder: Path) -> tuple[list[Path], list[Path]]:
     return front, back
 
 
+_VOLUME_PREFACE_STEM_RE = re.compile(r'^卷\d+_卷首$')
+
+
+def _find_unexported_volume_prefaces(folder: Path) -> list[str]:
+    """Volume prefaces written by split (卷NN_卷首.md): export cannot place them, so block by name instead of dropping."""
+    if not folder.is_dir():
+        return []
+    found: list[str] = []
+    with os.scandir(folder) as it:
+        for entry in it:
+            name = entry.name
+            dot = name.rfind('.')
+            if dot <= 0 or name[dot:].lower() not in ('.md', '.txt'):
+                continue
+            if entry.is_file(follow_symlinks=True) and _VOLUME_PREFACE_STEM_RE.fullmatch(name[:dot]):
+                found.append(name)
+    return sorted(found)
+
+
 def cmd_export(book: Path, args) -> int:
     want_json = bool(getattr(args, 'json', False))
     is_preview = bool(getattr(args, 'preview', False))
@@ -126,7 +146,7 @@ def cmd_export(book: Path, args) -> int:
     directory = resolve_chapters_dir(args, cfg)
     ch_map, missing, _ = scan_chapters(
         book, directory, args.chapters,
-        start_from_one=is_default_chapters_dir(args, cfg, directory),
+        start_from_one=is_default_chapters_dir(args, cfg, directory, book=book),
         quiet_ignored=want_json,
     )
     if not ch_map:
@@ -171,7 +191,8 @@ def cmd_export(book: Path, args) -> int:
     else:
         suffix_files = find_suffix_chapter_files(src_dir)
     unexported_suffix = [] if getattr(args, 'ignore_suffix', False) else suffix_files
-    has_blocking = bool(missing or bad or bad_extras or unexported_suffix)
+    unexported_prefaces = _find_unexported_volume_prefaces(src_dir)
+    has_blocking = bool(missing or bad or bad_extras or unexported_suffix or unexported_prefaces)
 
     if not want_json:
         if missing:
@@ -182,6 +203,8 @@ def cmd_export(book: Path, args) -> int:
             print('附加稿存在空稿或施工残留：' + '、'.join(x['file'] for x in bad_extras), file=sys.stderr)
         if unexported_suffix:
             print('存在未纳入导出的后缀副章（核留删后改名或加 --ignore-suffix）：' + '、'.join(unexported_suffix), file=sys.stderr)
+        if unexported_prefaces:
+            print('存在未纳入导出的卷首语（请先并入该卷首章，或移走该文件）：' + '、'.join(unexported_prefaces), file=sys.stderr)
         if hints:
             print('格式复核提示：' + short_ranges(hints), file=sys.stderr)
 
@@ -235,7 +258,8 @@ def cmd_export(book: Path, args) -> int:
             'ok': not has_blocking, 'schema_version': SCHEMA_VERSION, 'dry_run': True, 'exported': False,
             'chapter_count': len(records), 'extras_included': len(front_extras) + len(back_extras),
             'out': None, 'missing': missing, 'missing_ranges': range_list(missing),
-            'bad': bad, 'bad_extras': bad_extras, 'unexported_suffix_files': unexported_suffix, 'hints': hints,
+            'bad': bad, 'bad_extras': bad_extras, 'unexported_suffix_files': unexported_suffix,
+            'unexported_volume_prefaces': unexported_prefaces, 'hints': hints,
         }, ensure_ascii=False, indent=2))
         return int(has_blocking)
     if is_preview or is_dry_run:
@@ -248,7 +272,8 @@ def cmd_export(book: Path, args) -> int:
                 'ok': False, 'schema_version': SCHEMA_VERSION, 'exported': False,
                 'chapter_count': len(records), 'out': None, 'missing': missing,
                 'missing_ranges': range_list(missing), 'bad': bad, 'bad_extras': bad_extras,
-                'unexported_suffix_files': unexported_suffix, 'hints': hints,
+                'unexported_suffix_files': unexported_suffix,
+                'unexported_volume_prefaces': unexported_prefaces, 'hints': hints,
             }, ensure_ascii=False, indent=2))
         else:
             print('未导出；核对稿件，或使用 --preview 预览。', file=sys.stderr)
@@ -292,8 +317,14 @@ def cmd_export(book: Path, args) -> int:
                 break
             pos_idx += 1
     if matched_headings != len(records):
+        bad_path = dest.with_name(dest.name + '.bad')
+        try:
+            os.replace(dest, bad_path)
+        except OSError:
+            bad_path = dest
         raise WorkbenchError(
-            f'导出读回核验失败：预期 {len(records)} 章，实读仅命中 {matched_headings} 章',
+            f'导出读回核验失败：预期 {len(records)} 章，实读仅命中 {matched_headings} 章；'
+            f'已写出的文件保留为 {bad_path.name}，请勿发布',
             code='export_verify_failed', exit_code=2,
         )
 
@@ -303,7 +334,8 @@ def cmd_export(book: Path, args) -> int:
             'ok': True, 'schema_version': SCHEMA_VERSION, 'exported': True, 'verified': True,
             'chapter_count': len(records), 'extras_included': len(front_extras) + len(back_extras),
             'out': out_display, 'missing': missing, 'missing_ranges': range_list(missing),
-            'bad': bad, 'bad_extras': bad_extras, 'unexported_suffix_files': unexported_suffix, 'hints': hints,
+            'bad': bad, 'bad_extras': bad_extras, 'unexported_suffix_files': unexported_suffix,
+            'unexported_volume_prefaces': unexported_prefaces, 'hints': hints,
         }, ensure_ascii=False, indent=2))
     else:
         print(f'已导出并读回核验 {len(records)} 章：{dest}')

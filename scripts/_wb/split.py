@@ -662,7 +662,10 @@ def cmd_split(book: Path, args) -> int:
     if parsed['empty_chapters']:
         print('  空章提醒：' + short_ranges(parsed['empty_chapters']) + ('（已拦截，如确认保留请加 --allow-empty）' if empty_blocking else ''))
     if parsed['duplicates']:
-        print('  重复章号拦截：' + short_ranges(parsed['duplicates']) + '（可用 --on-duplicate sequential|suffix 处理）')
+        if on_duplicate == 'suffix':
+            print('  重复章号按后缀拆分：' + short_ranges(parsed['duplicates']) + '（同号第 2 个起记为 b、c…）')
+        else:
+            print('  重复章号拦截：' + short_ranges(parsed['duplicates']) + '（可用 --on-duplicate sequential|suffix 处理）')
     if renumber_map:
         print(f'  已按出现顺序重编号 {len(renumber_map)} 章')
     if parsed['garble_count']:

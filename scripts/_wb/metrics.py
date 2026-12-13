@@ -447,7 +447,7 @@ def cmd_stats(book: Path, args) -> int:
     want_json = bool(getattr(args, 'json', False))
     cfg = load_book_config(book, disabled=getattr(args, 'no_config', False))
     directory = resolve_chapters_dir(args, cfg)
-    is_default_dir = is_default_chapters_dir(args, cfg, directory)
+    is_default_dir = is_default_chapters_dir(args, cfg, directory, book=book)
     ch_map, missing, _ = scan_chapters(
         book, directory, args.chapters, start_from_one=is_default_dir, quiet_ignored=want_json
     )
@@ -645,7 +645,7 @@ def cmd_check(book: Path, args) -> int:
             book,
             directory,
             args.chapters,
-            start_from_one=is_default_chapters_dir(args, cfg, directory),
+            start_from_one=is_default_chapters_dir(args, cfg, directory, book=book),
             quiet_ignored=want_json,
         )
         entries = {n: (p, f_rel) for n, p in sub_map.items()}

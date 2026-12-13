@@ -394,8 +394,9 @@ def cmd_pack(book: Path, args) -> int:
         against_path: Path | None = None
         if against_arg:
             cand_against = in_book(book, against_arg)
-            if cand_against.is_file():
-                against_path = cand_against
+            if not cand_against.is_file():
+                raise WorkbenchError(f'--against 指定的对照装包不存在：{against_arg}', code='against_not_found', exit_code=2)
+            against_path = cand_against
         elif target_n > 1:
             auto_against = book / '草稿' / f'pack_{cid(target_n - 1)}.md'
             if auto_against.is_file():

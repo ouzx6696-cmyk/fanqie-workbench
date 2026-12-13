@@ -15,7 +15,7 @@ import workbench  # noqa: E402
 from _wb import rules as wb_rules  # noqa: E402
 
 LINK_RE = re.compile(r'\[([^\]]+)\]\(([^)]+)\)')
-IGNORED_DIRS = {'.git', '__pycache__'}
+IGNORED_DIRS = {'.git', '__pycache__', '.pytest_cache', 'docs', '导出', '.workbuddy', 'distill_lab'}
 
 
 def _parse_frontmatter(text: str) -> tuple[dict[str, str], dict[str, str], str]:

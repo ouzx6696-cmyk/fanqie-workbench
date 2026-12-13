@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
-from _helpers import run_cli
+from _helpers import ROOT, run_cli
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+from _wb import adopt as wb_adopt  # noqa: E402
 
 
 class AdoptCommandTest(unittest.TestCase):
@@ -83,6 +89,37 @@ class AdoptCommandTest(unittest.TestCase):
             r_bad = run_cli('-C', str(book), 'adopt', 'C005', '--from', '草稿/候选/C005.md', '--json')
             self.assertEqual(r_bad.returncode, 1)
             self.assertFalse((book / '正文/C005.md').exists())
+            r_bad_txt = run_cli('-C', str(book), 'adopt', 'C005', '--from', '草稿/候选/C005.md')
+            self.assertEqual(r_bad_txt.returncode, 1)
+            self.assertIn('[卫生/', r_bad_txt.stdout)
+            self.assertNotIn('[hygiene/', r_bad_txt.stdout)
+
+            # Equivalent --dir spelling (relative or absolute) cannot bypass published_chapter lock
+            for eq_dir in ('正文/../正文', str((book / '正文').resolve())):
+                r_lock_eq = run_cli(
+                    '-C', str(book), 'adopt', 'C001', '--dir', eq_dir,
+                    '--from', '草稿/候选/C002.md', '--backup-existing', '--json',
+                )
+                self.assertEqual(r_lock_eq.returncode, 2, eq_dir)
+                self.assertEqual(json.loads(r_lock_eq.stdout)['error']['code'], 'published_locked', eq_dir)
+
+            # Receipt write failure degrades to receipt_warning without masking adoption
+            (cand_dir / 'C009.md').write_text('# 第9章 回执容错\n\n' + body_ok, encoding='utf-8')
+            ns = SimpleNamespace(
+                chapter=9, source='草稿/候选/C009.md', dir=None, strict_single=False,
+                backup_existing=False, receipt='草稿/证据/C009.adopt.json',
+                dry_run=False, ignore_names=None, no_config=False, json=True,
+            )
+            import io
+            buf = io.StringIO()
+            with mock.patch.object(wb_adopt, 'atomic_write_text', side_effect=OSError('disk full')):
+                with mock.patch('sys.stdout', buf):
+                    rc_rec = wb_adopt.cmd_adopt(book, ns)
+            self.assertEqual(rc_rec, 0)
+            d_rec = json.loads(buf.getvalue())
+            self.assertTrue(d_rec['adopted'])
+            self.assertIn('receipt_warning', d_rec)
+            self.assertTrue((book / '正文/C009.md').is_file())
 
             (cand_dir / 'C006.md').write_text('# 第6章 残留\n\n正文。\n\nTODO待补\n', encoding='utf-8')
             r_res = run_cli('-C', str(book), 'adopt', 'C006', '--from', '草稿/候选/C006.md', '--json')

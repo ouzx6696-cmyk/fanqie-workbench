@@ -16,7 +16,7 @@
   全书规范收束为 6 份正交手册：`base.md`（日常写手必读，负向禁令句 `<16%`）、`opening.md`（首章四引擎与前两万字双轴留存）、`plan.md`（三维写法库、活设定与百章复利架构）、`edit.md`（审改态隔离手术）、`production.md`（建档、增量装包、双速记账清熵与导出）、`dispatch.md`（多路并发与交接）。日常连载只进写手态，不读审改清单与远期谜底。
 - **真爆款呼吸弹性 × 短刀信息差切镜（`base.md` / `opening.md`）**
   首章按题材分流四类进场引擎（直球脑洞段子 / 奇观反常冷切 / 极速血仇重生 / 伪日常反差铺垫），以 `stats` 实累计 1 万 / 2 万汉字双轴守住前两万字留存；正文按节奏分档控轻段主盘（`fast 17–28` / `steady&layered 22–34` / `slow 26–38`）并拉开 `CV 0.60–0.80` 呼吸落差，支持自然空行 `2–6` 段他者短刀切镜与落稿 5 项人工快核。
-- **双轨 15 项全激活诊断码与长程雷达（`check` / `stats`）**
+- **双轨 15 项全激活诊断码与长程雷达（`check --hygiene`；书库熵值 `stats` 亦有）**
   轨 1（8 项硬卫生码，仅轨 1 阻断并执行一轮止损）负责拦住套话、AI 腔、砖块墙、坍缩名与第四面墙泄漏；轨 2（7 项活气提示，永不阻断）配合跨章 `drift_trend`（绝对/相对段长膨胀、节奏板结、两极段长畸变、口语脱水、语气发干、情绪发冷）与 `library_health`（活跃规则 / 活跃人物 / 状态账熵值），守住 30–500 章不退化。
 - **唯一连载主干与确定性引擎（`scripts/workbench.py`）**
   纯 Python 3.10+ 标准库、零网络依赖、`schema_version: "6.5"`，7 个子命令形成完整闭环：`init` 渐进建档 → `pack --delta` 5 层防剧透增量装包 → `adopt` 轨 1 过门与 SHA-256 原子落盘 → `stats` / `check` 统计与双轨体检 → `split` 无损生肉切分 → `export` 读回校验成稿导出。
@@ -61,7 +61,7 @@ python3 -B scripts/workbench.py -C 我的小说 check C037 --dir 草稿/候选 -
 python3 -B scripts/workbench.py -C 我的小说 check C001-C020 --brief --seams --hygiene
 python3 -B scripts/workbench.py -C 我的小说 check C001-C020 --hygiene --strict-single --summary-only
 
-# 6. 字量统计、1万/2万跨线里程碑、声线基准卡（满 4 章激活）、存稿推演与书库熵值
+# 6. 字量统计、1万/2万跨线里程碑、声线基准卡（满 4 章且累计 3,000 汉字激活）、存稿推演与书库熵值
 python3 -B scripts/workbench.py -C 我的小说 stats --per-chapter --published C020 --daily 6000
 
 # 7. 完本纯净 TXT 导出（先 --dry-run 预演，正式导出自动读回 verified 校验）

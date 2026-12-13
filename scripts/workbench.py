@@ -226,8 +226,8 @@ def main(argv=None) -> int:
             raise WorkbenchError('--strict 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
         if args.command == 'check' and getattr(args, 'strict_single', False) and not getattr(args, 'hygiene', False):
             raise WorkbenchError('--strict-single 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
-        if getattr(args, '_no_book', False):
-            return args.func(args)
+        if args.command == 'pack' and getattr(args, 'against', None) and not getattr(args, 'delta', False):
+            raise WorkbenchError('--against 必须配合 --delta 使用', code='invalid_args', exit_code=2)
         book = Path(args.C).expanduser().resolve()
         if book.is_relative_to(ROOT):
             raise WorkbenchError('请选择 Skill 目录之外的实际作品目录', code='path_in_skill', exit_code=2)

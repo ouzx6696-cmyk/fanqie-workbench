@@ -222,6 +222,14 @@ class PackCompilerTest(unittest.TestCase):
             self.assertIn('已实读同前包', pk6_txt)
             self.assertIn('C004 试航（', pk6_txt)
             self.assertIn('# 第5章 巡航', pk6_txt)
+            # Explicit --against errors: missing file or missing --delta
+            r_ag_miss = run_cli('-C', str(book), 'pack', 'C006', '--delta', '--against', '草稿/不存在.md', '--json')
+            self.assertEqual(r_ag_miss.returncode, 2)
+            self.assertEqual(json.loads(r_ag_miss.stdout)['error']['code'], 'against_not_found')
+
+            r_ag_nodelta = run_cli('-C', str(book), 'pack', 'C006', '--against', '草稿/pack_C005.md', '--json')
+            self.assertEqual(r_ag_nodelta.returncode, 2)
+            self.assertEqual(json.loads(r_ag_nodelta.stdout)['error']['code'], 'invalid_args')
 
 
 if __name__ == '__main__':

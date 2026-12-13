@@ -8,11 +8,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from _helpers import ROOT, run_cli
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 from _wb import parse_raw_txt_chapters  # noqa: E402
+from _wb import project as wb_project  # noqa: E402
+from _wb.fs import WorkbenchError  # noqa: E402
 
 
 class ProjectIOTest(unittest.TestCase):
@@ -183,6 +187,28 @@ class ProjectIOTest(unittest.TestCase):
         )
         self.assertEqual([e['chapter'] for e in parse_raw_txt_chapters(prose_noise)['entries']], [1, 2])
 
+        # Chinese numerals containing 零 must keep exact chapter numbers (101-103, not 110-130)
+        raw_zero = (
+            '第一百零一章 破晓\n今日已是我入门的第三天。\n'
+            '第一百零二章 试剑\n正文一百零二。\n'
+            '第一百零三章 归途\n今日已更两章，求月票\n'
+        )
+        res_zero = parse_raw_txt_chapters(raw_zero, strip_notes=True)
+        self.assertEqual([e['chapter'] for e in res_zero['entries']], [101, 102, 103])
+        self.assertIn('今日已是我入门的第三天', res_zero['entries'][0]['body'])
+        self.assertNotIn('今日已更两章', res_zero['entries'][2]['body'])
+
+        # --on-duplicate suffix text reports suffix split rather than blocked
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '后缀文案书'
+            book.mkdir()
+            raw_dup = book / 'dup.txt'
+            raw_dup.write_text('第1章 甲\n正文甲。\n第1章 乙\n正文乙。\n', encoding='utf-8')
+            r_sfx = run_cli('-C', str(book), 'split', str(raw_dup), '--on-duplicate', 'suffix', '--dry-run')
+            self.assertEqual(r_sfx.returncode, 0, r_sfx.stderr)
+            self.assertIn('重复章号按后缀拆分', r_sfx.stdout)
+            self.assertNotIn('重复章号拦截', r_sfx.stdout)
+
     def test_export_preview_extras_suffix_blocking_overwrite_and_verified(self):
         with tempfile.TemporaryDirectory() as tmp:
             book = Path(tmp) / '完本'
@@ -218,6 +244,29 @@ class ProjectIOTest(unittest.TestCase):
             self.assertEqual(run_cli('-C', str(book), 'export', '--ignore-suffix', '--dry-run', '--json').returncode, 2)
             self.assertEqual(run_cli('-C', str(book), 'export', '--ignore-suffix', '--out', '导出/成稿.txt', '--overwrite').returncode, 0)
             self.assertEqual(run_cli('-C', str(book), 'export', '--ignore-suffix', '--out', '正文/坏导出.txt').returncode, 2)
+
+            # Volume prefaces written by split (卷NN_卷首.md) block export by name
+            (book / '正文/卷01_卷首.md').write_text('# 第一卷\n\n卷首引言。\n', encoding='utf-8')
+            r_vp = run_cli('-C', str(book), 'export', '--ignore-suffix', '--out', '导出/卷首阻断.txt', '--dry-run', '--json')
+            self.assertEqual(r_vp.returncode, 1)
+            self.assertEqual(json.loads(r_vp.stdout)['unexported_volume_prefaces'], ['卷01_卷首.md'])
+            (book / '正文/卷01_卷首.md').unlink()
+
+            # Read-back verification failure quarantines the output file under .bad
+            ns = SimpleNamespace(
+                chapters=None, dir=None, out='导出/核验失败.txt', number_format='arabic',
+                preview=False, dry_run=False, overwrite=False, allow_outside=False,
+                ignore_suffix=True, include_extras=False, no_config=False, json=False,
+            )
+            orig_read = wb_project.read
+            def _corrupt_readback(p: Path) -> str:
+                return '损坏的读回内容\n' if p.name == '核验失败.txt' else orig_read(p)
+            with mock.patch.object(wb_project, 'read', side_effect=_corrupt_readback):
+                with self.assertRaises(WorkbenchError) as cm:
+                    wb_project.cmd_export(book, ns)
+            self.assertEqual(cm.exception.code, 'export_verify_failed')
+            self.assertFalse((book / '导出/核验失败.txt').exists())
+            self.assertTrue((book / '导出/核验失败.txt.bad').is_file())
 
 
 if __name__ == '__main__':

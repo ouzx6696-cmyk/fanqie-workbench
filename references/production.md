@@ -34,5 +34,5 @@
 ## 四、旧稿接管、完本导出与平台合规
 
 - **旧书无损接管**：原件只读不动。核实已发章号 -> `init --stage serial` -> `split <原件.txt> --dry-run` 查编码、卷标与缺重号（默认折叠假空重题，真缺号默认阻断须 `--allow-gaps` 明确接管残本；重号用 `--on-duplicate suffix` 或 `sequential`）-> 填实 `book.yaml` -> 跑 `stats` 与实读首尾反推四卡并锁 `L0`（`published_chapter >= 20` 豁免样段二阶词告警）。仅接管时不擅自续写。
-- **完本纯净导出**：发布后同步 `published_chapter`。先跑 `export --dry-run --json`（存在 `Cxxx_b` 等后缀副章默认阻断防漏导，须人工决断或 `--ignore-suffix`；`--include-extras` 同审楔子番外）；正式 `export` 自动读回核验章数并置 `verified: true`。长篇精修收口将旧版压成单包 ZIP 过 CRC，清理临时文件。
+- **完本纯净导出**：发布后同步 `published_chapter`。先跑 `export --dry-run --json`（存在 `Cxxxb` 等后缀副章默认阻断防漏导，须人工决断或 `--ignore-suffix`；切分产出的 `卷NN_卷首.md` 同样阻断，须先并入该卷首章；`--include-extras` 同审楔子番外）；正式 `export` 自动读回核验章数并置 `verified: true`。长篇精修收口将旧版压成单包 ZIP 过 CRC，清理临时文件。
 - **平台合规**：签约模式、推荐验证期、AI 创作申报与断更限制以作者合同与当期平台官方公告为准，如实申报 AI 创作；**已发章严禁合章、拆章或改号**。

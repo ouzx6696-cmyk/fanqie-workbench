@@ -5,6 +5,7 @@ import datetime as _dt
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,7 @@ def cmd_adopt(book: Path, args) -> int:
 
     cfg = load_book_config(book, disabled=getattr(args, 'no_config', False))
     directory = resolve_chapters_dir(args, cfg)
-    is_default_dir = is_default_chapters_dir(args, cfg, directory)
+    is_default_dir = is_default_chapters_dir(args, cfg, directory, book=book)
     target_dir = assert_writable_chapter_dir(book, directory, cmd_label='adopt ')
     target_file = target_dir / f'{cid(target_n)}.md'
 
@@ -173,17 +174,24 @@ def cmd_adopt(book: Path, args) -> int:
         'blockers': blockers,
     }
 
+    receipt_warning: str | None = None
     if receipt_path is not None and not blocked and not dry_run:
-        atomic_write_text(receipt_path, json.dumps(result, ensure_ascii=False, indent=2) + '\n')
+        try:
+            atomic_write_text(receipt_path, json.dumps(result, ensure_ascii=False, indent=2) + '\n')
+        except OSError as exc:
+            receipt_warning = f'正式章已采用，但回执写入失败（{exc}）：{receipt_path.relative_to(book).as_posix()}'
+    if receipt_warning:
+        result['receipt_warning'] = receipt_warning
 
     if want_json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return int(blocked)
 
     if blocked:
+        track_label = {'hygiene': '卫生', 'mechanical': '机械'}
         print(f'拒绝采用 {cid(target_n)}（命中 {len(blockers)} 项轨 1/机械硬伤，未写入正文）：')
         for b in blockers:
-            print(f'  - [{b["track"]}/{b["code"]}] {b["message"]}')
+            print(f'  - [{track_label.get(b["track"], b["track"])}/{b["code"]}] {b["message"]}')
         return 1
 
     tag = '预演通过' if dry_run else '已原子采用'
@@ -196,4 +204,6 @@ def cmd_adopt(book: Path, args) -> int:
         print('  轨 2 生命力复盘提示（非阻断）：' + '；'.join(v['message'] for v in hyg['vitality_hints']))
     if hyg.get('strict_single_hits'):
         print(f'  终审单处提示：{len(hyg["strict_single_hits"])} 处')
+    if receipt_warning:
+        print(f'  {receipt_warning}', file=sys.stderr)
     return 0

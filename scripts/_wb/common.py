@@ -8,15 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from .fs import (
-    MAX_FILE_BYTES,
-    PROTECTED_BOOK_DIRS,
     ROOT,
     WorkbenchError,
-    clean_invisible,
+    clean_invisible,  # re-exported for split.py
     in_book,
     read,
-    read_with_encoding,
-    resolve_export_dest,
+    read_with_encoding,  # re-exported for split.py
 )
 from .rules import BOOK_CONFIG_KEYS, CHAPTER_WORDS_TOLERANCE, HAN_RUN
 
@@ -92,6 +89,7 @@ def parse_cn_int(token: str) -> int | None:
     total, section, num = 0, 0, 0
     has_num = False
     seen_zero = False
+    zero_before_num = False
     seen_wan = False
     last_unit = 10**9
     for ch in token:
@@ -106,12 +104,14 @@ def parse_cn_int(token: str) -> int | None:
                     return None
                 num = d
                 has_num = True
+                zero_before_num = seen_zero
                 seen_zero = False
         elif ch in _CN_SPECIAL_TENS:
             if 10 >= last_unit or has_num:
                 return None
             section += _CN_SPECIAL_TENS[ch]
             seen_zero = False
+            zero_before_num = False
             last_unit = 10
         elif ch in _CN_UNITS:
             unit = _CN_UNITS[ch]
@@ -121,6 +121,7 @@ def parse_cn_int(token: str) -> int | None:
                 total += (section + num) * unit
                 section, num = 0, 0
                 has_num = False
+                zero_before_num = False
                 seen_wan = True
                 last_unit = 10000
             else:
@@ -135,13 +136,15 @@ def parse_cn_int(token: str) -> int | None:
                 section += num * unit
                 num = 0
                 has_num = False
+                zero_before_num = False
                 last_unit = unit
         else:
             return None
     if seen_zero:
         return None
     # Colloquial omitted trailing unit: 一百五 -> 150, 二千五 -> 2500, 一万五 -> 15000
-    if has_num and last_unit in (100, 1000, 10000):
+    # (never when 零 immediately precedes the trailing digit: 一百零五 -> 105, 一千零一 -> 1001)
+    if has_num and not zero_before_num and last_unit in (100, 1000, 10000):
         num *= last_unit // 10
     return total + section + num
 
@@ -259,11 +262,17 @@ def resolve_chapters_dir(args, cfg: dict[str, Any]) -> str:
     return str(cfg.get('chapters_dir') or '').strip() or '正文'
 
 
-def is_default_chapters_dir(args, cfg: dict[str, Any], directory: str) -> bool:
+def is_default_chapters_dir(args, cfg: dict[str, Any], directory: str, book: Path | None = None) -> bool:
+    """True when no --dir is given, or --dir normalizes to the default chapters directory."""
     if not getattr(args, 'dir', None):
         return True
     default_dir = str(cfg.get('chapters_dir') or '').strip() or '正文'
-    return Path(directory) == Path(default_dir)
+    if book is not None:
+        base = book.resolve()
+        lhs = os.path.normcase(os.path.normpath(str(base / directory)))
+        rhs = os.path.normcase(os.path.normpath(str(base / default_dir)))
+        return lhs == rhs
+    return os.path.normcase(os.path.normpath(directory)) == os.path.normcase(os.path.normpath(default_dir))
 
 
 def chapter_number(path: Path) -> int | None:

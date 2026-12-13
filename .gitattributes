@@ -1,0 +1,2 @@
+# Keep the working tree LF on every platform: tests/test_skill.py rejects CRLF.
+* text=auto eol=lf
