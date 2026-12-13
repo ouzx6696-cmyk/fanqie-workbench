@@ -27,10 +27,12 @@ from _wb import (
     inspect_hygiene,
     parse_raw_txt_chapters,
 )
+from _wb.adopt import cmd_adopt
 from _wb.common import normalize_digits
-from _wb.context import cmd_pack
-from _wb.inspect import cmd_check, cmd_stats
-from _wb.io_ops import cmd_adopt, cmd_export, cmd_init, cmd_split
+from _wb.metrics import cmd_check, cmd_stats
+from _wb.pack import cmd_pack
+from _wb.project import cmd_export, cmd_init
+from _wb.split import cmd_split
 
 __all__ = [
     'AI_COLLAPSED_NAMES',

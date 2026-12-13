@@ -16,6 +16,15 @@ BOOK_CONFIG_KEYS = (
     'ignore_names',
 )
 
+HAN_RUN = re.compile(
+    r'[\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002fa1f\U00030000-\U000323af]+'
+)
+AUTHOR_NOTE_RE = re.compile(
+    r'^(?:PS|P\.S\.|ps|作者有话说|作者的话|求(?:月票|推荐票|催更|助力|打赏|好评|书架)|'
+    r'(?:第[一二三四五六七八九十0-9]+更|加更|爆更|今日(?:第|已)|感谢.*?(?:打赏|礼物|助力)))',
+    re.I,
+)
+
 # Track 1: hard hygiene patterns and wordlists (recalibrated against 24 hit novels + S17 4-track stress test)
 FIRST_ORDER_PATTERNS = (
     r'指节(?:微微|都|已经)?(?:发白|泛白)',
@@ -163,7 +172,6 @@ HYGIENE_CODES = (
 VITALITY_CODES = (
     'para_thick',
     'colloq_dehydration',
-    'modal_flat',
     'semi_classical_hardening',
     'low_dialogue_share',
     'dash_overuse',
@@ -190,7 +198,6 @@ VITALITY_AVG_PARA_WIDE = 52.0
 VITALITY_WIDE_GE80_AVG_MIN = 42.0
 VITALITY_WIDE_GE80_PCT = 14.0
 VITALITY_STRUCT_MIN = 25.0
-VITALITY_MODAL_MIN = 0.0  # Disabled per-chapter (fighting/action chapters naturally have 0); kept for drift
 VITALITY_SEMI_MAX_MODERN = 15.0
 VITALITY_SEMI_MAX_DEFAULT = 40.0
 VITALITY_SEMI_MAX_ARCHAIC = 80.0
@@ -222,7 +229,6 @@ SEAM_TIME_JUMP_MIN_RUN = 3
 DRIFT_AVG_PARA_MIN_FAST = 30.0
 DRIFT_AVG_PARA_MIN_MID = 35.0
 DRIFT_AVG_PARA_MIN_WIDE = 40.0
-DRIFT_AVG_PARA_MIN = 40.0
 DRIFT_AVG_PARA_DELTA = 5.0
 DRIFT_AVG_PARA_REL_RATIO = 0.20
 DRIFT_REL_RISE_RATIO = 0.40

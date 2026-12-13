@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Audit, metrics, seams, voice baseline, drift radar, library health, and merge-dirs tests."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from _helpers import ROOT, run_cli
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+from _wb import ALL_DIAGNOSTIC_CODES, inspect_hygiene  # noqa: E402
+
+
+class AuditAndMetricsTest(unittest.TestCase):
+    def test_mechanical_italics_multi_paragraph_quotes_and_fourth_wall_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '机械与第四面墙书'
+            (book / '正文').mkdir(parents=True)
+            (book / '正文/C001.md').write_text(
+                '# 第1章 纸条\n\n他抖开雨衣兜里的湿纸条。\n\n*别跳窗，原件在他包里。*\n', encoding='utf-8'
+            )
+            (book / '正文/C002.md').write_text(
+                '# 第2章 账房\n\n他在草稿纸上算了笔账，2 * 3 * 4 刚好二十四两。\n\n* * *\n\n后院铁门推开了。\n',
+                encoding='utf-8',
+            )
+            (book / '正文/C003.md').write_text(
+                '# 第3章 多段话\n\n“第一段话还没说完；\n\n中间这段继续补充条件。\n\n最后一段才把引号收住。”\n\n他把铁牌拍在桌上。\n',
+                encoding='utf-8',
+            )
+            rc = run_cli('-C', str(book), 'check', 'C001-C003', '--json')
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            ch = {c['cid']: c for c in json.loads(rc.stdout)['chapters']}
+            self.assertEqual([h['type'] for h in ch['C001']['hints']], ['markdown_leak'])
+            self.assertEqual(ch['C002']['hints'], [])
+            self.assertEqual(ch['C003']['hints'], [])
+
+        # Cxxx engineering chapter-ID leaks caught; in-world codes & regulations exempt
+        for leaked in (
+            '他打开C017那格柜门，发现封签号和C004记下的那串数字完全对得上。',
+            '详见C1005里的线索，别忘回收。',
+            '这处细节（C004）早就埋好了。',
+            '关于c004的伏笔终于揭晓。',
+            'C004中他提到过这件事。',
+            '他从帆布腰包里掏出 C001 诊所里崩断的那半截锈钢锯。',
+        ):
+            h = inspect_hygiene(f'# 第3章 核对\n\n{leaked}\n', rhythm_mode='steady', genre='悬疑')
+            self.assertIn('fourth_wall', [x['code'] for x in h['issues']], leaked)
+        for safe in (
+            '他走到C017那格柜门前，又回C017拿了钥匙，指示灯一直亮着。',
+            '他在储物柜C017里写了一行字，又觉得C130里说不定有降落伞。',
+            '胡奎念起《极光城巡夜司外城考核暂行条例》第三章到第七章，又重读了第三章第一条。老周目玩家压根没听。',
+        ):
+            h = inspect_hygiene(f'# 第3章 核对\n\n{safe}\n', rhythm_mode='steady', genre='都市高武')
+            self.assertNotIn('fourth_wall', [x['code'] for x in h['issues']], safe)
+            self.assertNotIn('ai_collapsed_name', [x['code'] for x in h['issues']], safe)
+
+    def test_dual_track_codes_strict_single_codes_filter_register_and_chapter_words(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '双轨审计书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+            (book / 'book.yaml').write_text(
+                'title: 口径测试\ngenre: 都市\nrhythm: fast\nchapter_words: 400-700\nchapters_dir: 正文\nignore_names: 老周\n',
+                encoding='utf-8',
+            )
+            # 1) Corner quotes, straight quotes, punct-only dialogue lines, paired dash across quotes, 建国路 safe
+            (book / '正文/C001.md').write_text(
+                '# 第1章 分母与引号\n\n'
+                '这是第一段五十来字的正常叙述正文，走在建国路上买早饭，谁也没有搭腔。\n\n'
+                '“……”\n\n“——”\n\n“？”\n\n'
+                '“你先把门——” / “——先听我说完。”\n\n'
+                '「岂敢违抗？我这就去办呀！」\n\n'
+                '"直引号对话也能识别。"\n\n'
+                + ('他在铺子前头整理货架，把今天要卖的杂粮袋子一一摆正，顺手擦掉柜台木板上的灰尘。\n\n' * 12),
+                encoding='utf-8',
+            )
+            r1 = run_cli('-C', str(book), 'check', 'C001', '--hygiene', '--strict', '--json')
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            d1 = json.loads(r1.stdout)
+            h1 = d1['chapters'][0]['hygiene']
+            self.assertEqual(h1['issues'], [])
+            self.assertLessEqual(h1['rhythm']['dialogue_para_pct'], 100.0)
+            self.assertEqual(h1['rhythm']['punct_only_dialogue_lines'], 3)
+            self.assertEqual(h1['rhythm']['paired_dash_count'], 0)
+            self.assertEqual(d1['chapters'][0]['hints'], [])
+            for zombie_key in ('questions_per_1k', 'colon_dialogue_pct', 'avg_sent_han', 'short_para_pct', 'long_para_pct'):
+                self.assertNotIn(zombie_key, h1['rhythm'])
+
+            # 2) Title checks + residue + brick wall + 2nd-order + dash_dense + fourth_wall + --codes must NOT weaken --strict
+            brick = '这是一段超过百字的厚砖块生肉正文，写着主角在雨夜里猛地攥着欠条又骤然摁住抽屉，承接上章继续把整条老街的拆迁底细、银行流水、家族恩怨与商铺地契全塞进同一个长段里反复交代——第一夹注——第二夹注——第三夹注——第四夹注。'
+            (book / '正文/C002.md').write_text(
+                '# 第2章 第一卷陆沉归来\n\n他唇角勾起，指节微微发白，喉结微动，眼里闪过一抹冷光。\n\n'
+                + '\n\n'.join([brick] * 5) + '\n',
+                encoding='utf-8',
+            )
+            r2 = run_cli('-C', str(book), 'check', 'C002', '--hygiene', '--strict', '--codes', 'para_thick', '--json')
+            self.assertEqual(r2.returncode, 1)
+            self.assertEqual(json.loads(r2.stdout)['summary']['hygiene_flagged'], 1)
+            self.assertEqual(run_cli('-C', str(book), 'check', 'C002', '--hygiene', '--codes', 'no_such_code', '--json').returncode, 2)
+
+            r2_all = run_cli('-C', str(book), 'check', 'C002', '--hygiene', '--no-config', '--json')
+            t2 = {x['code'] for x in json.loads(r2_all.stdout)['chapters'][0]['hygiene']['issues']}
+            for expected_code in ('first_order_cliche', 'ai_collapsed_name', 'fourth_wall', 'para_brick_wall', 'second_order_density', 'dash_dense'):
+                self.assertIn(expected_code, t2)
+            self.assertTrue(t2.issubset(set(ALL_DIAGNOSTIC_CODES)))
+
+            # 3) --strict-single catches 1-hit cliche/AI tone & *** without blocking default Track-1; requires --hygiene on check
+            (book / '正文/C003.md').write_text(
+                '# 第3章 单处精修\n\n他喉结滚了滚，眼底翻涌着怒意，走到桌边坐下。\n\n***\n\n窗外起风了。\n\n'
+                + ('他在院子里劈了半捆柴火，收进棚里免得淋雨。\n\n' * 80),
+                encoding='utf-8',
+            )
+            r_ss = run_cli('-C', str(book), 'check', 'C003', '--hygiene', '--strict-single', '--json')
+            self.assertEqual(r_ss.returncode, 0, r_ss.stderr)
+            ssd = json.loads(r_ss.stdout)
+            self.assertEqual(ssd['summary']['strict_single_total'], 3)
+            self.assertEqual(ssd['chapters'][0]['hygiene']['issues'], [])
+            self.assertEqual(run_cli('-C', str(book), 'check', 'C003', '--strict-single').returncode, 2)
+
+            # 4) Non-story title exempts fourth_wall; *小满 caught & exempted via --ignore-names 小满
+            (book / '正文/C004.md').write_text(
+                '# 第4章 完本感言\n\n第一卷写完了，宪法第三章也这么写。\n\n赵小满端着饭盒推开门。\n',
+                encoding='utf-8',
+            )
+            r4_s = run_cli('-C', str(book), 'check', 'C004', '--hygiene', '--strict', '--json')
+            self.assertEqual(r4_s.returncode, 1)
+            self.assertEqual({x['code'] for x in json.loads(r4_s.stdout)['chapters'][0]['hygiene']['issues']}, {'ai_collapsed_name'})
+            r4_ok = run_cli('-C', str(book), 'check', 'C004', '--hygiene', '--strict', '--ignore-names', '小满', '--json')
+            self.assertEqual(r4_ok.returncode, 0)
+
+            # 5) Track-2 vitality_hints: --brief shows them, --strict stays exit 0; register=plain overrides archaic genre; excl_overuse & wide >=80%
+            dry_para = '城主入堂审簿，闻言登时复又颔首，岂能皆信，遂令差役旋即封库，微哂未置可否。'
+            (book / '正文/C005.md').write_text('# 第5章 脱水半文言\n\n' + '\n\n'.join([dry_para] * 28) + '\n', encoding='utf-8')
+            (book / 'book.yaml').write_text('genre: 长生修仙\nrhythm: slow\nregister: plain\nchapters_dir: 正文\n', encoding='utf-8')
+            r5 = run_cli('-C', str(book), 'check', 'C005', '--brief', '--hygiene', '--strict', '--json')
+            self.assertEqual(r5.returncode, 0, r5.stderr)
+            d5 = json.loads(r5.stdout)
+            vh5 = {x['code'] for x in d5['chapters'][0]['hygiene']['vitality_hints']}
+            self.assertIn('colloq_dehydration', vh5)
+            self.assertIn('semi_classical_hardening', vh5)
+            self.assertIn('low_dialogue_share', vh5)
+            self.assertTrue(vh5.issubset(set(ALL_DIAGNOSTIC_CODES)))
+
+            excl_text = '# 第1章 假嗨\n\n' + ('他大喊一声太强了！简直不可思议！大家都疯了！\n\n' * 45)
+            self.assertIn('excl_overuse', [x['code'] for x in inspect_hygiene(excl_text, genre='都市')['vitality_hints']])
+
+            long_p = '城头上的寒风吹得旗帜猎猎作响，守军校尉扶着女墙往下望去，只见护城河对岸灯火连成一片，运粮车队吱呀呀碾过石板桥，车辙里积满了昨夜未融的残雪，远处鼓角声隐隐传来，众人心头都沉甸甸的却无人敢先开口。\n\n'
+            mid_p = '他把油灯拨亮了些，仔细端详着案头那封盖着火漆的密信，心里把各路兵马的粮草账又默算了一遍，越算眉头皱得越紧。\n\n'
+            short_p = '“来人了，快把火把压低些，别让对岸的哨兵瞧见咱们的动静。”他低声说了一句。\n\n'
+            h_wide = inspect_hygiene('# 第1章 宽档\n\n' + long_p * 5 + mid_p * 10 + short_p * 10, rhythm_mode='steady', genre='历史')
+            self.assertEqual(h_wide['issues'], [])
+            self.assertIn('para_thick', [x['code'] for x in h_wide['vitality_hints']])
+
+    def test_seams_voice_baseline_milestones_and_merge_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '接缝声线书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+            ch_body = (
+                '他把茶杯往桌上一墩，斜眼瞧着门口那个穿灰夹克的瘦子，心里盘算着今天这笔账怎么算才不亏。\n\n'
+                '“你来得倒巧，我刚准备关门呢。”\n\n'
+                '“别装了，上次那批货的尾款今天必须清了。”\n\n'
+                '偏偏这时候后院铁门吱呀响了一声，大黄狗摇着尾巴窜出来，叼着一只破胶鞋就往瘦子裤脚蹭。\n\n'
+                '“哎哟喂，你这狗怎么还认熟人呐！”\n\n'
+            ) * 10
+            for i in range(1, 4):
+                (book / f'正文/C{i:03d}.md').write_text(f'# 第{i}章 铺垫{i}\n\n{ch_body}', encoding='utf-8')
+            self.assertIsNone(json.loads(run_cli('-C', str(book), 'stats', '--json').stdout)['voice_baseline'])
+
+            (book / '正文/C004.md').write_text(f'# 第4章 铺垫4\n\n{ch_body}', encoding='utf-8')
+            st4 = json.loads(run_cli('-C', str(book), 'stats', '--json').stdout)
+            self.assertEqual(st4['voice_baseline']['window_chapters'], 4)
+
+            for i in range(5, 12):
+                (book / f'正文/C{i:03d}.md').write_text(f'# 第{i}章 铺垫{i}\n\n{ch_body}', encoding='utf-8')
+            st11 = json.loads(run_cli('-C', str(book), 'stats', '--json').stdout)
+            self.assertEqual(st11['voice_baseline']['window_chapters'], 10)
+            self.assertTrue(st11['milestones']['crossed_10k_cid'])
+            self.assertEqual(run_cli('-C', str(book), 'stats', 'C001-C002', '--published', '1').returncode, 2)
+
+            # Seams: consecutive time jump + template ending + ending_ai_cliche + seam_echo + compact summary
+            sbook = Path(tmp) / '接缝检测书'
+            (sbook / '正文').mkdir(parents=True)
+            (sbook / '正文/C001.md').write_text('# 第1章 甲\n\n次日清晨，他推门走出客栈。\n\n一切才刚刚开始。\n', encoding='utf-8')
+            (sbook / '正文/C002.md').write_text('# 第2章 乙\n\n三天后，城门外的告示换了新纸。\n\n他把那块生锈的铁牌重重拍在红木茶桌上发出闷响。\n', encoding='utf-8')
+            (sbook / '正文/C003.md').write_text('# 第3章 丙\n\n转眼又是半月，河面结了薄冰。\n\n他把那块生锈的铁牌重重拍在红木茶桌上发出闷响，众人惊起。\n\n十几里外的沈大人，此时还一无所知。\n', encoding='utf-8')
+            r_sm = run_cli('-C', str(sbook), 'check', '--seams', '--summary-only', '--json')
+            d_sm = json.loads(r_sm.stdout)
+            self.assertIn('seam_count', d_sm)
+            self.assertNotIn('seams', d_sm)
+            kinds = {x['kind'] for x in d_sm['seam_hints']}
+            for k in ('consecutive_time_jump', 'template_ending', 'ending_ai_cliche'):
+                self.assertIn(k, kinds)
+
+            # --merge-dirs conflict, deduplication, span filter, and --dir mutual exclusion
+            (book / '草稿/a1').mkdir(parents=True)
+            (book / '草稿/a2').mkdir(parents=True)
+            (book / '草稿/a1/C010.md').write_text('# 第10章 甲\n\n推门入室。\n', encoding='utf-8')
+            (book / '草稿/a2/C010.md').write_text('# 第10章 冲突\n\n重号。\n', encoding='utf-8')
+            (book / '草稿/a2/C011.md').write_text('# 第11章 乙\n\n灯火通明。\n', encoding='utf-8')
+            self.assertEqual(run_cli('-C', str(book), 'check', '--dir', '正文', '--merge-dirs', '草稿/a1').returncode, 2)
+            self.assertEqual(run_cli('-C', str(book), 'check', 'C011-C011', '--merge-dirs', '草稿/a1', '草稿/a2').returncode, 0)
+            self.assertEqual(run_cli('-C', str(book), 'check', '--merge-dirs', '草稿/a1', '草稿/a1', '--json').returncode, 0)
+            rm = run_cli('-C', str(book), 'check', '--merge-dirs', '草稿/a1', '草稿/a2', '--json')
+            self.assertEqual(rm.returncode, 1)
+            self.assertEqual(json.loads(rm.stdout)['summary']['duplicate_files']['C010'], ['草稿/a1/C010.md', '草稿/a2/C010.md'])
+
+    def test_drift_trend_all_flags_warm_guard_and_library_health(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+
+            # 1) Relative bloat + bimodal + emotional coldness
+            b_rel = tmp_p / 'rel_bimodal_cold'
+            (b_rel / '正文').mkdir(parents=True)
+            (b_rel / 'book.yaml').write_text('title: 测试\ngenre: 悬疑脑洞\nrhythm: fast\n', encoding='utf-8')
+            p_short15 = '老李推门进屋把杯子搁在桌上。'
+            p_mid25 = '老李沿着走廊往尽头走，皮鞋踩过积水留下两行湿脚印。'
+            p_long105 = (
+                '巷口那盏昏黄路灯底下站着个穿灰布雨衣的矮个子男人，手里攥着半截没点着的纸卷，'
+                '眼神一直盯着对街二楼那扇拉着半截绿布帘子的小木窗，仿佛里头正有一双眼睛顺着门缝往街角瞄过来似的，过了好一会儿才慢吞吞转过身去。'
+            )
+            for idx in range(1, 11):
+                body = (
+                    '\n\n'.join([p_short15] * 60 + ['“人呢？”老李问。'] * 10)
+                    if idx <= 3
+                    else '\n\n'.join(['老李抬头。'] * 34 + [p_mid25] * 26 + [p_long105] * 14)
+                )
+                (b_rel / f'正文/C{idx:03d}.md').write_text(f'# 第{idx}章 节{idx}\n\n{body}\n', encoding='utf-8')
+            flags_rel = set(json.loads(run_cli('-C', str(b_rel), 'check', '--hygiene', '--summary-only', '--json').stdout)['summary']['drift_trend']['flags'])
+            self.assertTrue({'段长膨胀', '两极段长畸变', '情绪发冷'}.issubset(flags_rel), flags_rel)
+
+            # 2) High exclamation heat protects passionate prose from '情绪发冷'
+            b_warm = tmp_p / 'warm_excl'
+            (b_warm / '正文').mkdir(parents=True)
+            (b_warm / 'book.yaml').write_text('title: 热血\ngenre: 历史古代\nrhythm: steady\n', encoding='utf-8')
+            for idx in range(1, 11):
+                ln = '“好啊！真有你的！这账咱今天非算清不可！”老裴拍案大笑，眼里亮得很。' if idx <= 3 else '“开门！把账本交出来！谁敢拦我！”陈锋一脚踹开木门，声震屋瓦！'
+                (b_warm / f'正文/C{idx:03d}.md').write_text(f'# 第{idx}章 争锋{idx}\n\n' + '\n\n'.join([ln] * 40) + '\n', encoding='utf-8')
+            self.assertNotIn('情绪发冷', json.loads(run_cli('-C', str(b_warm), 'check', '--hygiene', '--summary-only', '--json').stdout)['summary']['drift_trend']['flags'])
+
+            # 3) Flat rhythm triggers '节奏板结'; U-shape captures peak window; healthy book stays []
+            b_flat = tmp_p / 'flat_book'
+            (b_flat / '正文').mkdir(parents=True)
+            flat_p = '他沿着站台边缘走了一圈，摸出半包烟点上火，靠在生锈的铁栏杆边等夜班车。'
+            for idx in range(1, 7):
+                (b_flat / f'正文/C{idx:03d}.md').write_text(f'# 第{idx}章 切菜{idx}\n\n' + '\n\n'.join([flat_p] * 35) + '\n', encoding='utf-8')
+            self.assertIn('节奏板结', json.loads(run_cli('-C', str(b_flat), 'check', '--hygiene', '--summary-only', '--json').stdout)['summary']['drift_trend']['flags'])
+
+            b_u = tmp_p / 'u_book'
+            (b_u / '正文').mkdir(parents=True)
+            sp = '他拉开门看了一眼，人没在，桌上留着一张字条。'
+            lp = '外头下起雨来，陈强拎起麻袋走到院门口把铁栓挂上，回头又瞧了眼灶台上的铜壶，水刚滚开直冒白气。'
+            for idx in (1, 2, 5, 6):
+                (b_u / f'正文/C{idx:03d}.md').write_text(f'# 第{idx}章 短\n\n' + '\n\n'.join([sp] * 85) + '\n', encoding='utf-8')
+            for idx in (3, 4):
+                (b_u / f'正文/C{idx:03d}.md').write_text(f'# 第{idx}章 长\n\n' + '\n\n'.join([lp] * 45) + '\n', encoding='utf-8')
+            dt_u = json.loads(run_cli('-C', str(b_u), 'check', '--hygiene', '--summary-only', '--json').stdout)['summary']['drift_trend']
+            self.assertGreater(dt_u['max_window_avg_para'], dt_u['avg_para_han'][1] + 5.0)
+
+            # 4) Library health entropy thresholds + placeholder/comment filtering
+            b_lh = tmp_p / 'lh_book'
+            self.assertEqual(run_cli('-C', str(b_lh), 'init', '--stage', 'serial', '--json').returncode, 0)
+            (b_lh / '正文/C001.md').write_text('# 第1章 一\n\n正文一句。\n', encoding='utf-8')
+            rules_md = '\n'.join(f'### 规则{i}\n- 条件：测试{i}。' for i in range(1, 28))
+            (b_lh / '设定/作品设定.md').write_text('# 设定\n\n## 规则与势力\n' + rules_md + '\n', encoding='utf-8')
+            (b_lh / '设定/人物.md').write_text(
+                '# 人物\n\n## 核心人物\n### 甲\n- 立场：活跃。\n\n## 归档与退场人物\n'
+                '| 姓名与称呼 | 退场 | 关系 |\n|---|---|---|\n| - | - | - |\n| 屠三斤 | C002退场 | 旧账 |\n',
+                encoding='utf-8',
+            )
+            (b_lh / '记忆/状态账.md').write_text('# 状态\n\n## 本幕热态\n<!-- 注释行不计入 -->\n- 截至章号：C001\n', encoding='utf-8')
+            lh = json.loads(run_cli('-C', str(b_lh), 'stats', '--json').stdout)['library_health']
+            self.assertEqual((lh['active_rules'], lh['active_cast'], lh['archived_cast'], lh['hot_state_lines']), (27, 1, 1, 1))
+            self.assertIn('规则膨胀', lh['flags'])
+
+
+if __name__ == '__main__':
+    unittest.main()

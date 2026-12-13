@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Core primitives tests: Chinese numerals, book.yaml edge cases, chapter scan, fs guards, and CLI exit/JSON contracts."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from _helpers import ROOT, run_cli
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+from _wb import WorkbenchError, load_book_config, parse_cn_int  # noqa: E402
+from _wb.fs import assert_no_symlink, atomic_write_text, resolve_drafts_dest  # noqa: E402
+
+
+class CorePrimitivesTest(unittest.TestCase):
+    def test_parse_cn_int_valid_colloquial_and_invalid_forms(self):
+        cases = [
+            ('12', 12), ('十', 10), ('十一', 11), ('一百十一', 111),
+            ('一千零十二', 1012), ('一万零二十', 10020), ('二零二六', 2026),
+            ('一百五', 150), ('一百一', 110), ('廿一', 21), ('卅二', 32),
+            ('壹拾贰', 12), ('２３', 23),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(parse_cn_int(raw), expected, raw)
+        for bad in ('', '一二十', '十十', '零十', '二百三百', '二千零', '万', '²', '2²'):
+            self.assertIsNone(parse_cn_int(bad), f'Should reject invalid numeral: {bad}')
+
+    def test_book_yaml_indented_nested_unicode_and_bracket_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '配置边界书'
+            book.mkdir()
+            (book / 'book.yaml').write_text(
+                'title:\n'
+                '  rhythm: steady\n'
+                'genre: 悬疑\n'
+                'extra:\n'
+                '  rhythm: fast\n'
+                '---\n'
+                '  ignore_names: [老周, 沉]\n',
+                encoding='utf-8',
+            )
+            cfg1 = load_book_config(book)
+            self.assertEqual(cfg1.get('rhythm'), 'steady')
+            self.assertEqual(cfg1.get('ignore_names'), '[老周, 沉]')
+
+            (book / 'book.yaml').write_text(
+                '  title: ""\n'
+                '  extra:\n'
+                '    rhythm: fast\n'
+                '  rhythm: steady\n'
+                'genre: 悬疑\n'
+                'published_chapter: C005\n',
+                encoding='utf-8',
+            )
+            cfg2 = load_book_config(book)
+            self.assertEqual(cfg2.get('rhythm'), 'steady')
+            self.assertEqual(cfg2.get('published_chapter'), 5)
+
+            # Unicode superscript scalar must not raise ValueError
+            (book / 'book.yaml').write_text('title: ²\nchapters_dir: 正文\n', encoding='utf-8')
+            self.assertEqual(load_book_config(book).get('title'), '²')
+
+    def test_fs_atomic_write_drafts_dest_and_symlink_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '安全原语书'
+            (book / '草稿').mkdir(parents=True)
+            (book / '设定').mkdir()
+            dest = resolve_drafts_dest(book, '草稿/pack_C001.md', label='装包')
+            atomic_write_text(dest, '第一行\r\n第二行\r\n')
+            self.assertEqual(dest.read_bytes(), '第一行\n第二行\n'.encode('utf-8'))
+
+            with self.assertRaises(WorkbenchError) as cm:
+                resolve_drafts_dest(book, '设定/bad.md', label='回执', code='invalid_receipt_path')
+            self.assertEqual(cm.exception.code, 'invalid_receipt_path')
+
+            sym = book / '草稿/link.md'
+            try:
+                os.symlink(book / '设定', sym)
+            except OSError:
+                pass
+            else:
+                with self.assertRaises(WorkbenchError) as cm2:
+                    assert_no_symlink(book, '草稿/link.md', action='写入')
+                self.assertEqual(cm2.exception.code, 'symlink_blocked')
+
+    def test_scan_non_chapter_filtering_heading_mismatch_and_json_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '扫描与退出码书'
+            (book / '正文').mkdir(parents=True)
+            (book / '正文/C001.md').write_text(
+                '第1章 我们是假面小……\n\nC3 货架上摆着工具。\n……\n※\n----------------------------------------\n',
+                encoding='utf-8',
+            )
+            (book / '正文/C002.md').write_text('# 第7章 错号标题\n\n正文二〇二六。\n', encoding='utf-8')
+            (book / '正文/C003.md').write_text('第3章里他死了。\n\n后续正文。\n', encoding='utf-8')
+            # Non-chapter files must be ignored safely
+            (book / '正文/2026-12-10 日记.md').write_text('日记。\n', encoding='utf-8')
+            (book / '正文/1.5 修订.md').write_text('修订。\n', encoding='utf-8')
+            (book / '正文/001-旧版.md').write_text('旧版。\n', encoding='utf-8')
+            (book / '正文/C000.md').write_text('楔子。\n', encoding='utf-8')
+
+            rc = run_cli('-C', str(book), 'check', '--json')
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            cd = json.loads(rc.stdout)
+            self.assertEqual(cd['summary']['chapter_count'], 3)
+            self.assertLess(cd['chapters'][0]['fanqie'], 25)
+            self.assertIn('heading_number_mismatch', {h['type'] for h in cd['chapters'][1]['hints']})
+
+            # JSON error output on argparse failure & invalid flag combinations
+            r_arg = run_cli('-C', str(book), 'check', '--limit', '0', '--json')
+            self.assertEqual(r_arg.returncode, 2)
+            self.assertEqual(json.loads(r_arg.stdout)['error']['code'], 'invalid_args')
+
+            r_st = run_cli('-C', str(book), 'check', '--strict', '--json')
+            self.assertEqual(r_st.returncode, 2)
+            self.assertEqual(json.loads(r_st.stdout)['error']['code'], 'invalid_args')
+
+            # Single-directory duplicate chapter returns exit 1 + JSON error
+            (book / '正文/第1章.md').write_text('# 第1章 乙\n\n正文。\n', encoding='utf-8')
+            r_dup = run_cli('-C', str(book), 'check', '--json')
+            self.assertEqual(r_dup.returncode, 1)
+            self.assertEqual(json.loads(r_dup.stdout)['error']['code'], 'duplicate_chapter')
+            (book / '正文/第1章.md').unlink()
+
+            # Empty chapter causes stats to exit 1
+            (book / '正文/C004.md').write_text('# 第4章 空稿\n\n', encoding='utf-8')
+            r_em = run_cli('-C', str(book), 'stats', '--json')
+            self.assertEqual(r_em.returncode, 1)
+            self.assertEqual(json.loads(r_em.stdout)['empty_chapters'], [4])
+
+
+if __name__ == '__main__':
+    unittest.main()

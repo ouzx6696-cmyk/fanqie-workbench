@@ -1,6 +1,6 @@
 interface:
   display_name: "番茄工作台"
-  short_description: "中文长篇网文创作、审改与百万字连载操作系统 v6.3：长程防漂移与书库清熵、pack --delta 增量装包、adopt 原子过门与 16 诊断码 CLI 闭环"
+  short_description: "中文长篇网文创作、审改与百万字连载操作系统 v6.5：六核最小加载、真爆款呼吸弹性、防剧透增量 pack、adopt 原子过门与 15 诊断码 CLI 闭环"
   default_prompt: "使用 $fanqie-workbench，按 SKILL.md 最小加载入口进入对应角色态，配合 workbench.py 完成首章起笔、长篇连载、按诊断码精修与成稿导出。"
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"

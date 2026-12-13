@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V6.3 skill architecture contract suite: 6-module topology, budgets, Code-ID loop, schema, examples, LF, stdlib."""
+"""Skill architecture contract suite: 6-core topology, tightened budgets, 15-code loop, schema, examples, LF, stdlib."""
 from __future__ import annotations
 
 import ast
@@ -61,7 +61,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('不用于', top.get('description', ''))
         self.assertEqual(meta.get('version'), workbench.VERSION)
         self.assertLessEqual(len(skill_text.splitlines()), 65)
-        self.assertLessEqual(len(skill_text), 3200, f'SKILL.md len={len(skill_text)}')
+        self.assertLessEqual(len(skill_text), 2800, f'SKILL.md len={len(skill_text)}')
         self.assertIsNone(re.search(r'</?[a-zA-Z_][a-zA-Z0-9_-]*\b[^>]*>', body))
         self.assertNotIn('—', skill_text)
         self.assertNotIn('–', skill_text)
@@ -115,7 +115,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('禁反转前抢跑推理复盘', texts['base.md'])
         self.assertIn('允配角粗粝留白', texts['base.md'])
         self.assertIn('手机屏轻盈分段', texts['base.md'])
-        self.assertIn('极简红线与反机检盲区 5 项人工快核', texts['base.md'])
+        self.assertIn('极简红线与落稿 5 项人工快核', texts['base.md'])
         self.assertIn('清晰度与主轴在场', texts['base.md'])
         self.assertIn('百章纵向复利与清熵法则', texts['plan.md'])
         self.assertIn('adopt', texts['production.md'])
@@ -126,7 +126,7 @@ class SkillContractTest(unittest.TestCase):
         neg_re = re.compile(r'禁|严禁|忌|切忌|绝不|不得|不要|不可|不许|不准|防|避开|绕开|删|砍|杜绝|剥离|零容忍|拦截')
         base_sents = [s for s in re.split(r'[。；\n]', texts['base.md']) if len(s.strip()) > 6]
         neg_ratio = sum(1 for s in base_sents if neg_re.search(s)) / max(len(base_sents), 1)
-        self.assertLess(neg_ratio, 0.20, f'base.md negative sentence ratio too high: {neg_ratio:.2%}')
+        self.assertLess(neg_ratio, 0.16, f'base.md negative sentence ratio too high: {neg_ratio:.2%}')
         self.assertIn('先找一双眼睛', texts['opening.md'])
         self.assertIn('最晚一刻', texts['opening.md'])
         self.assertIn('直球脑洞段子开', texts['opening.md'])
@@ -149,6 +149,8 @@ class SkillContractTest(unittest.TestCase):
     def test_code_id_loop_and_rules_ssot(self):
         base_txt = (ROOT / 'references/base.md').read_text(encoding='utf-8')
         edit_txt = (ROOT / 'references/edit.md').read_text(encoding='utf-8')
+        self.assertEqual(len(wb_rules.ALL_DIAGNOSTIC_CODES), 15)
+        self.assertNotIn('modal_flat', wb_rules.ALL_DIAGNOSTIC_CODES)
         for code in wb_rules.ALL_DIAGNOSTIC_CODES:
             self.assertIn(f'`{code}`', edit_txt, f'Diagnostic code missing from edit.md: {code}')
 
