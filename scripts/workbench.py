@@ -125,7 +125,7 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
 
     s_init = sub.add_parser('init', help='渐进初始化作品骨架（严格非覆写，保留已有文件）')
     s_init.set_defaults(func=cmd_init, _create_book=True)
-    s_init.add_argument('--stage', choices=['seed', 'serial'], default='seed', help='seed（立项三件套）或 serial（完整连载态）')
+    s_init.add_argument('--stage', choices=['seed', 'serial'], default='seed', help='seed（立项骨架）或 serial（完整连载态）')
     s_init.add_argument('--dry-run', action='store_true', help='仅预演将新建的目录与文件，不写入')
     s_init.add_argument('--json', action='store_true', help='输出结构化 JSON')
 
@@ -169,6 +169,7 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
             s.add_argument('--seams', action='store_true', help='抽取相邻章节去章题直连首尾 2 段（附连章起收同质提示）')
             s.add_argument('--hygiene', action='store_true', help='双轨审计：轨 1 卫生硬红线 + 轨 2 生命力与窗口漂移雷达（输出标准诊断码）')
             s.add_argument('--strict', action='store_true', help='必须配合 --hygiene：命中轨 1 硬红线时返回退出码 1（轨 2 生命力提示仍不阻断）')
+            s.add_argument('--strict-flavor', action='store_true', help='必须配合 --hygiene：命中本书风味契约破味词（flavor_clash）时一并阻断返回退出码 1')
             s.add_argument('--strict-single', action='store_true', help='必须配合 --hygiene：逐行列出单处一阶套话、纯 AI 腔与章中 *** 分隔符（不改变默认拦截门槛）')
             s.add_argument('--ignore-names', default=None, help='逗号分隔的允许姓名白名单（与 book.yaml ignore_names 合并）')
             s.add_argument('--merge-dirs', nargs='+', default=None, help='多幕并行合库前跨目录联合预检')
@@ -190,6 +191,7 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     s_adopt.add_argument('--from', dest='source', required=True, help='书内候选稿相对路径（如 草稿/候选/C037.md）')
     s_adopt.add_argument('--dir', '--chapters-dir', dest='dir', default=None, help='书内目标正文目录（默认读 book.yaml 或 正文）')
     s_adopt.add_argument('--strict-single', action='store_true', help='回执一并检出单处终审提示（不改变轨 1 阻断门槛）')
+    s_adopt.add_argument('--strict-flavor', action='store_true', help='命中本书风味契约破味词（flavor_clash）时一并阻断采用')
     s_adopt.add_argument('--backup-existing', action='store_true', help='若目标章已存在，先备份至 正文/旧版/ 再替换（默认拒绝覆写）')
     s_adopt.add_argument('--receipt', default=None, help='可选将验证与采用 SHA-256 回执写入 草稿/ 下 JSON 文件')
     s_adopt.add_argument('--dry-run', action='store_true', help='仅预演候选验证与 SHA-256 计算，不写入正式章与回执')
@@ -224,6 +226,8 @@ def main(argv=None) -> int:
     try:
         if getattr(args, 'strict', False) and not getattr(args, 'hygiene', False):
             raise WorkbenchError('--strict 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
+        if args.command == 'check' and getattr(args, 'strict_flavor', False) and not getattr(args, 'hygiene', False):
+            raise WorkbenchError('--strict-flavor 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
         if args.command == 'check' and getattr(args, 'strict_single', False) and not getattr(args, 'hygiene', False):
             raise WorkbenchError('--strict-single 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
         if args.command == 'pack' and getattr(args, 'against', None) and not getattr(args, 'delta', False):

@@ -19,19 +19,20 @@ from .common import (
     is_ignored_ai_name,
     split_title_with_num,
 )
+from .flavor import inspect_flavor_clashes
 from .rules import (
     AI_NAME_PATTERN,
     AI_TONE_PATTERNS,
     BARE_CID_LEAK_RE,
+    CARRIER_THRESHOLDS,
     DASH_RE,
     EXCL_RE,
     FIRST_ORDER_PATTERNS,
+    FLAVOR_IMAGERY_RE,
+    FLAVOR_REASON_RE,
+    FLAVOR_SLANG_RE,
     FOURTH_WALL_RE,
     HYGIENE_AI_TONE_PER_1K,
-    HYGIENE_BRICK_AVG_FAST,
-    HYGIENE_BRICK_AVG_WIDE,
-    HYGIENE_BRICK_GE80_PCT,
-    HYGIENE_BRICK_GT100_PCT,
     HYGIENE_FIRST_ORDER_MIN,
     HYGIENE_PAIRED_DASH_MIN,
     HYGIENE_SECOND_ORDER_PER_1K,
@@ -53,18 +54,13 @@ from .rules import (
     STRUCT_COLLOQ_RE,
     SYMMETRIC_CLICHE_RE,
     UI_INTERACTION_RE,
-    VITALITY_AVG_PARA_FAST,
-    VITALITY_AVG_PARA_MID,
-    VITALITY_AVG_PARA_WIDE,
     VITALITY_DASH_MIN_COUNT,
-    VITALITY_DASH_PER_1K,
     VITALITY_DIALOGUE_MIN,
     VITALITY_EXCL_MIN_COUNT,
     VITALITY_EXCL_PER_1K,
     VITALITY_STRUCT_MIN,
-    VITALITY_WIDE_GE80_AVG_MIN,
-    VITALITY_WIDE_GE80_PCT,
-    resolve_rhythm_tier,
+    dash_vitality_limit,
+    resolve_carrier_tier,
     semi_classical_limit,
 )
 
@@ -286,13 +282,16 @@ def inspect_hygiene(
     text: str,
     *,
     ignore_names: set[str] | None = None,
+    carrier: str = '',
     rhythm_mode: str = 'fast',
     genre: str = '',
     register: str = '',
     expected_n: int | None = None,
     strict_single: bool = False,
+    banned_terms: tuple[str, ...] | list[str] = (),
+    exempt_terms: tuple[str, ...] | list[str] = (),
 ) -> dict[str, Any]:
-    """Dual-track deterministic audit emitting canonical diagnostic codes and core vitality metrics."""
+    """Dual-track deterministic audit emitting canonical 16 diagnostic codes, flavor clashes, and observational texture."""
     title, body, offset, _ = split_title_with_num(text, expected_n=expected_n)
     ignored = ignore_names or set()
     is_non_story = bool(title and NON_STORY_TITLE_RE.search(title))
@@ -445,24 +444,34 @@ def inspect_hygiene(
     modal_per_1k = round(len(MODAL_COLLOQ_RE.findall(body)) * 1000.0 / tot_body_han, 2) if tot_body_han else 0.0
     narration_only = _QUOTED_DLG_RE.sub('', body)
     semi_per_10k = round(len(SEMI_CLASSICAL_RE.findall(narration_only)) * 10000.0 / tot_body_han, 1) if tot_body_han else 0.0
+    reason_per_10k = round(len(FLAVOR_REASON_RE.findall(body)) * 10000.0 / tot_body_han, 1) if tot_body_han else 0.0
+    imagery_per_10k = round(len(FLAVOR_IMAGERY_RE.findall(body)) * 10000.0 / tot_body_han, 1) if tot_body_han else 0.0
+    slang_per_10k = round(len(FLAVOR_SLANG_RE.findall(body)) * 10000.0 / tot_body_han, 1) if tot_body_han else 0.0
 
-    # Track 1 (hard hygiene; gates exit code when --strict)
-    rhythm_tier = resolve_rhythm_tier(rhythm_mode, genre)
-    is_wide = rhythm_tier == 'wide'
-    brick_avg_cap = HYGIENE_BRICK_AVG_WIDE if is_wide else HYGIENE_BRICK_AVG_FAST
+    # Track 1 (hard hygiene; gates exit code when --strict) — carrier-decoupled paragraph ceilings
+    carrier_tier = resolve_carrier_tier(carrier, rhythm_mode, genre)
+    ct = CARRIER_THRESHOLDS[carrier_tier]
+    brick_long_han = int(ct['brick_long_han'])
+    brick_long_pct = round(sum(1 for h in para_hans if h > brick_long_han) * 100.0 / p_cnt, 1) if p_cnt else 0.0
     brick_triggered = (
         tot_body_han >= 400
         and p_cnt >= 3
-        and (avg_p > brick_avg_cap or gt100_pct > HYGIENE_BRICK_GT100_PCT or ultra_long_pct > HYGIENE_BRICK_GE80_PCT)
+        and (
+            avg_p > ct['brick_avg']
+            or brick_long_pct > ct['brick_long_pct']
+            or gt100_pct > ct['brick_gt100_pct']
+            or ultra_long_pct > ct['brick_ge80_pct']
+        )
     )
     if brick_triggered:
         issues.append({
             'line': 0,
             'code': 'para_brick_wall',
+            'carrier_tier': carrier_tier,
             'avg_para_han': avg_p,
             'gt100_para_pct': gt100_pct,
             'ultra_long_para_pct': ultra_long_pct,
-            'message': f'极端砖块预警（段均 {avg_p} 字，>100字占 {gt100_pct}%，≥80字占 {ultra_long_pct}%）',
+            'message': f'极端砖块预警（{carrier_tier} 档｜段均 {avg_p} 字，>{brick_long_han}字占 {brick_long_pct}%，>100字占 {gt100_pct}%，≥80字占 {ultra_long_pct}%）',
         })
     if paired_dash_cnt >= HYGIENE_PAIRED_DASH_MIN:
         issues.append({
@@ -472,27 +481,29 @@ def inspect_hygiene(
             'message': f'成对夹注破折号偏密（本章 {paired_dash_cnt} 对；正常对话打断与音效不限）',
         })
 
-    # Track 2 (advisory vitality hints; never blocks exit code)
+    # Track 2 (advisory vitality & per-book flavor hints; never blocks default --strict)
     vitality_hints: list[dict[str, Any]] = []
+    flavor_clashes: list[dict[str, Any]] = []
+    if banned_terms:
+        if title:
+            title_clashes = inspect_flavor_clashes(title, banned_terms, exempt_terms=exempt_terms, start_line=max(1, offset - 1))
+            for tc in title_clashes:
+                tc['message'] = f'章题命中本书破味词「{tc["match"]}」'
+            flavor_clashes.extend(title_clashes)
+        flavor_clashes.extend(inspect_flavor_clashes(body, banned_terms, exempt_terms=exempt_terms, start_line=offset))
+        vitality_hints.extend(flavor_clashes)
+
     semi_cap = semi_classical_limit(genre, register)
+    dash_cap = dash_vitality_limit(genre, register)
     if tot_body_han >= 800:
-        avg_para_warn = (
-            VITALITY_AVG_PARA_WIDE if rhythm_tier == 'wide'
-            else (VITALITY_AVG_PARA_MID if rhythm_tier == 'mid' else VITALITY_AVG_PARA_FAST)
-        )
-        if p_cnt >= 3 and not brick_triggered:
-            if avg_p > avg_para_warn:
-                vitality_hints.append({
-                    'code': 'para_thick',
-                    'value': avg_p,
-                    'message': f'段均偏厚（{avg_p} 字，{rhythm_tier} 档告警线 {int(avg_para_warn)}）',
-                })
-            elif is_wide and avg_p > VITALITY_WIDE_GE80_AVG_MIN and ultra_long_pct > VITALITY_WIDE_GE80_PCT:
-                vitality_hints.append({
-                    'code': 'para_thick',
-                    'value': ultra_long_pct,
-                    'message': f'宽档长段偏密（段均 {avg_p} 字且 ≥80字占 {ultra_long_pct}%，告警线 >{int(VITALITY_WIDE_GE80_AVG_MIN)}字且>{int(VITALITY_WIDE_GE80_PCT)}%）',
-                })
+        rm_low = (rhythm_mode or 'fast').strip().lower()
+        avg_para_warn = ct['thick_avg_fast'] if rm_low == 'fast' else ct['thick_avg_steady']
+        if p_cnt >= 3 and not brick_triggered and avg_p > avg_para_warn:
+            vitality_hints.append({
+                'code': 'para_thick',
+                'value': avg_p,
+                'message': f'段均偏厚（{avg_p} 字，{carrier_tier} 载体告警线 {int(avg_para_warn)}）',
+            })
         if struct_per_1k < VITALITY_STRUCT_MIN:
             vitality_hints.append({
                 'code': 'colloq_dehydration',
@@ -503,7 +514,7 @@ def inspect_hygiene(
             vitality_hints.append({
                 'code': 'semi_classical_hardening',
                 'value': semi_per_10k,
-                'message': f'非对话半文言压词偏高（{semi_per_10k}/万字，当前题材告警线 {int(semi_cap)}）',
+                'message': f'非对话半文言压词偏高（{semi_per_10k}/万字，当前语域告警线 {int(semi_cap)}）',
             })
         if p_cnt >= 10 and interactive_para_pct < VITALITY_DIALOGUE_MIN:
             vitality_hints.append({
@@ -511,12 +522,12 @@ def inspect_hygiene(
                 'value': interactive_para_pct,
                 'message': f'对话/交互段偏少（{interactive_para_pct}%，告警线 {int(VITALITY_DIALOGUE_MIN)}%）',
             })
-        if dash_per_1k > VITALITY_DASH_PER_1K and dash_cnt >= VITALITY_DASH_MIN_COUNT:
+        if dash_per_1k > dash_cap and dash_cnt >= VITALITY_DASH_MIN_COUNT:
             vitality_hints.append({
                 'code': 'dash_overuse',
                 'value': dash_per_1k,
                 'count': dash_cnt,
-                'message': f'破折号偏密（{dash_per_1k}/千字，共 {dash_cnt} 处；告警线 {VITALITY_DASH_PER_1K}/千）',
+                'message': f'破折号偏密（{dash_per_1k}/千字，共 {dash_cnt} 处；告警线 {dash_cap}/千）',
             })
         if excl_per_1k > VITALITY_EXCL_PER_1K and excl_cnt >= VITALITY_EXCL_MIN_COUNT:
             vitality_hints.append({
@@ -527,6 +538,7 @@ def inspect_hygiene(
             })
 
     rhythm = {
+        'carrier_tier': carrier_tier,
         'para_count': p_cnt,
         'avg_para_han': avg_p,
         'para_cv': para_cv,
@@ -541,6 +553,9 @@ def inspect_hygiene(
         'struct_colloq_per_1k': struct_per_1k,
         'modal_colloq_per_1k': modal_per_1k,
         'semi_classical_per_10k': semi_per_10k,
+        'reason_per_10k': reason_per_10k,
+        'imagery_per_10k': imagery_per_10k,
+        'slang_per_10k': slang_per_10k,
         'second_order_count': sec2_total,
         'second_order_per_1k': sec2_per_1k,
         'ai_tone_per_1k': ai_tone_per_1k,
@@ -553,6 +568,7 @@ def inspect_hygiene(
     res_hyg: dict[str, Any] = {
         'issues': issues,
         'vitality_hints': vitality_hints,
+        'flavor_clashes': flavor_clashes,
         'rhythm': rhythm,
         'first_order_matches': fo_unique,
     }

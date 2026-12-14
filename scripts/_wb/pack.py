@@ -23,6 +23,7 @@ from .common import (
     split_markdown_sections,
     split_title,
 )
+from .flavor import lint_flavor_contract, load_flavor_contract, render_flavor_for_pack
 from .fs import atomic_write_text, resolve_drafts_dest, short_sha
 from .metrics import (
     compute_library_health,
@@ -176,7 +177,7 @@ def cmd_pack(book: Path, args) -> int:
         'missing_prev_chapter': [], 'rewrite_spoiler_risk': [], 'missing_characters': [],
         'missing_rules': [], 'missing_foreshadowing': [], 'due_foreshadowing': [],
         'overdue_foreshadowing': [], 'budget_overflow': [], 'sample_hygiene': [],
-        'ai_collapsed_names': [], 'library_entropy': [],
+        'flavor_contract': [], 'ai_collapsed_names': [], 'library_entropy': [],
     }
 
     ch_map: dict[int, Path] = {}
@@ -370,14 +371,18 @@ def cmd_pack(book: Path, args) -> int:
             win_nums = non_empty_prior[-VOICE_BASELINE_WINDOW:]
             voice_baseline = compute_voice_baseline([body_cache[n] for n in win_nums])
 
+    flavor_contract = load_flavor_contract(book)
+    warnings['flavor_contract'] = lint_flavor_contract(flavor_contract)
+    flavor_block = render_flavor_for_pack(flavor_contract, cold_start=cold_start)
+
     voice_baseline_block = ''
     if voice_baseline:
         voice_baseline_block = (
             f'## 声线基准（近{voice_baseline["window_chapters"]}章实测）\n'
-            f'> {format_voice_baseline(voice_baseline)}（近章漂移对照；固定创作基因与原生样段优先）'
+            f'> {format_voice_baseline(voice_baseline)}（近章漂移对照；本书风味契约与原生样段优先）'
         )
     l0_content = '\n\n'.join(
-        x for x in [creative_genes, locked_boundaries, scale_preamble, native_samples, voice_baseline_block] if x
+        x for x in [flavor_block, creative_genes, locked_boundaries, scale_preamble, native_samples, voice_baseline_block] if x
     )
 
     library_health = compute_library_health(book)
@@ -516,11 +521,13 @@ def cmd_pack(book: Path, args) -> int:
         atomic_write_text(dest, prompt_text)
         written_out = dest.relative_to(book).as_posix()
 
-    takeover_pub_hint = total_book_chapters >= 20 and published_ch == 0
+    takeover_pub_hint = total_book_chapters >= TAKEOVER_PUBLISHED_MIN and published_ch == 0
     meta = {
         'title': str(cfg.get('title') or '').strip() or None, 'target': cid(target_n), 'act_start': cid(act_start),
         'has_act_contract': bool(act_outline), 'act_contract_stripped': act_contract_stripped,
         'prose_window': prose_window, 'outline_file': outline_path.relative_to(book).as_posix() if outline_path else None,
+        'has_flavor_contract': flavor_contract.exists,
+        'flavor_banned_count': len(flavor_contract.banned_terms),
         'cold_start': cold_start, 'state_initialized': state_initialized, 'no_prose': no_prose,
         'out': written_out, 'layer_ranges': layer_ranges,
         'included_chapters': [c for _, c, _, _, _ in full_chapters],

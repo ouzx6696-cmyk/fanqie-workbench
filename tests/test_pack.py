@@ -37,6 +37,10 @@ class PackCompilerTest(unittest.TestCase):
             book2 = Path(tmp) / '内置模板书'
             self.assertEqual(run_cli('-C', str(book2), 'init', '--stage', 'serial', '--json').returncode, 0)
             for rel, reps in (
+                ('设定/风味契约.md', [
+                    ('- 进场先看什么（阶层器物 / 天地气机 / 物理尺度 / 市井人情等）：', '- 进场先看什么（阶层器物 / 天地气机 / 物理尺度 / 市井人情等）：冷库铁门与热量损耗。'),
+                    ('- 跨语域破味词：', '- 跨语域破味词：道友、灵脉'),
+                ]),
                 ('设定/作品设定.md', [
                     ('- 读者为哪种感受回来，什么会破坏这种乐趣：', '- 读者为哪种感受回来，什么会破坏这种乐趣：第一人称囤货爽。'),
                     ('- 能力、代价和不能越过的限制：', '- 能力、代价和不能越过的限制：冷库不凭空生粮。'),
@@ -61,6 +65,9 @@ class PackCompilerTest(unittest.TestCase):
             p2 = json.loads(run_cli('-C', str(book2), 'pack', 'C001', '--json').stdout)
             lmap2 = {x['id']: x['content'] for x in p2['layers']}
             self.assertEqual(p2['meta']['warnings'], {})
+            self.assertTrue(p2['meta']['has_flavor_contract'])
+            self.assertEqual(p2['meta']['flavor_banned_count'], 2)
+            self.assertIn('冷库铁门与热量损耗', lmap2['L0_BOOK_CONSTANTS'])
             self.assertIn('第一人称囤货爽', lmap2['L0_BOOK_CONSTANTS'])
             self.assertIn('1 吨钢 = 10 热容', lmap2['L0_BOOK_CONSTANTS'])
             self.assertIn('差 15 吨废钢', lmap2['L1_ACT_STATE'])
@@ -230,6 +237,55 @@ class PackCompilerTest(unittest.TestCase):
             r_ag_nodelta = run_cli('-C', str(book), 'pack', 'C006', '--against', '草稿/pack_C005.md', '--json')
             self.assertEqual(r_ag_nodelta.returncode, 2)
             self.assertEqual(json.loads(r_ag_nodelta.stdout)['error']['code'], 'invalid_args')
+
+    def test_v7_flavor_injection_cold_start_handoff_lint_and_legacy_compat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '风味交棒书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'seed', '--json').returncode, 0)
+            (book / '大纲/全书规划.md').write_text(
+                '# 规划\n\n### 第1幕 起势（C001-C004）\n- 处境：雾夜修表。\n\n### C001\n- 核心主戏：来客递表。\n',
+                encoding='utf-8',
+            )
+            (book / '设定/风味契约.md').write_text(
+                '# 风味契约\n\n## 叙述目光与实物落点\n- 煤气灯与黄铜齿轮。\n\n'
+                '## 破味词禁区\n- 跨语域破味词：老爷子、日内瓦\n\n'
+                '## 冷启动质感锚点\n> 煤气表轻轻一跳，提醒着明早黑麦面包只剩干啃。\n',
+                encoding='utf-8',
+            )
+            # 1) Cold start: flavor core + cold-start anchor injected at front of L0
+            d_cold = json.loads(run_cli('-C', str(book), 'pack', 'C001', '--json').stdout)
+            l0_cold = {x['id']: x['content'] for x in d_cold['layers']}['L0_BOOK_CONSTANTS']
+            self.assertTrue(d_cold['meta']['cold_start'])
+            self.assertTrue(l0_cold.startswith('## 本书风味契约'))
+            self.assertIn('煤气表轻轻一跳', l0_cold)
+            self.assertEqual(d_cold['meta']['flavor_banned_count'], 2)
+
+            # 2) Once native samples lock in bible.md, cold-start anchor automatically retires
+            (book / '设定/作品设定.md').write_text(
+                '# 作品设定\n\n## 创作基因\n- 蒸汽神秘悬疑。\n\n## 原生样段\n\n'
+                '### 切片 1（来源：C001）\n雨点斜打在玻璃橱窗上，亚瑟将黄铜起子放回绒布垫，微笑着问来客需要哪一种麻烦。\n',
+                encoding='utf-8',
+            )
+            d_warm = json.loads(run_cli('-C', str(book), 'pack', 'C001', '--json').stdout)
+            l0_warm = {x['id']: x['content'] for x in d_warm['layers']}['L0_BOOK_CONSTANTS']
+            self.assertFalse(d_warm['meta']['cold_start'])
+            self.assertIn('煤气灯与黄铜齿轮', l0_warm)
+            self.assertNotIn('煤气表轻轻一跳', l0_warm)
+            self.assertIn('已自动交棒折叠', l0_warm)
+
+            # 3) Anti-pattern lint catches positive "多用四字格" while ignoring negative warnings
+            (book / '设定/风味契约.md').write_text(
+                '# 风味契约\n\n## 叙述目光与实物落点\n- 建议多用四字格与宏大形容词堆满气势。\n\n## 破味词禁区\n- 跨语域破味词：卧槽\n',
+                encoding='utf-8',
+            )
+            w_anti = json.loads(run_cli('-C', str(book), 'pack', 'C001', '--json').stdout)['meta']['warnings']
+            self.assertTrue(w_anti.get('flavor_contract'))
+
+            # 4) Legacy v6.x repo without 设定/风味契约.md degrades gracefully with zero errors
+            (book / '设定/风味契约.md').unlink()
+            r_leg = run_cli('-C', str(book), 'pack', 'C001', '--json')
+            self.assertEqual(r_leg.returncode, 0, r_leg.stderr)
+            self.assertFalse(json.loads(r_leg.stdout)['meta']['has_flavor_contract'])
 
 
 if __name__ == '__main__':

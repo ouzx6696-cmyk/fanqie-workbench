@@ -8,17 +8,17 @@ from pathlib import Path
 from typing import Any
 
 from .fs import (
-    ROOT,
+    ROOT,  # re-exported for _wb.__init__ & external callers
     WorkbenchError,
-    clean_invisible,  # re-exported for split.py
+    clean_invisible,  # re-exported for split.py & external callers
     in_book,
     read,
-    read_with_encoding,  # re-exported for split.py
+    read_with_encoding,  # re-exported for split.py & historical research scripts
 )
 from .rules import BOOK_CONFIG_KEYS, CHAPTER_WORDS_TOLERANCE, HAN_RUN
 
-VERSION = '6.5.0'
-SCHEMA_VERSION = '6.5'
+VERSION = '7.0.0'
+SCHEMA_VERSION = '7.0'
 
 _EXTRA_FQ_SPEC = r'\u3001-\u303f\uff01-\uff5e0-9A-Za-z—…·“”‘’「」『』《》〈〉【】（）().,!?;:\-\'"'
 EXTRA_FQ_RUN = re.compile(rf'[{_EXTRA_FQ_SPEC}]+')

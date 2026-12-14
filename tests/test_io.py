@@ -29,7 +29,10 @@ class ProjectIOTest(unittest.TestCase):
 
             r_seed = run_cli('-C', str(book), 'init', '--stage', 'seed', '--json')
             self.assertEqual(r_seed.returncode, 0, r_seed.stderr)
-            self.assertEqual(set(json.loads(r_seed.stdout)['created_files']), {'book.yaml', '设定/作品设定.md', '设定/人物.md', '大纲/全书规划.md'})
+            self.assertEqual(
+                set(json.loads(r_seed.stdout)['created_files']),
+                {'book.yaml', '设定/风味契约.md', '设定/作品设定.md', '设定/人物.md', '大纲/全书规划.md'},
+            )
 
             bible = book / '设定/作品设定.md'
             bible.write_text('# 自定义设定\n', encoding='utf-8')

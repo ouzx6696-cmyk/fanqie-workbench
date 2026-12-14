@@ -30,16 +30,15 @@ from .common import (
     split_markdown_sections,
     split_title,
 )
+from .flavor import load_flavor_contract
 from .rules import (
     ALL_DIAGNOSTIC_CODES,
     ARCHIVED_CAST_H2_TITLES,
+    CARRIER_THRESHOLDS,
     CHAPTER_SHORT_HINT_FANQIE,
     CROSS_CLICHE_MIN_CHAPTERS,
     CROSS_CLICHE_WINDOW,
     DRIFT_AVG_PARA_DELTA,
-    DRIFT_AVG_PARA_MIN_FAST,
-    DRIFT_AVG_PARA_MIN_MID,
-    DRIFT_AVG_PARA_MIN_WIDE,
     DRIFT_AVG_PARA_REL_RATIO,
     DRIFT_BIMODAL_CV_MIN,
     DRIFT_BIMODAL_GE80_MIN,
@@ -56,13 +55,13 @@ from .rules import (
     DRIFT_FLAT_MIN_CHAPTERS,
     DRIFT_MODAL_DELTA,
     DRIFT_MODAL_MAX,
-    DRIFT_REL_FLOOR_FAST,
-    DRIFT_REL_FLOOR_MID,
-    DRIFT_REL_FLOOR_WIDE,
     DRIFT_REL_RISE_RATIO,
     DRIFT_STRUCT_DELTA,
     DRIFT_STRUCT_MAX,
     EXCL_RE,
+    FLAVOR_IMAGERY_RE,
+    FLAVOR_REASON_RE,
+    FLAVOR_SLANG_RE,
     LIBRARY_MAX_ACTIVE_CAST,
     LIBRARY_MAX_ACTIVE_RULES,
     LIBRARY_MAX_HOT_STATE_LINES,
@@ -75,13 +74,15 @@ from .rules import (
     VOICE_BASELINE_MIN_CHAPTERS,
     VOICE_BASELINE_MIN_HAN,
     VOICE_BASELINE_WINDOW,
-    resolve_rhythm_tier,
+    expects_warm_heat,
+    resolve_carrier_tier,
 )
 
 
 def compute_voice_baseline(bodies: list[str]) -> dict[str, Any] | None:
-    """Compute a deterministic 1-line voice fingerprint from recent chapter bodies."""
+    """Compute a deterministic 1-line voice + flavor fingerprint from recent chapter bodies."""
     tot_han = p_cnt = ge80_cnt = le15_cnt = dlg_cnt = bare_dlg_cnt = excl_cnt = struct_cnt = 0
+    reason_cnt = imagery_cnt = slang_cnt = 0
     valid_chapters = 0
     all_plens: list[int] = []
     for body in bodies:
@@ -105,6 +106,9 @@ def compute_voice_baseline(bodies: list[str]) -> dict[str, Any] | None:
         tot_han += ch_han
         excl_cnt += len(EXCL_RE.findall(body))
         struct_cnt += len(STRUCT_COLLOQ_RE.findall(body))
+        reason_cnt += len(FLAVOR_REASON_RE.findall(body))
+        imagery_cnt += len(FLAVOR_IMAGERY_RE.findall(body))
+        slang_cnt += len(FLAVOR_SLANG_RE.findall(body))
     if valid_chapters < VOICE_BASELINE_MIN_CHAPTERS or p_cnt == 0 or tot_han < VOICE_BASELINE_MIN_HAN:
         return None
     return {
@@ -117,6 +121,9 @@ def compute_voice_baseline(bodies: list[str]) -> dict[str, Any] | None:
         'bare_dialogue_pct': round(bare_dlg_cnt * 100.0 / dlg_cnt, 1) if dlg_cnt else 0.0,
         'excl_per_1k': round(excl_cnt * 1000.0 / tot_han, 1),
         'struct_colloq_per_1k': round(struct_cnt * 1000.0 / tot_han, 1),
+        'reason_per_10k': round(reason_cnt * 10000.0 / tot_han, 1),
+        'imagery_per_10k': round(imagery_cnt * 10000.0 / tot_han, 1),
+        'slang_per_10k': round(slang_cnt * 10000.0 / tot_han, 1),
     }
 
 
@@ -124,7 +131,8 @@ def format_voice_baseline(vb: dict[str, Any]) -> str:
     return (
         f'段均 {vb["avg_para_han"]} 字（弹性 CV {vb["para_cv"]}｜≤15字 {vb["le15_para_pct"]}%｜≥80字 {vb["ge80_para_pct"]}%）｜'
         f'对话 {vb["dialogue_para_pct"]}%（裸对话 {vb["bare_dialogue_pct"]}%）｜'
-        f'！/千 {vb["excl_per_1k"]}｜的了着 {vb["struct_colloq_per_1k"]}/千'
+        f'！/千 {vb["excl_per_1k"]}｜的了着 {vb["struct_colloq_per_1k"]}/千｜'
+        f'风味观测(推演{vb.get("reason_per_10k", 0)}/意象{vb.get("imagery_per_10k", 0)}/市井{vb.get("slang_per_10k", 0)}/万)'
     )
 
 
@@ -232,9 +240,14 @@ def _weighted_rhythm_avg(sub_rows: list[dict[str, Any]], key: str, digits: int =
 
 
 def compute_drift_trend(
-    rows: list[dict[str, Any]], *, rhythm_mode: str = 'fast', genre: str = ''
+    rows: list[dict[str, Any]],
+    *,
+    carrier: str = '',
+    rhythm_mode: str = 'fast',
+    genre: str = '',
+    register: str = '',
 ) -> dict[str, Any] | None:
-    """Compute cross-chapter long-horizon drift radar (relative bloat, flatness, bimodal split, emotional coldness)."""
+    """Compute cross-chapter long-horizon drift radar (carrier-aware bloat & color-temperature-aware heat)."""
     if len(rows) < 3:
         return None
     win = 3 if len(rows) >= 6 else (2 if len(rows) >= 4 else 1)
@@ -269,17 +282,11 @@ def compute_drift_trend(
     avg_para_delta = round(t_avg_p - h_avg_p, 1)
     struct_delta = round(t_struct - h_struct, 1)
     modal_delta = round(t_modal - h_modal, 2)
-    drift_tier = resolve_rhythm_tier(rhythm_mode, genre)
-    drift_para_min = {
-        'fast': DRIFT_AVG_PARA_MIN_FAST,
-        'mid': DRIFT_AVG_PARA_MIN_MID,
-        'wide': DRIFT_AVG_PARA_MIN_WIDE,
-    }[drift_tier]
-    drift_rel_floor = {
-        'fast': DRIFT_REL_FLOOR_FAST,
-        'mid': DRIFT_REL_FLOOR_MID,
-        'wide': DRIFT_REL_FLOOR_WIDE,
-    }[drift_tier]
+    carrier_tier = resolve_carrier_tier(carrier, rhythm_mode, genre)
+    ct = CARRIER_THRESHOLDS[carrier_tier]
+    drift_para_min = ct['drift_para_min']
+    drift_rel_floor = ct['drift_rel_floor']
+    warm_track = expects_warm_heat(rhythm_mode, genre, register)
 
     drift_flags: list[str] = []
     rel_para_rise = ((t_avg_p - h_avg_p) / h_avg_p) if h_avg_p > 0 else 0.0
@@ -290,7 +297,7 @@ def compute_drift_trend(
         drift_flags.append('段长膨胀')
     if t_struct < DRIFT_STRUCT_MAX and struct_delta <= DRIFT_STRUCT_DELTA:
         drift_flags.append('口语脱水')
-    if len(rows) >= 4 and t_modal < DRIFT_MODAL_MAX and modal_delta <= DRIFT_MODAL_DELTA:
+    if warm_track and len(rows) >= 4 and t_modal < DRIFT_MODAL_MAX and modal_delta <= DRIFT_MODAL_DELTA:
         drift_flags.append('语气发干')
     if (
         len(rows) >= DRIFT_FLAT_MIN_CHAPTERS
@@ -307,7 +314,7 @@ def compute_drift_trend(
     ):
         drift_flags.append('两极段长畸变')
     modal_drop_ratio = ((h_modal - t_modal) / h_modal) if h_modal > 0 else 0.0
-    if len(rows) >= DRIFT_COLD_MIN_CHAPTERS and (
+    if warm_track and len(rows) >= DRIFT_COLD_MIN_CHAPTERS and (
         avg_excl_per_1k < DRIFT_COLD_EXCL_MAX
         or (
             modal_drop_ratio >= DRIFT_COLD_MODAL_DROP_RATIO
@@ -321,7 +328,8 @@ def compute_drift_trend(
         'from_cid': rows[0]['cid'],
         'to_cid': rows[-1]['cid'],
         'window_size': win,
-        'rhythm_tier': drift_tier,
+        'carrier_tier': carrier_tier,
+        'warm_track': warm_track,
         'avg_para_han': [h_avg_p, t_avg_p],
         'max_window_avg_para': max_win_avg_p,
         'max_window_range': max_win_range,
@@ -653,18 +661,22 @@ def cmd_check(book: Path, args) -> int:
     want_hygiene = bool(getattr(args, 'hygiene', False))
     want_seams = bool(getattr(args, 'seams', False))
     want_strict = bool(getattr(args, 'strict', False))
+    want_strict_flavor = bool(getattr(args, 'strict_flavor', False))
     want_strict_single = bool(getattr(args, 'strict_single', False))
     if want_strict_single and not want_hygiene:
         raise WorkbenchError('--strict-single 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
+    if want_strict_flavor and not want_hygiene:
+        raise WorkbenchError('--strict-flavor 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
     summary_only = bool(getattr(args, 'summary_only', False))
     code_filter = _parse_code_filter(args)
     limit = getattr(args, 'limit', None)
     ignore_names = parse_ignore_names(str(cfg.get('ignore_names') or ''), getattr(args, 'ignore_names', None) or '') if want_hygiene else set()
+    flavor_contract = load_flavor_contract(book) if want_hygiene else None
 
     hard_found = bool(missing or duplicates)
     rows: list[dict[str, Any]] = []
     seam_records: list[tuple[int, dict[str, Any]]] = []
-    tot_han = tot_fq = hygiene_flagged = vitality_flagged = strict_single_total = 0
+    tot_han = tot_fq = hygiene_flagged = vitality_flagged = flavor_flagged = strict_single_total = 0
     code_counts: collections.Counter[str] = collections.Counter()
     cw_band = parse_chapter_words_band(cfg.get('chapter_words'))
 
@@ -692,11 +704,14 @@ def cmd_check(book: Path, args) -> int:
             hyg_raw = inspect_hygiene(
                 raw_text,
                 ignore_names=ignore_names,
+                carrier=str(cfg.get('carrier') or ''),
                 rhythm_mode=str(cfg.get('rhythm') or 'fast'),
                 genre=str(cfg.get('genre') or ''),
                 register=str(cfg.get('register') or ''),
                 expected_n=n,
                 strict_single=want_strict_single,
+                banned_terms=flavor_contract.banned_terms if flavor_contract else (),
+                exempt_terms=flavor_contract.exempt_terms if flavor_contract else (),
             )
             for iss in hyg_raw['issues']:
                 code_counts[iss['code']] += 1
@@ -706,6 +721,8 @@ def cmd_check(book: Path, args) -> int:
                 hygiene_flagged += 1
             if hyg_raw.get('vitality_hints'):
                 vitality_flagged += 1
+            if hyg_raw.get('flavor_clashes'):
+                flavor_flagged += 1
             if want_strict_single:
                 strict_single_total += len(hyg_raw.get('strict_single_hits', []))
             hyg = hyg_raw
@@ -713,6 +730,7 @@ def cmd_check(book: Path, args) -> int:
                 hyg = {
                     'issues': [x for x in hyg_raw['issues'] if x['code'] in code_filter],
                     'vitality_hints': [x for x in hyg_raw.get('vitality_hints', []) if x['code'] in code_filter],
+                    'flavor_clashes': [x for x in hyg_raw.get('flavor_clashes', []) if x['code'] in code_filter],
                     'rhythm': hyg_raw['rhythm'],
                     'first_order_matches': hyg_raw.get('first_order_matches', []),
                 }
@@ -724,6 +742,8 @@ def cmd_check(book: Path, args) -> int:
             seam_records.append((n, rec))
 
     if want_strict and want_hygiene and hygiene_flagged > 0:
+        hard_found = True
+    if want_strict_flavor and want_hygiene and flavor_flagged > 0:
         hard_found = True
 
     def _row_flagged(r: dict[str, Any]) -> bool:
@@ -768,7 +788,13 @@ def cmd_check(book: Path, args) -> int:
                     cross_cliches.append(item)
 
     drift_trend = (
-        compute_drift_trend(rows, rhythm_mode=str(cfg.get('rhythm') or 'fast'), genre=str(cfg.get('genre') or ''))
+        compute_drift_trend(
+            rows,
+            carrier=str(cfg.get('carrier') or ''),
+            rhythm_mode=str(cfg.get('rhythm') or 'fast'),
+            genre=str(cfg.get('genre') or ''),
+            register=str(cfg.get('register') or ''),
+        )
         if want_hygiene else None
     )
     library_health = compute_library_health(book)
@@ -791,6 +817,7 @@ def cmd_check(book: Path, args) -> int:
         if want_hygiene:
             summary['hygiene_flagged'] = hygiene_flagged
             summary['vitality_flagged'] = vitality_flagged
+            summary['flavor_flagged'] = flavor_flagged
             if want_strict_single:
                 summary['strict_single_total'] = strict_single_total
             summary['code_counts'] = dict(code_counts.most_common())
@@ -840,7 +867,8 @@ def cmd_check(book: Path, args) -> int:
             for issue in r['hygiene']['issues']:
                 print(f'  - [卫生/{issue["code"]}] {issue["message"]}')
             for vh in r['hygiene'].get('vitality_hints', []):
-                print(f'  - [生命力/{vh["code"]}] {vh["message"]}')
+                lbl = '风味' if vh['code'] == 'flavor_clash' else '生命力'
+                print(f'  - [{lbl}/{vh["code"]}] {vh["message"]}')
             for sh in r['hygiene'].get('strict_single_hits', []):
                 print(f'  - [终审单处/{sh["kind"]}] {sh["message"]}')
     if cross_cliches:

@@ -29,6 +29,7 @@ _INIT_PLAN: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...]]] = {
         ('设定', '大纲', '正文'),
         (
             ('book.yaml', 'book.yaml'),
+            ('flavor.md', '设定/风味契约.md'),
             ('bible.md', '设定/作品设定.md'),
             ('cast.md', '设定/人物.md'),
             ('outline.md', '大纲/全书规划.md'),
@@ -37,6 +38,7 @@ _INIT_PLAN: dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...]]] = {
     'serial': (
         ('设定', '大纲', '正文', '记忆', '导出'),
         (
+            ('flavor.md', '设定/风味契约.md'),
             ('bible.md', '设定/作品设定.md'),
             ('cast.md', '设定/人物.md'),
             ('outline.md', '大纲/全书规划.md'),

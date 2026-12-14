@@ -12,7 +12,7 @@ from pathlib import Path
 from _helpers import ROOT, run_cli
 
 sys.path.insert(0, str(ROOT / 'scripts'))
-from _wb import AUTHOR_NOTE_RE, WorkbenchError, load_book_config, parse_cn_int  # noqa: E402
+from _wb import AUTHOR_NOTE_RE, WorkbenchError, load_book_config, normalize_register, parse_cn_int, resolve_carrier_tier  # noqa: E402
 from _wb.common import is_default_chapters_dir  # noqa: E402
 from _wb.fs import assert_no_symlink, atomic_write_text, resolve_drafts_dest  # noqa: E402
 
@@ -88,6 +88,19 @@ class CorePrimitivesTest(unittest.TestCase):
             # Unicode superscript scalar must not raise ValueError
             (book / 'book.yaml').write_text('title: ²\nchapters_dir: 正文\n', encoding='utf-8')
             self.assertEqual(load_book_config(book).get('title'), '²')
+
+            # V7.0 10-key carrier/register parsing & v6.x 9-key backward compatibility
+            (book / 'book.yaml').write_text(
+                'title: 灰雾\ngenre: 西幻奇幻\ncarrier: standard\nrhythm: steady\nregister: translated\n',
+                encoding='utf-8',
+            )
+            cfg3 = load_book_config(book)
+            self.assertEqual(resolve_carrier_tier(cfg3.get('carrier', ''), cfg3.get('rhythm', ''), cfg3.get('genre', '')), 'standard')
+            self.assertEqual(normalize_register(cfg3.get('register', ''), cfg3.get('genre', '')), 'translated')
+            # Legacy v6.x book.yaml without carrier falls back cleanly
+            self.assertEqual(resolve_carrier_tier('', 'fast', '历史'), 'mobile')
+            self.assertEqual(resolve_carrier_tier('', 'slow', '历史'), 'standard')
+            self.assertEqual(normalize_register('', '硬核科幻'), 'translated')
 
     def test_fs_atomic_write_drafts_dest_and_symlink_guards(self):
         with tempfile.TemporaryDirectory() as tmp:

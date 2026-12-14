@@ -21,6 +21,7 @@ from .common import (
     parse_ignore_names,
     resolve_chapters_dir,
 )
+from .flavor import load_flavor_contract
 from .fs import (
     assert_no_symlink,
     assert_writable_chapter_dir,
@@ -38,6 +39,7 @@ def cmd_adopt(book: Path, args) -> int:
     want_json = bool(getattr(args, 'json', False))
     dry_run = bool(getattr(args, 'dry_run', False))
     want_strict_single = bool(getattr(args, 'strict_single', False))
+    want_strict_flavor = bool(getattr(args, 'strict_flavor', False))
     backup_existing = bool(getattr(args, 'backup_existing', False))
 
     target_n = args.chapter
@@ -109,14 +111,18 @@ def cmd_adopt(book: Path, args) -> int:
 
     det = inspect_chapter(text, expected_n=target_n)
     ignored = parse_ignore_names(str(cfg.get('ignore_names') or ''), getattr(args, 'ignore_names', None) or '')
+    flavor_contract = load_flavor_contract(book)
     hyg = inspect_hygiene(
         text,
         ignore_names=ignored,
+        carrier=str(cfg.get('carrier') or ''),
         rhythm_mode=str(cfg.get('rhythm') or 'fast'),
         genre=str(cfg.get('genre') or ''),
         register=str(cfg.get('register') or ''),
         expected_n=target_n,
         strict_single=want_strict_single,
+        banned_terms=flavor_contract.banned_terms,
+        exempt_terms=flavor_contract.exempt_terms,
     )
 
     blockers: list[dict[str, Any]] = []
@@ -124,6 +130,9 @@ def cmd_adopt(book: Path, args) -> int:
         blockers.append({'track': 'mechanical', 'code': item.get('type', 'hard'), 'message': item['message']})
     for item in hyg['issues']:
         blockers.append({'track': 'hygiene', 'code': item['code'], 'message': item['message']})
+    if want_strict_flavor:
+        for fc in hyg.get('flavor_clashes', []):
+            blockers.append({'track': 'flavor', 'code': fc['code'], 'message': fc['message']})
     if det['han'] == 0 and not blockers:
         blockers.append({'track': 'mechanical', 'code': 'empty', 'message': '候选稿正文汉字数为 0'})
 
@@ -169,6 +178,7 @@ def cmd_adopt(book: Path, args) -> int:
         'hints': det['hints'],
         'hygiene_issues': hyg['issues'],
         'vitality_hints': hyg.get('vitality_hints', []),
+        'flavor_clashes': hyg.get('flavor_clashes', []),
         'strict_single_hits': hyg.get('strict_single_hits', []),
         'rhythm': hyg['rhythm'],
         'blockers': blockers,
@@ -188,8 +198,8 @@ def cmd_adopt(book: Path, args) -> int:
         return int(blocked)
 
     if blocked:
-        track_label = {'hygiene': '卫生', 'mechanical': '机械'}
-        print(f'拒绝采用 {cid(target_n)}（命中 {len(blockers)} 项轨 1/机械硬伤，未写入正文）：')
+        track_label = {'hygiene': '卫生', 'mechanical': '机械', 'flavor': '风味'}
+        print(f'拒绝采用 {cid(target_n)}（命中 {len(blockers)} 项阻断项，未写入正文）：')
         for b in blockers:
             print(f'  - [{track_label.get(b["track"], b["track"])}/{b["code"]}] {b["message"]}')
         return 1
@@ -200,8 +210,13 @@ def cmd_adopt(book: Path, args) -> int:
         f'{tag}：{result["source"]} -> {result["target"]}｜'
         f'{det["han"]:,} 汉字（番茄约 {det["fanqie"]:,}）｜sha256:{(adopted_sha or expected_out_sha)[:12]}{bak_msg}'
     )
-    if hyg.get('vitality_hints'):
-        print('  轨 2 生命力复盘提示（非阻断）：' + '；'.join(v['message'] for v in hyg['vitality_hints']))
+    if hyg.get('flavor_clashes'):
+        print(f'  本书破味词提示（共 {len(hyg["flavor_clashes"])} 处，未阻断；加 --strict-flavor 可硬拦）：')
+        for fc in hyg['flavor_clashes'][:12]:
+            print(f'    - [风味/flavor_clash] {fc["message"]}')
+    other_vh = [v for v in hyg.get('vitality_hints', []) if v['code'] != 'flavor_clash']
+    if other_vh:
+        print('  轨 2 生命力复盘提示（非阻断）：' + '；'.join(v['message'] for v in other_vh))
     if hyg.get('strict_single_hits'):
         print(f'  终审单处提示：{len(hyg["strict_single_hits"])} 处')
     if receipt_warning:

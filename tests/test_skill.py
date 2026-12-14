@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Skill architecture contract suite: 6-core topology, tightened budgets, 15-code loop, schema, examples, LF, stdlib."""
+"""Skill architecture contract suite: 6-core topology, tightened budgets, 16-code loop, schema, examples, LF, stdlib."""
 from __future__ import annotations
 
 import ast
@@ -78,7 +78,7 @@ class SkillContractTest(unittest.TestCase):
         )
         self.assertEqual(
             {p.name for p in (ROOT / 'assets/templates').iterdir() if p.is_file()},
-            {'book.yaml', 'outline.md', 'bible.md', 'cast.md', 'state.md'},
+            {'book.yaml', 'flavor.md', 'outline.md', 'bible.md', 'cast.md', 'state.md'},
         )
 
         direct_links = {
@@ -89,7 +89,7 @@ class SkillContractTest(unittest.TestCase):
         for md in sorted(refs.rglob('*.md')):
             self.assertIn(md.relative_to(ROOT).as_posix(), direct_links)
 
-        # V6.3 6-module anti-bloat character budgets
+        # V7.0 6-module anti-bloat character budgets
         budgets = {
             'base.md': 3400,
             'opening.md': 4600,
@@ -104,33 +104,36 @@ class SkillContractTest(unittest.TestCase):
             texts[name] = txt
             self.assertLessEqual(len(txt), limit, f'{name} len={len(txt)} > {limit}')
 
-        # Key V6.3 behavioral & safety anchors
+        # Key V7.0 behavioral, decoupling & safety anchors
         self.assertIn('裁决序', skill_text)
         self.assertIn('不让未选方向挤进写作', skill_text)
         self.assertIn('仅轨 1 卫生码', skill_text)
         self.assertIn('--hygiene', skill_text)
         self.assertIn('check Cxxx', skill_text)
         self.assertIn('published_chapter', skill_text)
+        self.assertIn('设定/风味契约.md', skill_text)
+        self.assertIn('--strict-flavor', skill_text)
 
         self.assertIn('禁反转前抢跑推理复盘', texts['base.md'])
         self.assertIn('允配角粗粝留白', texts['base.md'])
-        self.assertIn('手机屏轻盈分段', texts['base.md'])
+        self.assertIn('载体呼吸与风味解耦', texts['base.md'])
         self.assertIn('极简红线与落稿 5 项人工快核', texts['base.md'])
         self.assertIn('清晰度与主轴在场', texts['base.md'])
+        self.assertNotIn('吧/呢/啊/嘛/呀', texts['base.md'])
         self.assertIn('百章纵向复利与清熵法则', texts['plan.md'])
+        self.assertIn('六维风味契约锻造协议', texts['plan.md'])
         self.assertIn('adopt', texts['production.md'])
         self.assertIn('--delta', texts['production.md'])
-        self.assertIn('爆款呼吸弹性', texts['base.md'])
+        self.assertIn('风味契约.md', texts['production.md'])
         self.assertNotIn('老周', texts['base.md'])
         self.assertIn('老许', texts['base.md'])
         neg_re = re.compile(r'禁|严禁|忌|切忌|绝不|不得|不要|不可|不许|不准|防|避开|绕开|删|砍|杜绝|剥离|零容忍|拦截')
         base_sents = [s for s in re.split(r'[。；\n]', texts['base.md']) if len(s.strip()) > 6]
         neg_ratio = sum(1 for s in base_sents if neg_re.search(s)) / max(len(base_sents), 1)
         self.assertLess(neg_ratio, 0.16, f'base.md negative sentence ratio too high: {neg_ratio:.2%}')
-        self.assertIn('先找一双眼睛', texts['opening.md'])
+        self.assertIn('先找一双本世界的眼睛', texts['opening.md'])
         self.assertIn('最晚一刻', texts['opening.md'])
         self.assertIn('直球脑洞段子开', texts['opening.md'])
-        self.assertIn('三维写法插件库', texts['plan.md'])
         self.assertIn('场景技法速查表', texts['plan.md'])
         self.assertIn('开头救稿', texts['edit.md'])
         self.assertIn('每章只修一轮', texts['edit.md'])
@@ -147,15 +150,14 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('short_description:', openai_yaml)
 
     def test_code_id_loop_and_rules_ssot(self):
-        base_txt = (ROOT / 'references/base.md').read_text(encoding='utf-8')
         edit_txt = (ROOT / 'references/edit.md').read_text(encoding='utf-8')
-        self.assertEqual(len(wb_rules.ALL_DIAGNOSTIC_CODES), 15)
+        self.assertEqual(len(wb_rules.ALL_DIAGNOSTIC_CODES), 16)
+        self.assertIn('flavor_clash', wb_rules.ALL_DIAGNOSTIC_CODES)
         self.assertNotIn('modal_flat', wb_rules.ALL_DIAGNOSTIC_CODES)
         for code in wb_rules.ALL_DIAGNOSTIC_CODES:
             self.assertIn(f'`{code}`', edit_txt, f'Diagnostic code missing from edit.md: {code}')
 
         for particle in ('吧', '呢', '啊', '嘛', '呀', '哈', '呗', '咋'):
-            self.assertIn(particle, base_txt)
             self.assertIsNotNone(wb_rules.MODAL_COLLOQ_RE.search(particle), f'Missing modal particle: {particle}')
 
         for modern in ('他甚至没吃早饭', '这事办得挺顺遂', '偷盗未遂被抓了', '乃至整条街都听见了', '大伙皆大欢喜', '这种事比比皆是'):
@@ -176,9 +178,14 @@ class SkillContractTest(unittest.TestCase):
 
         tpl = ROOT / 'assets/templates'
         out_tpl = (tpl / 'outline.md').read_text('utf-8')
+        flavor_tpl = (tpl / 'flavor.md').read_text('utf-8')
         bible_tpl = (tpl / 'bible.md').read_text('utf-8')
         cast_tpl = (tpl / 'cast.md').read_text('utf-8')
         state_tpl = (tpl / 'state.md').read_text('utf-8')
+        self.assertIn('## 叙述目光与实物落点', flavor_tpl)
+        self.assertIn('## 本世界活人温度抓手', flavor_tpl)
+        self.assertIn('## 破味词禁区', flavor_tpl)
+        self.assertIn('## 冷启动质感锚点', flavor_tpl)
         self.assertIn('### 第1幕', out_tpl)
         self.assertIn('### C001', out_tpl)
         self.assertIn('本场召唤清单', out_tpl)
@@ -275,7 +282,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('first_order_cliche', ai_codes)
         self.assertIn('ai_tone_density', ai_codes)
 
-        # 4) V6.2 calibration: 老周 & 建国路 safe; 建国 & 喉结滚了滚/眼底翻涌 caught accurately
+        # 4) Name & single-hit calibration: 老周 & 建国路 safe; 建国 & 喉结滚了滚/眼底翻涌 caught accurately
         h_safe_names = workbench.inspect_hygiene('# 第3章 老街\n\n老周把菜筐摆到建国路拐角，喊了一声张大爷。\n', genre='都市')
         self.assertNotIn('ai_collapsed_name', {x['code'] for x in h_safe_names['issues']})
 

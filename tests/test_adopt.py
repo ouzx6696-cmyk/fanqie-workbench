@@ -151,6 +151,41 @@ class AdoptCommandTest(unittest.TestCase):
                 self.assertEqual(r_sym.returncode, 2)
                 self.assertEqual(json.loads(r_sym.stdout)['error']['code'], 'symlink_blocked')
 
+    def test_v7_adopt_flavor_clash_advisory_and_strict_flavor_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '采用风味书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+            (book / 'book.yaml').write_text(
+                'title: 剑冢\ngenre: 东方玄幻\ncarrier: mobile\nrhythm: steady\nregister: archaic\nchapters_dir: 正文\n',
+                encoding='utf-8',
+            )
+            (book / '设定/风味契约.md').write_text(
+                '# 风味契约\n\n## 叙述目光与实物落点\n- 血雪湿炭。\n\n## 破味词禁区\n- 跨语域破味词：违背重力、焊死、一息对齐\n',
+                encoding='utf-8',
+            )
+            cand_dir = book / '草稿/候选'
+            cand_dir.mkdir(parents=True, exist_ok=True)
+            cand_txt = (
+                '# 第1章 血雪残碑\n\n雪粒竟违背重力悬在半空，灵剑像焊死在鞘中。\n\n'
+                + ('他拎起冷剑油，顺着暗红血雪慢步走向黑曜冻土上的古碑。\n\n' * 20)
+            )
+            (cand_dir / 'C001.md').write_text(cand_txt, encoding='utf-8')
+
+            # 1) --strict-flavor blocks adoption with exit code 1
+            r_blk = run_cli('-C', str(book), 'adopt', 'C001', '--from', '草稿/候选/C001.md', '--strict-flavor', '--json')
+            self.assertEqual(r_blk.returncode, 1)
+            self.assertFalse((book / '正文/C001.md').exists())
+            d_blk = json.loads(r_blk.stdout)
+            self.assertEqual([x['match'] for x in d_blk['flavor_clashes']], ['违背重力', '焊死'])
+            self.assertEqual({b['track'] for b in d_blk['blockers']}, {'flavor'})
+
+            # 2) Default adopt succeeds (Track-2 advisory) while reporting flavor_clashes clearly
+            r_ok = run_cli('-C', str(book), 'adopt', 'C001', '--from', '草稿/候选/C001.md')
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+            self.assertTrue((book / '正文/C001.md').is_file())
+            self.assertIn('[风味/flavor_clash]', r_ok.stdout)
+            self.assertIn('违背重力', r_ok.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

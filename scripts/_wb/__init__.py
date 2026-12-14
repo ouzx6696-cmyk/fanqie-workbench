@@ -1,7 +1,15 @@
-"""Modular deterministic toolkit internals for fanqie-workbench (stdlib only, strict DAG)."""
+"""Modular deterministic toolkit internals for fanqie-workbench v7.0 (stdlib only, strict 11-module DAG)."""
 from .adopt import cmd_adopt
 from .audit import check_chapter, inspect_chapter, inspect_hygiene
 from .common import RESIDUE, ROOT, SCHEMA_VERSION, VERSION, WorkbenchError, load_book_config, parse_cn_int
+from .flavor import (
+    FLAVOR_REL_PATH,
+    FlavorContract,
+    inspect_flavor_clashes,
+    lint_flavor_contract,
+    load_flavor_contract,
+    render_flavor_for_pack,
+)
 from .metrics import (
     cmd_check,
     cmd_stats,
@@ -19,6 +27,7 @@ from .rules import (
     ALL_DIAGNOSTIC_CODES,
     AUTHOR_NOTE_RE,
     BOOK_CONFIG_KEYS,
+    CARRIER_THRESHOLDS,
     FIRST_ORDER_CLICHES,
     FIRST_ORDER_PATTERNS,
     FOURTH_WALL_RE,
@@ -26,6 +35,8 @@ from .rules import (
     SECOND_ORDER_CLICHES,
     SYMMETRIC_CLICHE_RE,
     VITALITY_CODES,
+    normalize_register,
+    resolve_carrier_tier,
 )
 from .split import cmd_split, parse_raw_txt_chapters
 
@@ -35,9 +46,12 @@ __all__ = [
     'ALL_DIAGNOSTIC_CODES',
     'AUTHOR_NOTE_RE',
     'BOOK_CONFIG_KEYS',
+    'CARRIER_THRESHOLDS',
     'FIRST_ORDER_CLICHES',
     'FIRST_ORDER_PATTERNS',
+    'FLAVOR_REL_PATH',
     'FOURTH_WALL_RE',
+    'FlavorContract',
     'HYGIENE_CODES',
     'RESIDUE',
     'ROOT',
@@ -61,8 +75,14 @@ __all__ = [
     'format_library_health',
     'format_voice_baseline',
     'inspect_chapter',
+    'inspect_flavor_clashes',
     'inspect_hygiene',
+    'lint_flavor_contract',
     'load_book_config',
+    'load_flavor_contract',
+    'normalize_register',
     'parse_cn_int',
     'parse_raw_txt_chapters',
+    'render_flavor_for_pack',
+    'resolve_carrier_tier',
 ]

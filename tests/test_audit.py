@@ -274,6 +274,70 @@ class AuditAndMetricsTest(unittest.TestCase):
             self.assertEqual((lh['active_rules'], lh['active_cast'], lh['archived_cast'], lh['hot_state_lines']), (27, 1, 1, 1))
             self.assertIn('规则膨胀', lh['flags'])
 
+    def test_v7_carrier_decoupling_flavor_clash_and_cool_drift_shield(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '西幻双层书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+            (book / 'book.yaml').write_text(
+                'title: 灰雾钟表\ngenre: 西幻奇幻\ncarrier: standard\nrhythm: steady\nregister: translated\nchapters_dir: 正文\n',
+                encoding='utf-8',
+            )
+            (book / '设定/风味契约.md').write_text(
+                '# 风味契约\n\n## 叙述目光与实物落点\n- 煤气灯与黄铜齿轮。\n\n'
+                '## 破味词禁区\n'
+                '- 跨语域破味词：老爷子、两息、物什、违背重力、焊死\n'
+                '- 本书专属穿帮词：日内瓦（地球地名）、微米\n'
+                '- 豁免词：两息炭火\n',
+                encoding='utf-8',
+            )
+            # 1) ~56-char standard paragraphs + moderate single dashes (4.1/1k) pass standard carrier & translated register cleanly
+            std_p1 = '圣米迦勒港的秋雨裹着海腥与煤烟，细密地抽打着钟表街的格子橱窗，墙角那只黄铜气表轻轻一跳，提醒着炉火又多耗去一刻钟的煤气。'
+            std_p2 = '“晚上好，小姐。”亚瑟平稳地放下黄铜目镜，注视着对方手套指节残留的银灰松脂味，“这枚怀表恐怕并非寻常损毁，您确定要赶在午夜前修复吗？”'
+            std_dash = '然而这枚表壳的重量不对——远比寻常足金猎壳沉了半两，说明内层夹板里藏着别的东西。'
+            (book / '正文/C001.md').write_text(
+                '# 第1章 灰雾来客\n\n' + '\n\n'.join([std_p1, std_p2] * 12 + [std_dash] * 6) + '\n',
+                encoding='utf-8',
+            )
+            r1 = run_cli('-C', str(book), 'check', 'C001', '--hygiene', '--strict', '--strict-flavor', '--json')
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            h1 = json.loads(r1.stdout)['chapters'][0]['hygiene']
+            self.assertEqual(h1['issues'], [])
+            self.assertEqual(h1['flavor_clashes'], [])
+            self.assertEqual(h1['rhythm']['carrier_tier'], 'standard')
+            self.assertIn('reason_per_10k', h1['rhythm'])
+            self.assertIn('imagery_per_10k', h1['rhythm'])
+            self.assertIn('slang_per_10k', h1['rhythm'])
+
+            # 2) flavor_clash detects banned terms, respects exempt substring, advises by default, blocks with --strict-flavor
+            (book / '正文/C002.md').write_text(
+                '# 第2章 穿帮测试\n\n'
+                '炉里还剩两息炭火，他沉默两息，低头端详着日内瓦大师的怀表，仿佛连齿轮都违背重力一般。\n\n'
+                + '\n\n'.join([std_p1, std_p2] * 10) + '\n',
+                encoding='utf-8',
+            )
+            r2_adv = run_cli('-C', str(book), 'check', 'C002', '--hygiene', '--strict', '--json')
+            self.assertEqual(r2_adv.returncode, 0, r2_adv.stdout)
+            d2 = json.loads(r2_adv.stdout)
+            hits2 = [x['match'] for x in d2['chapters'][0]['hygiene']['flavor_clashes']]
+            self.assertEqual(hits2, ['两息', '日内瓦', '违背重力'])
+            self.assertEqual(d2['summary']['flavor_flagged'], 1)
+
+            r2_blk = run_cli('-C', str(book), 'check', 'C002', '--hygiene', '--strict-flavor', '--json')
+            self.assertEqual(r2_blk.returncode, 1)
+            self.assertEqual(run_cli('-C', str(book), 'check', 'C002', '--strict-flavor').returncode, 2)
+
+            # 3) Cool translated sci-fi/fantasy over 10 chapters MUST NOT false-trigger '情绪发冷' or '语气发干'
+            for idx in range(3, 11):
+                (book / f'正文/C{idx:03d}.md').write_text(
+                    f'# 第{idx}章 冷静推演{idx}\n\n' + '\n\n'.join([std_p1, std_p2] * 12) + '\n',
+                    encoding='utf-8',
+                )
+            d_all = json.loads(run_cli('-C', str(book), 'check', '--hygiene', '--summary-only', '--json').stdout)
+            dt = d_all['summary']['drift_trend']
+            self.assertFalse(dt['warm_track'])
+            self.assertNotIn('情绪发冷', dt['flags'])
+            self.assertNotIn('语气发干', dt['flags'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,12 +1,13 @@
-"""Single source of truth (SSOT) for hygiene rules, vitality thresholds, diagnostic codes, and config schema."""
+"""Single source of truth (SSOT) for hygiene rules, carrier/register scales, flavor observation, and 16 diagnostic codes."""
 from __future__ import annotations
 
 import re
 
-# Active book.yaml schema keys consumed by the CLI (zero zombie config keys)
+# Active book.yaml schema keys consumed by the CLI (10 orthogonal keys, zero zombie config)
 BOOK_CONFIG_KEYS = (
     'title',
     'genre',
+    'carrier',
     'rhythm',
     'register',
     'chapter_words',
@@ -29,7 +30,7 @@ AUTHOR_NOTE_RE = re.compile(
     re.I,
 )
 
-# Track 1: hard hygiene patterns and wordlists (recalibrated against 24 hit novels + S17 4-track stress test)
+# Track 1: hard hygiene patterns and wordlists (universal across all genres)
 FIRST_ORDER_PATTERNS = (
     r'指节(?:微微|都|已经)?(?:发白|泛白)',
     r'瞳孔(?:微缩|骤缩|微微(?:一缩|收缩))',
@@ -45,13 +46,11 @@ FIRST_ORDER_PATTERNS = (
     r'惨白如纸',
     r'呼吸微窒',
 )
-# Canonical readable reference list (kept for backwards compatibility)
 FIRST_ORDER_CLICHES = (
     '指节发白', '瞳孔微缩', '喉结滚动', '嘴角勾起一抹', '唇角勾起', '唇角一勾', '空气凝固',
     '倒吸一口凉气', '倒抽一口凉气', '炸了锅', '炸开了锅', '鸦雀无声', '惨白如纸', '呼吸微窒',
 )
 
-# High-precision AI-tone phrase patterns (each <= 1.6% coverage on human corpus)
 AI_TONE_PATTERNS = (
     r'仿佛在这一刻',
     r'一股难以',
@@ -76,7 +75,6 @@ AI_TONE_PATTERNS = (
     r'眼[底里中]翻涌',
 )
 
-# Second-order density wordlist (human-dominant words removed; common transitional words down-weighted)
 SECOND_ORDER_CLICHES = (
     '猛地', '骤然', '冷笑', '瞬间', '闪过一丝', '眼中闪过', '深吸一口气', '意味深长', '下一秒', '就在这时', '洒落',
     '挑眉', '眼皮一跳', '从牙缝里挤出', '恰在此时', '慢条斯理', '双腿一软', '双膝一软', '筛糠',
@@ -162,7 +160,18 @@ SEMI_CLASSICAL_RE = re.compile(
     )
 )
 
-# Canonical diagnostic codes (Code-ID contract verified against references/edit.md)
+# Pure observational flavor texture probes (never block; surfaced in rhythm/stats for cross-chapter drift visibility)
+FLAVOR_REASON_RE = re.compile(
+    r'然而|不过|因此|所以|既然|虽然|尽管|如果|换句话说|事实上|实际上|也就是说|意味着|或许|也许|难道|说明|显然|必然|推测|判断|思索|怀疑|意识到|归根结底|至少'
+)
+FLAVOR_IMAGERY_RE = re.compile(
+    r'仿佛|似乎|如同|宛如|像是|好似|犹如|映照|笼罩|弥漫|萦绕|幽暗|苍白|绯红|璀璨|猩红|漆黑|微光|阴影|气息|氛围|寂静|深邃|荒芜|冰冷|炽热|昏黄|雾气|苍茫|霜白|幽光|寒意'
+)
+FLAVOR_SLANG_RE = re.compile(
+    r'咱|咋|啥|玩意儿|好家伙|老老实实|利索|麻溜|嘀咕|憋屈|瞎|甭|倒霉蛋|大老爷们|扯淡|抠门|糊弄|折腾|拾掇|凑合|咋办|吃相|拿捏|卧槽'
+)
+
+# Canonical diagnostic codes (16 active codes: 8 Track-1 hygiene + 8 Track-2 vitality/flavor)
 HYGIENE_CODES = (
     'first_order_cliche',
     'ai_tone_density',
@@ -181,32 +190,64 @@ VITALITY_CODES = (
     'dash_overuse',
     'cliche_cross_repeat',
     'excl_overuse',
+    'flavor_clash',
 )
 ALL_DIAGNOSTIC_CODES = HYGIENE_CODES + VITALITY_CODES
 
-# Recalibrated dual-track thresholds (SSOT referenced by CLI & docs)
+# Track 1 universal hygiene thresholds
 HYGIENE_FIRST_ORDER_MIN = 2
 HYGIENE_AI_TONE_PER_1K = 1.5
 HYGIENE_SECOND_ORDER_PER_1K = 3.0
 HYGIENE_SYMMETRIC_MIN = 3
 HYGIENE_SYMMETRIC_PER_1K = 1.0
 HYGIENE_PAIRED_DASH_MIN = 3
-HYGIENE_BRICK_AVG_FAST = 55.0
-HYGIENE_BRICK_AVG_WIDE = 60.0
-HYGIENE_BRICK_GT100_PCT = 15.0
-HYGIENE_BRICK_GE80_PCT = 40.0
 
-VITALITY_AVG_PARA_FAST = 38.0
-VITALITY_AVG_PARA_MID = 42.0
-VITALITY_AVG_PARA_WIDE = 52.0
-VITALITY_WIDE_GE80_AVG_MIN = 42.0
-VITALITY_WIDE_GE80_PCT = 14.0
+# Carrier-decoupled paragraph ceilings (mobile / standard / wide) — eliminates genre false positives on PC/standard classics
+CARRIER_THRESHOLDS: dict[str, dict[str, float]] = {
+    'mobile': {
+        'brick_avg': 62.0,
+        'brick_long_han': 120.0,
+        'brick_long_pct': 15.0,
+        'brick_gt100_pct': 25.0,
+        'brick_ge80_pct': 45.0,
+        'thick_avg_fast': 40.0,
+        'thick_avg_steady': 46.0,
+        'drift_para_min': 34.0,
+        'drift_rel_floor': 26.0,
+    },
+    'standard': {
+        'brick_avg': 75.0,
+        'brick_long_han': 150.0,
+        'brick_long_pct': 15.0,
+        'brick_gt100_pct': 35.0,
+        'brick_ge80_pct': 55.0,
+        'thick_avg_fast': 56.0,
+        'thick_avg_steady': 62.0,
+        'drift_para_min': 48.0,
+        'drift_rel_floor': 36.0,
+    },
+    'wide': {
+        'brick_avg': 90.0,
+        'brick_long_han': 180.0,
+        'brick_long_pct': 15.0,
+        'brick_gt100_pct': 45.0,
+        'brick_ge80_pct': 65.0,
+        'thick_avg_fast': 70.0,
+        'thick_avg_steady': 75.0,
+        'drift_para_min': 60.0,
+        'drift_rel_floor': 44.0,
+    },
+}
+
+# Register-decoupled Track-2 thresholds
 VITALITY_STRUCT_MIN = 25.0
 VITALITY_SEMI_MAX_MODERN = 15.0
+VITALITY_SEMI_MAX_TRANSLATED = 25.0
 VITALITY_SEMI_MAX_DEFAULT = 40.0
 VITALITY_SEMI_MAX_ARCHAIC = 80.0
 VITALITY_DIALOGUE_MIN = 10.0
 VITALITY_DASH_PER_1K = 3.5
+VITALITY_DASH_PER_1K_TRANSLATED = 5.5
 VITALITY_DASH_MIN_COUNT = 6
 VITALITY_EXCL_PER_1K = 25.0
 VITALITY_EXCL_MIN_COUNT = 22
@@ -230,15 +271,9 @@ SEAM_ENDING_AI_RE = re.compile(
 )
 SEAM_TIME_JUMP_MIN_RUN = 3
 
-DRIFT_AVG_PARA_MIN_FAST = 30.0
-DRIFT_AVG_PARA_MIN_MID = 35.0
-DRIFT_AVG_PARA_MIN_WIDE = 40.0
 DRIFT_AVG_PARA_DELTA = 5.0
 DRIFT_AVG_PARA_REL_RATIO = 0.20
 DRIFT_REL_RISE_RATIO = 0.40
-DRIFT_REL_FLOOR_FAST = 24.0
-DRIFT_REL_FLOOR_MID = 30.0
-DRIFT_REL_FLOOR_WIDE = 30.0
 DRIFT_BIMODAL_MIN_CHAPTERS = 6
 DRIFT_BIMODAL_CV_MIN = 0.88
 DRIFT_BIMODAL_LE15_MIN = 38.0
@@ -263,43 +298,75 @@ LIBRARY_MAX_STATE_BYTES = 18432
 LIBRARY_MAX_HOT_STATE_LINES = 60
 ARCHIVED_CAST_H2_TITLES = ('归档与退场人物', '退场人物', '已退场人物')
 
-L0_SAMPLE_AVG_PARA_MAX = 46.0
+L0_SAMPLE_AVG_PARA_MAX = 56.0
 L0_SAMPLE_STRUCT_MIN = 25.0
 
 CHAPTER_SHORT_HINT_FANQIE = 1000
 CHAPTER_WORDS_TOLERANCE = 0.30
 
 _ARCHAIC_GENRE_HINTS = ('修仙', '仙侠', '古言', '古风', '宫斗', '宅斗', '古典', '武侠', '种田', '世情')
-_HYBRID_GENRE_HINTS = ('高武', '玄幻', '奇幻', '历史', '架空', '异能', '灵异', '克苏鲁', '无限', '诸天')
-_MODERN_GENRE_HINTS = ('都市', '现代', '职场', '校园', '悬疑', '规则', '科幻', '末世')
-WIDE_PARA_GENRE_HINTS = ('历史', '古风', '古言', '世情')
+_TRANSLATED_GENRE_HINTS = ('西幻', '奇幻', '蒸汽', '克苏鲁', '硬科幻', '科幻')
+_HYBRID_GENRE_HINTS = ('高武', '玄幻', '历史', '架空', '异能', '灵异', '无限', '诸天')
+_MODERN_GENRE_HINTS = ('都市', '现代', '职场', '校园', '悬疑', '规则', '末世')
 
 
-def resolve_rhythm_tier(rhythm_mode: str, genre: str = '') -> str:
-    """Single source of truth mapping (rhythm, genre) to 'fast' | 'mid' | 'wide' paragraph tiers."""
-    rm = (rhythm_mode or '').strip().lower()
-    g = (genre or '').strip()
-    if rm == 'slow' or any(k in g for k in WIDE_PARA_GENRE_HINTS):
+def resolve_carrier_tier(carrier: str = '', rhythm_mode: str = '', genre: str = '') -> str:
+    """Resolve platform/format paragraph carrier: 'mobile' | 'standard' | 'wide'."""
+    c = (carrier or '').strip().lower()
+    if c in ('mobile', 'phone', 'fanqie', '手机', '移动端', '番茄'):
+        return 'mobile'
+    if c in ('standard', 'web', 'qidian', 'normal', '常规', '标准', '起点'):
+        return 'standard'
+    if c in ('wide', 'literary', 'print', 'book', '宽', '宽段', '出版'):
         return 'wide'
-    if rm in ('steady', 'layered'):
-        return 'mid'
-    return 'fast'
+    # Legacy v6.x fallback when carrier is omitted in book.yaml
+    rm = (rhythm_mode or '').strip().lower()
+    if rm == 'slow':
+        return 'standard'
+    return 'mobile'
+
+
+def normalize_register(register: str = '', genre: str = '') -> str:
+    """Normalize register into 4 orthogonal canonical modes: plain | translated | balanced | archaic."""
+    reg = (register or '').strip().lower()
+    if reg in ('plain', 'modern', 'colloquial', '白话', '现代'):
+        return 'plain'
+    if reg in ('translated', 'west', 'cool', 'scifi', '译制', '西幻', '冷峻'):
+        return 'translated'
+    if reg in ('balanced', 'mid', 'hybrid', '克制', '中档'):
+        return 'balanced'
+    if reg in ('archaic', 'semi', 'classical', '古意', '半文言'):
+        return 'archaic'
+    g = (genre or '').strip()
+    if any(k in g for k in _ARCHAIC_GENRE_HINTS):
+        return 'archaic'
+    if any(k in g for k in _TRANSLATED_GENRE_HINTS):
+        return 'translated'
+    if any(k in g for k in _HYBRID_GENRE_HINTS):
+        return 'balanced'
+    if any(k in g for k in _MODERN_GENRE_HINTS):
+        return 'plain'
+    return 'balanced'
 
 
 def semi_classical_limit(genre: str, register: str = '') -> float:
-    """Decoupled register override (plain/balanced/semi) with genre-tiered fallback (hits per 10k han)."""
-    reg = (register or '').strip().lower()
-    if reg in ('plain', 'modern', 'colloquial', '白话', '现代'):
-        return VITALITY_SEMI_MAX_MODERN
-    if reg in ('balanced', 'mid', 'hybrid', '克制', '中档'):
-        return VITALITY_SEMI_MAX_DEFAULT
-    if reg in ('semi', 'archaic', 'classical', '古意', '半文言'):
-        return VITALITY_SEMI_MAX_ARCHAIC
-    g = (genre or '').strip()
-    if any(k in g for k in _ARCHAIC_GENRE_HINTS):
-        return VITALITY_SEMI_MAX_ARCHAIC
-    if any(k in g for k in _HYBRID_GENRE_HINTS):
-        return VITALITY_SEMI_MAX_DEFAULT
-    if any(k in g for k in _MODERN_GENRE_HINTS):
-        return VITALITY_SEMI_MAX_MODERN
-    return VITALITY_SEMI_MAX_DEFAULT
+    """Decoupled 4-tier register semi-classical ceiling (hits per 10k han)."""
+    norm = normalize_register(register, genre)
+    return {
+        'plain': VITALITY_SEMI_MAX_MODERN,
+        'translated': VITALITY_SEMI_MAX_TRANSLATED,
+        'balanced': VITALITY_SEMI_MAX_DEFAULT,
+        'archaic': VITALITY_SEMI_MAX_ARCHAIC,
+    }[norm]
+
+
+def dash_vitality_limit(genre: str, register: str = '') -> float:
+    """Relax dash advisory ceiling for translated/sci-fi reasoning prose."""
+    return VITALITY_DASH_PER_1K_TRANSLATED if normalize_register(register, genre) == 'translated' else VITALITY_DASH_PER_1K
+
+
+def expects_warm_heat(rhythm_mode: str = 'fast', genre: str = '', register: str = '') -> bool:
+    """Whether low exclamation/modal rates signal 'emotional coldness' drift (only on warm fast-paced tracks)."""
+    rm = (rhythm_mode or 'fast').strip().lower()
+    norm_reg = normalize_register(register, genre)
+    return rm == 'fast' and norm_reg not in ('translated', 'archaic')
