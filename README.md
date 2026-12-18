@@ -1,72 +1,133 @@
-# 番茄工作台（Fanqie Workbench v7.0）
+# 番茄工作台（Fanqie Workbench）
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.txt)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib%20only-3776AB.svg)](scripts/workbench.py)
-[![Skill v7.0](https://img.shields.io/badge/Skill-v7.0.0-orange.svg)](SKILL.md)
+[![Skill v7.1.0](https://img.shields.io/badge/Skill-v7.1.0-orange.svg)](SKILL.md)
+[![Zero Network](https://img.shields.io/badge/Dependencies-Zero%20Network-2ea44f.svg)](scripts/_wb/engine.py)
 
-**面向中文长篇网文创作、审改与百万字连载的统合型操作系统。**
+**面向中文长篇网文创作、去 AI 腔精修与百万字连载的确定性 Agent 操作系统。**
 
-V7.0 完成**“通用中立母机 × 平台载体 × 单书专属风味契约”三轴正交重构**：日常续写仍仅加载 `SKILL.md` + 题材中立的 `base.md` + 当章 `pack` 包；每本书在书库内独立锻造一份 `设定/风味契约.md`，由纯 Python 标准库 CLI 自动注入 `L0` 最前部并完成冷启动交棒与破味词审计，让西幻、玄幻、科幻、都市、历史与番茄脑洞各自长出纯正风味，彻底根治“千书一面”与单赛道串味。
+把「单书风味控制」「防百章遗忘漂移」与「Agent 调用确定性」收进一套纯 Python 标准库轻引擎：**零外部依赖、零隐藏状态文件、开箱即用。**
 
----
-
-## 核心架构
-
-- **三轴正交解耦（全局中立母机 × 载体配置 × 单书风味契约）**
-  - **轴 1 · 通用活人底盘（`base.md`）**：彻底剥离单赛道市井口癖与默认切镜模板，只留跨题材普适的实物压迫、本世界活人温度、嵌入式推演、主视角纪律与 5 项人眼快核（负向禁令句 `<16%`）。
-  - **轴 2 · 平台阅读载体（`book.yaml` `carrier` + `register` 4 档）**：将段长标尺独立为 `carrier`（`mobile` / `standard` / `wide`），将语域扩为 4 档（`plain` / `translated` / `balanced` / `archaic`），彻底告别“用题材硬猜段长”与对起点/西幻/科幻畅销书的误杀。
-  - **轴 3 · 本书专属风味真源（`设定/风味契约.md`）**：立项时按 `plan.md` 六维锻造协议为每本书量身定制（叙述目光、低饱和实物落点、本世界活人温度抓手、推演与对话礼仪、破味词禁区与冷启动质感锚点）。`pack` 自动注入 `L0` 最前部，待黄金三章锁入 `原生样段` 后自动交棒折叠冷启动锚点。
-- **双轨 16 项全激活诊断码与色温感知长程雷达（`check --hygiene` / `stats`）**
-  轨 1（8 项硬卫生码）阻断套话、AI 腔、超载体死砖块、坍缩名与第四面墙；轨 2（8 项生命力与风味码，新增 `flavor_clash` 单书破味词逐行扫描，支持 `--strict-flavor` 升阻断）配合色温感知 `drift_trend`（不再对冷峻西幻/科幻误报“情绪发冷”）、风味纯观测快照（推演/意象/市井密度）与 `library_health` 书库熵值，守住 30–500 章不串味不退化。
-- **唯一连载主干与 11 模块无环引擎（`scripts/workbench.py`）**
-  纯 Python 3.10+ 标准库、零网络依赖、`schema_version: "7.0"`（100% 向后兼容 v6.x 旧书库），7 个子命令形成完整闭环：`init` 渐进建档 → `pack --delta` 5 层风味注入增量装包 → `adopt` 过门与 SHA-256 原子落盘 → `stats` / `check` 统计与双轨审计 → `split` 无损生肉切分 → `export` 读回校验导出。
+> **快速导航**：[解决什么痛点](#解决哪-3-个痛点) · [30 秒安装开用](#30-秒安装与开场示例) · [4 类高频用法](#4-类高频使用路径) · [工作流与引擎机制](#核心工作流一图看懂) · [CLI 速查](#cli-命令速查) · [仓库结构](#仓库结构) · [测试与协议](#测试与协议)
 
 ---
 
-## 30 秒挂载开用
+## 解决哪 3 个痛点
 
-克隆到你的 Agent 技能目录即可启用（无需 `pip install`）：
+| 常见翻车现场 | 番茄工作台的解法 |
+|---|---|
+| **千书一面、跨题材串味**<br>西幻冒出胡同口癖，修仙混进大厂黑话，一统改段长又误杀出版/起点中厚段 | **三轴正交解耦**：通用底盘（[`base.md`](references/base.md)）保持题材中立；阅读载体（`carrier`）与语域（`register`）在 `book.yaml` 独立配置；每本书单独锻造 `设定/风味契约.md`，自动注入装包并按行扫除破味词 |
+| **写到百章后遗忘、崩账、文风退化**<br>伏笔过期没人收、未揭底牌提前漏给写手、越写越干成毛坯战报 | **5 层单调装包 + 幕末清熵**：`pack --delta` 自动遮蔽远期底牌与历史回写剧透，满 4 章激活声线与风味观测卡；幕末用 `check --seams --hygiene` 结算总账并归档退场人物 |
+| **Agent 靠记忆调脚本，容易漏步或把文修僵**<br>不知道当前处于冷启动还是正常连载、漏读开篇手册、误抽同题材样章 | **轻引擎确定性路由（`status` → `pack` → `adopt`）**：引擎基于磁盘文件实时推算阶段，直接输出必读/物理禁读清单与唯一推荐命令；过门拦截自动生成含异题材样章的审改指引，轨 2 软指标不阻断以防修僵 |
+
+---
+
+## 30 秒安装与开场示例
+
+无需 `pip install`，克隆到 Agent 技能目录即可启用（兼容 Antigravity、Gemini、Codex、Claude Code 等支持 Agent Skills 规范的工具）：
 
 ```bash
-# Antigravity / Gemini 全局技能目录
+# 方式 A：安装到全局技能目录（推荐，所有新开小说项目共用）
 git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git ~/.gemini/config/skills/fanqie-workbench
 
-# 或挂载到单个项目（兼容 Codex / Claude Code / 通用 Agent Skills）
+# 方式 B：安装到单个工作区（项目级挂载）
 git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git .agents/skills/fanqie-workbench
+```
+
+装好后，**直接用自然语言对你的 Agent 下达需求**，工作台会自动按需加载对应手册与 CLI：
+
+```text
+1. 零建档试写首章：  “用 fanqie-workbench 帮我起一个蒸汽西幻悬疑脑洞，先写第一章前 2000 字试看。”
+2. 正式开书建档：    “在 ../我的新书 初始化项目，先跟我锻造《风味契约》，再推进黄金三章。”
+3. 连载续写下一章：  “检查 ../我的小说 当前状态，按流程装包并续写下一章，过门后更新状态账。”
+4. 去 AI 腔精修：    “用 fanqie-workbench 扫描 ../我的小说 第 1–10 章的 AI 腔和接缝问题，先给诊断再改稿。”
 ```
 
 ---
 
-## 常用 CLI 命令
+## 4 类高频使用路径
 
-> Windows 可用 `uv run python -B` 或 `py -3 -B` 替代 `python3 -B`；全命令支持 `--json`。
+| 场景 | 适合什么时候用 | 怎么起步 | 实际执行链路 |
+|---|---|---|---|
+| **零建档试写** | 只想先试手感、打磨脑洞或首章开头 | 直接提题材与看点，不必建目录 | 读 `plan.md` 风味种子表锚定风味 → 读 `base.md` + `opening.md` 出稿 → 可选 `check --hygiene` 体检 |
+| **新书百万字连载** | 确定要长篇连载、保风味与长程一致性 | 在技能外建作品目录并跑 `init --stage seed` | 填实 `book.yaml` 与 `设定/风味契约.md` → 黄金三章逐章 `adopt` → 锁入 `## 原生样段` 转 `serial` → 每日 `status → pack --delta → adopt` |
+| **旧稿无损接管** | 已有生肉 TXT 或已发布几十章的半成品 | 先建 `serial` 库，用 `split --dry-run` 预演 | 原件只读无损切分（`--allow-gaps` / `--on-duplicate suffix`）→ 填 `book.yaml` 同步 `published_chapter` → 反推四卡与风味契约 |
+| **精修与完本导出** | 掉追读复盘、去 AI 腔、批量润色或导出全本 | 对单章或章区跑 `check --hygiene --seams` | 轨 1 卫生码定点修一轮；导出前先 `export --dry-run` 拦截副章与卷首语，正式导出自动读回校验 |
 
+---
+
+## 核心工作流一图看懂
+
+整个系统收敛为 **1 套轻引擎（[`WorkbenchEngine`](scripts/_wb/engine.py)） + 8 个零重叠子命令**：
+
+```text
+  [1] status（只读）
+       ├─ 实时推算 4 档阶段：seed（立项）→ debut（冷启动/待锁样/冲2万字）→ serial → act_end（幕末）
+       └─ 确定性输出：必读手册、物理禁读（写前禁读 edit.md 与样章）、缺口预警、唯一推荐命令
+           │
+           ▼
+  [2] pack Cxxx --out 草稿/pack_Cxxx.md --delta（只读）
+       ├─ L0_BOOK_CONSTANTS：首部注入《风味契约》（锁原生样段后自动交棒折叠冷启动锚点）+ 4章声线卡
+       ├─ L1–L4 单调前缀：自动剥离远期底牌与历史回写剧透，链式 --delta 折叠未变块
+       └─ 文末 ENGINE_BRIEFING：锁定本章阶段、必读/禁读边界与过门命令
+           │
+           ▼
+  [3] 写手出稿至 草稿/候选/Cxxx.md（过 base.md 5 项人工快核）
+           │
+           ▼
+  [4] adopt Cxxx --from 草稿/候选/Cxxx.md（原子过门）
+       ├─ 守 published_chapter 已发锁、章题格式与防覆写备份
+       ├─ 轨 1 硬卫生阻断 → 自动生成 revision_guide（诊断码手术 + 自动排除同题材的异题材样章）
+       ├─ 轨 2 生命力与 flavor_clash 语境复核词 → 默认逐行提示不阻断（硬破味可加 --strict-flavor 硬拦）
+       └─ SHA-256 原子落盘 正文/Cxxx.md + 触发里程碑路标（C003 锁样 / 幕末清熵）
+```
+
+> **双轨 16 项诊断码与破味词分级**：
+> - **轨 1 硬卫生（8 项，阻断必改）**：`first_order_cliche`、`ai_tone_density`、`second_order_density`、`symmetric_cliche`、`dash_dense`、`para_brick_wall`（按 `mobile`/`standard`/`wide` 载体校准）、`ai_collapsed_name`、`fourth_wall`。
+> - **轨 2 生命力与风味（8 项，默认仅提示防修僵）**：`para_thick`、`colloq_dehydration`、`semi_classical_hardening`（4 档 `register`）、`low_dialogue_share`、`dash_overuse`、`cliche_cross_repeat`、`excl_overuse`、`flavor_clash`（支持**硬穿帮词**与**语境复核词**分级，审词不禁用）。
+
+---
+
+## CLI 命令速查
+
+统一命令格式：`python3 <技能目录>/scripts/workbench.py -C <作品目录> <子命令>`  
+（Windows 可用 `py -3 -B` 或 `uv run python -B`；作品目录必须放在技能目录之外；全命令支持 `--json`）
+
+### 日常高频三连
 ```bash
-# 1. 新书立项建档（自动生成 book.yaml 与 设定/风味契约.md 骨架，黄金三章锁样后转 --stage serial）
-python3 -B scripts/workbench.py -C 我的小说 init --stage seed
+# 1. 进场查看当前阶段、缺口、必读/禁读清单与下一步建议（目录未初始化亦可安全运行）
+python3 -B scripts/workbench.py -C ../我的小说 status
 
-# 2. 旧书无损切分（原件只读；残本加 --allow-gaps；重号优先 --on-duplicate suffix）
-python3 -B scripts/workbench.py -C 我的旧书 init --stage serial
-python3 -B scripts/workbench.py -C 我的旧书 split 原始生肉.txt --dry-run
-python3 -B scripts/workbench.py -C 我的旧书 split 原始生肉.txt --on-duplicate suffix
+# 2. 写前 5 层单调增量装包（自动注入《风味契约》与文末 ENGINE_BRIEFING）
+python3 -B scripts/workbench.py -C ../我的小说 pack C037 --out 草稿/pack_C037.md --delta
 
-# 3. 写前 5 层单调装包（自动注入 设定/风味契约.md 至 L0；连载加 --delta 链式折叠未变块）
-python3 -B scripts/workbench.py -C 我的小说 pack C037 --out 草稿/pack_C037.md --delta
+# 3. 候选稿过门采用（带 SHA-256 回执；加 --strict-flavor 可硬拦硬破味词）
+python3 -B scripts/workbench.py -C ../我的小说 adopt C037 --from 草稿/候选/C037.md --receipt 草稿/证据/C037.adopt.json --json
+```
 
-# 4. 原生原子过门采用（自动跑轨 1 卫生校验、逐行报出单书破味词 flavor_clash；加 --strict-flavor 可硬拦破味词）
-python3 -B scripts/workbench.py -C 我的小说 adopt C037 --from 草稿/候选/C037.md --receipt 草稿/证据/C037.adopt.json --json
+### 立项、体检、接管与导出
+```bash
+# 新书立项建档（生成 10 键 book.yaml 与 设定/风味契约.md 骨架）
+python3 -B scripts/workbench.py -C ../我的新书 init --stage seed
 
-# 5. 双轨审计、单书破味词扫描、接缝预览与长程色温感知漂移监测
-python3 -B scripts/workbench.py -C 我的小说 check C037 --dir 草稿/候选 --hygiene
-python3 -B scripts/workbench.py -C 我的小说 check C001-C020 --brief --seams --hygiene --strict-flavor
-python3 -B scripts/workbench.py -C 我的小说 check C001-C020 --hygiene --strict-single --summary-only
+# 幕末体检：双轨 16 码审计 + 接缝预览 + 色温感知漂移雷达 + 书库熵值
+python3 -B scripts/workbench.py -C ../我的小说 check C001-C020 --brief --seams --hygiene --strict-flavor
 
-# 6. 字量统计、1万/2万跨线里程碑、声线与风味观测卡（满 4 章且累计 3,000 汉字激活）与书库熵值
-python3 -B scripts/workbench.py -C 我的小说 stats --per-chapter --published C020 --daily 6000
+# 终审单处扫尾 / 百万字全库摘要体检
+python3 -B scripts/workbench.py -C ../我的小说 check C001-C020 --hygiene --strict-single --summary-only
 
-# 7. 完本纯净 TXT 导出（先 --dry-run 预演，正式导出自动读回 verified 校验）
-python3 -B scripts/workbench.py -C 我的小说 export C001-C100 --dry-run --json
-python3 -B scripts/workbench.py -C 我的小说 export C001-C100 --out 导出/全本成稿.txt
+# 字量统计、1万/2万线里程碑、声线与风味观测卡
+python3 -B scripts/workbench.py -C ../我的小说 stats --per-chapter --published C020 --daily 6000
+
+# 旧书无损切分（原件只读；先 --dry-run 预演，重号可用 --on-duplicate suffix）
+python3 -B scripts/workbench.py -C ../我的旧书 init --stage serial
+python3 -B scripts/workbench.py -C ../我的旧书 split 原始生肉.txt --dry-run
+python3 -B scripts/workbench.py -C ../我的旧书 split 原始生肉.txt --on-duplicate suffix
+
+# 完本纯净 TXT 导出（先 --dry-run，正式导出自动读回核验 verified: true）
+python3 -B scripts/workbench.py -C ../我的小说 export C001-C100 --dry-run --json
+python3 -B scripts/workbench.py -C ../我的小说 export C001-C100 --out 导出/全本成稿.txt
 ```
 
 ---
@@ -75,35 +136,36 @@ python3 -B scripts/workbench.py -C 我的小说 export C001-C100 --out 导出/�
 
 ```text
 fanqie-workbench/
-├── SKILL.md                # 入口总控：裁决序、三轴解耦最小加载路由、唯一连载主干与四条底线
-├── DESIGN.md               # 维护者架构设计说明（v7.0.0，不参与运行时加载）
-├── README.md               # 项目总览与 CLI 速查
-├── LICENSE.txt             # MIT 开源协议与样本引用声明
-├── agents/openai.yaml      # 跨宿主技能元数据
+├── SKILL.md                  # Agent 入口总控：裁决序、最小加载路由、唯一主干与四条不可逆底线
+├── DESIGN.md                 # 维护者架构说明：12 模块无环 DAG、工程不变量与自动化门禁
+├── README.md                 # GitHub 项目主页与使用指引（即本文件）
+├── LICENSE.txt               # MIT 开源协议与声明
+├── agents/openai.yaml        # 跨宿主技能元数据
 ├── assets/
-│   ├── icon.svg            # 技能图标
-│   └── templates/          # 6 份落盘骨架模板（10 键 book.yaml / 风味契约 / 作品设定 / 人物 / 大纲 / 状态账）
-├── references/
-│   ├── base.md             # 写手日常必读（题材中立母机）：实物现场、本世界活人温度、嵌入式推演与 5 项快核
-│   ├── opening.md          # 开头与前两万字专册：留存结构与色温解耦、四类引擎、锁样交棒与五硬杠
-│   ├── plan.md             # 构盘与风味锻造：六维风味契约协议、6 赛道原型种子表、剧情模型与百章复利
-│   ├── edit.md             # 审改手术：四道红线、16 码定点手术（含 flavor_clash）、六类出戏速治与微创四刀
-│   ├── production.md       # 工程运维（按需）：10 键建档、L0 风味注入与交棒、adopt 过门、双速清熵与导出
-│   ├── dispatch.md         # 并发治理（按需）：依赖矩阵、单线五步、候选不记账与超长篇分卷并发
-│   └── examples/           # 4 篇异题材黄金样本（仅审改态跨题材对照）
+│   ├── icon.svg              # 技能图标
+│   └── templates/            # 6 份落盘骨架模板（book.yaml / 风味契约 / 作品设定 / 人物 / 大纲 / 状态账）
+├── references/               # 六核正交认知手册 + 5 篇异题材黄金样章
+│   ├── base.md               # 写手日常必读（题材中立母机与 5 项人工快核）
+│   ├── opening.md            # 首章至前两万字专册（四类引擎、锁样交棒与留存五硬杠）
+│   ├── plan.md               # 构盘与风味锻造（六维风味契约协议、6 赛道种子表与百章复利）
+│   ├── edit.md               # 审改手术（四道红线、16 码定点手术、反面警示三态对照与掉追读快诊）
+│   ├── production.md         # 工程运维（建档、L0 注入、adopt 过门、双速清熵、接管与导出）
+│   ├── dispatch.md           # 并发治理（依赖矩阵、单线五步、候选不记账与超长篇分卷并发）
+│   └── examples/             # 5 篇异题材样章（含 mobile 4 篇 + standard/translated 冷峻推演 1 篇）
 ├── scripts/
-│   ├── workbench.py        # 纯标准库 CLI 入口（check/stats/pack 只读；init/adopt/split/export 安全写盘）
-│   └── _wb/                # 11 个无环职责模块：rules / fs / common / flavor / audit / outline / metrics / pack / adopt / split / project
-└── tests/                  # 6 份按能力域分治的自动化契约测试套件
-    ├── test_skill.py       # 文档预算、负向句占比、16 码闭环、10 键与 6 模板契约、零化石与纯 stdlib
-    ├── test_core.py        # 中文数字、10 键/v6.x 兼容 book.yaml、编码恢复、路径安全原语与退出码
-    ├── test_audit.py       # 机械检查、16 码双轨与 flavor_clash 审计、分载体砖块、色温感知漂移与熵值
-    ├── test_pack.py        # L0 风味注入与冷启动交棒、防剧透、历史回写遮蔽、预算与链式 --delta
-    ├── test_adopt.py       # 原子过门、已发章锁、防覆写备份、--strict-flavor 与 SHA-256 回执
-    └── test_io.py          # 渐进建档 init（含风味契约）、两遍生肉切分 split 与读回校验导出 export
+│   ├── workbench.py          # 纯标准库 CLI 入口（status/pack/check/stats 只读；init/adopt/split/export 安全写盘）
+│   └── _wb/                  # 12 模块无环引擎（含统一门面 engine.py + rules/fs/common/flavor/audit/outline/metrics/pack/adopt/split/project）
+└── tests/                    # 7 份自动化契约测试套件（含 test_engine.py 与静态 DAG 无环检测）
 ```
 
-运行全量测试：
+- 日常供 Agent 遵循的入口规约见 [SKILL.md](SKILL.md)。
+- 引擎模块拓扑、不变量与测试细节见 [DESIGN.md](DESIGN.md)。
+
+---
+
+## 测试与协议
+
+运行全量单元测试与文档/DAG 契约门禁（纯 Python 标准库，无任何外部依赖）：
 
 ```bash
 python3 -B -W error::SyntaxWarning -m unittest discover -s tests -v

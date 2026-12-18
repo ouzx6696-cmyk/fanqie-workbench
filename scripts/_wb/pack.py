@@ -58,6 +58,7 @@ from .rules import (
     TAKEOVER_PUBLISHED_MIN,
     VOICE_BASELINE_MIN_CHAPTERS,
     VOICE_BASELINE_WINDOW,
+    resolve_writing_routing,
 )
 
 _PACK_AI_NAMES_RE = re.compile(AI_NAME_PATTERN)
@@ -65,9 +66,11 @@ _PACK_AI_NAMES_RE = re.compile(AI_NAME_PATTERN)
 
 def _parse_pack_layers(pack_text: str) -> dict[str, str]:
     out: dict[str, str] = {}
-    matches = list(re.finditer(r'^<!--\s*(L\d_[A-Z_]+)\s*-->\s*$', pack_text, re.M))
+    matches = list(re.finditer(r'^<!--\s*(L\d_[A-Z_]+|ENGINE_BRIEFING)\s*-->\s*$', pack_text, re.M))
     for i, m in enumerate(matches):
         lid = m.group(1)
+        if lid == 'ENGINE_BRIEFING':
+            continue
         start = m.end() + 1 if m.end() < len(pack_text) and pack_text[m.end():m.end() + 1] == '\n' else m.end()
         end = matches[i + 1].start() if i + 1 < len(matches) else len(pack_text)
         out[lid] = pack_text[start:end].strip()
@@ -230,7 +233,13 @@ def cmd_pack(book: Path, args) -> int:
         if has_real_native_samples(raw_samples):
             native_samples = raw_samples
             cold_start = False
-            warnings['sample_hygiene'] = lint_native_samples(raw_samples, is_takeover=is_takeover)
+            warnings['sample_hygiene'] = lint_native_samples(
+                raw_samples,
+                is_takeover=is_takeover,
+                carrier=str(cfg.get('carrier') or ''),
+                rhythm_mode=str(cfg.get('rhythm') or 'fast'),
+                genre=str(cfg.get('genre') or ''),
+            )
         sec2 = extract_h2_section(bible_txt, '世界刻度', '世界基础刻度', '硬规则')
         scale_body = strip_empty_fields(extract_h2_preamble(sec2))
         if scale_body:
@@ -385,6 +394,37 @@ def cmd_pack(book: Path, args) -> int:
         x for x in [flavor_block, creative_genes, locked_boundaries, scale_preamble, native_samples, voice_baseline_block] if x
     )
 
+    known_han = sum(h for n, h in han_cache.items() if n < target_n)
+    if cold_start and total_book_chapters >= 3 and target_n > 3:
+        pack_stage, pack_substage = 'debut', 'lock_pending'
+    elif cold_start or known_han < 20000:
+        pack_stage = 'debut'
+        pack_substage = 'cold_start' if cold_start else 'sprint_20k'
+    else:
+        pack_stage, pack_substage = 'serial', ''
+    routing: dict[str, Any] = dict(resolve_writing_routing(pack_stage, substage=pack_substage))
+    routing.update({
+        'stage': pack_stage,
+        'substage': pack_substage,
+        'target': cid(target_n),
+        'adopt_command': f'adopt {cid(target_n)} --from 草稿/候选/{cid(target_n)}.md',
+    })
+    briefing_lines = [
+        '<!-- ENGINE_BRIEFING -->',
+        f'- 阶段：{pack_stage}{f"/{pack_substage}" if pack_substage else ""}｜目标：{cid(target_n)}',
+        f'- 必读：{", ".join(routing["required_docs"])}',
+        f'- 物理禁读：{", ".join(routing["forbidden_docs"]) or "无"}',
+        f'- 落稿过门：{routing["adopt_command"]}',
+    ]
+    pre_hints: list[str] = []
+    if pack_substage == 'lock_pending':
+        pre_hints.append('C001–C003 已满尚未锁入原生样段，建议先锁样并运行 init --stage serial')
+    if warnings.get('flavor_contract'):
+        pre_hints.append(warnings['flavor_contract'][0])
+    if pre_hints:
+        briefing_lines.append(f'- 前置提示：{"；".join(pre_hints)}')
+    briefing_block = '\n'.join(briefing_lines) + '\n'
+
     library_health = compute_library_health(book)
     if library_health and library_health['flags']:
         warnings['library_entropy'] = [format_library_health(library_health)]
@@ -477,8 +517,9 @@ def cmd_pack(book: Path, args) -> int:
             ranges[lid.split('_')[0]] = f'L{line_cursor}-L{line_cursor + n_lines - 1}'
             line_cursor += n_lines
             parts.append(block)
-        assembled = ''.join(parts)
-        return l2_txt, cur_layers, assembled, ranges, line_cursor, _estimate_tokens(assembled)
+        assembled = ''.join(parts) + briefing_block
+        brief_lines = briefing_block.count('\n')
+        return l2_txt, cur_layers, assembled, ranges, line_cursor + brief_lines, _estimate_tokens(assembled)
 
     degraded = False
     dropped_chapters: list[tuple[int, str, int, str, str]] = []
@@ -528,6 +569,7 @@ def cmd_pack(book: Path, args) -> int:
         'prose_window': prose_window, 'outline_file': outline_path.relative_to(book).as_posix() if outline_path else None,
         'has_flavor_contract': flavor_contract.exists,
         'flavor_banned_count': len(flavor_contract.banned_terms),
+        'flavor_watch_count': len(flavor_contract.watch_terms),
         'cold_start': cold_start, 'state_initialized': state_initialized, 'no_prose': no_prose,
         'out': written_out, 'layer_ranges': layer_ranges,
         'included_chapters': [c for _, c, _, _, _ in full_chapters],
@@ -538,7 +580,7 @@ def cmd_pack(book: Path, args) -> int:
         'degraded': degraded, 'delta_mode': delta_mode, 'delta_fallback': delta_fallback,
         'delta_against': delta_against_rel, 'delta_saved_chars': delta_saved_chars,
         'historical_rewrite': is_historical_rewrite, 'voice_baseline': voice_baseline,
-        'library_health': library_health, 'manifest': manifest, 'warnings': active_warnings,
+        'library_health': library_health, 'manifest': manifest, 'routing': routing, 'warnings': active_warnings,
     }
 
     if want_json:

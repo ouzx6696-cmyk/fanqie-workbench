@@ -1,7 +1,8 @@
-"""Modular deterministic toolkit internals for fanqie-workbench v7.0 (stdlib only, strict 11-module DAG)."""
+"""Modular deterministic toolkit internals for fanqie-workbench v7.1 (stdlib only, strict 12-module DAG)."""
 from .adopt import cmd_adopt
 from .audit import check_chapter, inspect_chapter, inspect_hygiene
 from .common import RESIDUE, ROOT, SCHEMA_VERSION, VERSION, WorkbenchError, load_book_config, parse_cn_int
+from .engine import WorkbenchEngine, cmd_status, inspect_book_status
 from .flavor import (
     FLAVOR_REL_PATH,
     FlavorContract,
@@ -28,6 +29,9 @@ from .rules import (
     AUTHOR_NOTE_RE,
     BOOK_CONFIG_KEYS,
     CARRIER_THRESHOLDS,
+    CODE_SURGERY_MAP,
+    DOC_REGISTRY,
+    EXAMPLE_CATALOG,
     FIRST_ORDER_CLICHES,
     FIRST_ORDER_PATTERNS,
     FOURTH_WALL_RE,
@@ -35,8 +39,11 @@ from .rules import (
     SECOND_ORDER_CLICHES,
     SYMMETRIC_CLICHE_RE,
     VITALITY_CODES,
+    build_revision_guide,
     normalize_register,
     resolve_carrier_tier,
+    resolve_writing_routing,
+    select_cross_genre_example,
 )
 from .split import cmd_split, parse_raw_txt_chapters
 
@@ -47,6 +54,9 @@ __all__ = [
     'AUTHOR_NOTE_RE',
     'BOOK_CONFIG_KEYS',
     'CARRIER_THRESHOLDS',
+    'CODE_SURGERY_MAP',
+    'DOC_REGISTRY',
+    'EXAMPLE_CATALOG',
     'FIRST_ORDER_CLICHES',
     'FIRST_ORDER_PATTERNS',
     'FLAVOR_REL_PATH',
@@ -60,7 +70,9 @@ __all__ = [
     'SYMMETRIC_CLICHE_RE',
     'VERSION',
     'VITALITY_CODES',
+    'WorkbenchEngine',
     'WorkbenchError',
+    'build_revision_guide',
     'check_chapter',
     'cmd_adopt',
     'cmd_check',
@@ -69,11 +81,13 @@ __all__ = [
     'cmd_pack',
     'cmd_split',
     'cmd_stats',
+    'cmd_status',
     'compute_drift_trend',
     'compute_library_health',
     'compute_voice_baseline',
     'format_library_health',
     'format_voice_baseline',
+    'inspect_book_status',
     'inspect_chapter',
     'inspect_flavor_clashes',
     'inspect_hygiene',
@@ -85,4 +99,6 @@ __all__ = [
     'parse_raw_txt_chapters',
     'render_flavor_for_pack',
     'resolve_carrier_tier',
+    'resolve_writing_routing',
+    'select_cross_genre_example',
 ]

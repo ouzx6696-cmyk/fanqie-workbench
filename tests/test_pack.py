@@ -287,6 +287,33 @@ class PackCompilerTest(unittest.TestCase):
             self.assertEqual(r_leg.returncode, 0, r_leg.stderr)
             self.assertFalse(json.loads(r_leg.stdout)['meta']['has_flavor_contract'])
 
+            # 5) Watch-only flavor contract counts flavor_watch_count and satisfies lint_flavor_contract
+            (book / '设定/风味契约.md').write_text(
+                '# 风味契约\n\n## 叙述目光与实物落点\n- 煤气灯。\n\n'
+                '## 破味词禁区\n- 语境复核词（可选）：恍惚、老家伙\n',
+                encoding='utf-8',
+            )
+            d_watch = json.loads(run_cli('-C', str(book), 'pack', 'C001', '--json').stdout)
+            self.assertEqual(d_watch['meta']['flavor_banned_count'], 0)
+            self.assertEqual(d_watch['meta']['flavor_watch_count'], 2)
+            self.assertFalse(d_watch['meta']['warnings'].get('flavor_contract'))
+
+            # 6) L0 native sample paragraph thickness follows book.yaml carrier (standard allows ~58 han, mobile warns)
+            std_sample_p = '圣米迦勒港的秋雨裹着煤烟，细密地抽打着钟表街的格子橱窗，墙角那只黄铜气压表轻轻往下跳了一格，提醒着屋主今晚的泥煤储备所剩无几了。'
+            (book / '设定/作品设定.md').write_text(
+                '# 作品设定\n\n## 创作基因\n- 蒸汽神秘悬疑。\n\n## 原生样段\n\n'
+                + '\n\n'.join([std_sample_p] * 3)
+                + '\n',
+                encoding='utf-8',
+            )
+            (book / 'book.yaml').write_text('title: 灰港\ngenre: 西幻奇幻\ncarrier: standard\nregister: translated\n', encoding='utf-8')
+            d_std_s = json.loads(run_cli('-C', str(book), 'pack', 'C001', '--json').stdout)
+            self.assertFalse(any('L0样段段均偏厚' in w for w in d_std_s['meta']['warnings'].get('sample_hygiene', [])))
+
+            (book / 'book.yaml').write_text('title: 灰港\ngenre: 西幻奇幻\ncarrier: mobile\nregister: translated\n', encoding='utf-8')
+            d_mob_s = json.loads(run_cli('-C', str(book), 'pack', 'C001', '--json').stdout)
+            self.assertTrue(any('L0样段段均偏厚' in w for w in d_mob_s['meta']['warnings'].get('sample_hygiene', [])))
+
 
 if __name__ == '__main__':
     unittest.main()

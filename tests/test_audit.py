@@ -338,6 +338,48 @@ class AuditAndMetricsTest(unittest.TestCase):
             self.assertNotIn('情绪发冷', dt['flags'])
             self.assertNotIn('语气发干', dt['flags'])
 
+    def test_flavor_watch_terms_advisory_and_precedence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '审词不禁用书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+            (book / 'book.yaml').write_text(
+                'title: 灰港钟表\ngenre: 西幻奇幻\ncarrier: standard\nrhythm: steady\nregister: translated\nchapters_dir: 正文\n',
+                encoding='utf-8',
+            )
+            (book / '设定/风味契约.md').write_text(
+                '# 风味契约\n\n## 叙述目光与实物落点\n- 黄铜气压表。\n\n'
+                '## 破味词禁区\n'
+                '- 跨语域破味词：两息、违背重力\n'
+                '- 语境复核词（可选）：恍惚、两息、老家伙\n'
+                '- 豁免词：恍惚间\n',
+                encoding='utf-8',
+            )
+            filler = '亚瑟擦净单目镜上的雾气，把黄铜怀表推回绿呢垫中央，低头核对发条盒里的铜锈。\n\n' * 12
+            (book / '正文/C001.md').write_text(
+                '# 第1章 审词测试\n\n他有片刻恍惚，仿佛在恍惚间听见那位老家伙在走廊里咳嗽。\n\n' + filler,
+                encoding='utf-8',
+            )
+            r_watch = run_cli('-C', str(book), 'check', 'C001', '--hygiene', '--strict-flavor', '--json')
+            self.assertEqual(r_watch.returncode, 0, r_watch.stdout + r_watch.stderr)
+            d_watch = json.loads(r_watch.stdout)
+            self.assertEqual(d_watch['summary']['flavor_flagged'], 1)
+            self.assertEqual(d_watch['summary']['flavor_hard_flagged'], 0)
+            clashes = d_watch['chapters'][0]['hygiene']['flavor_clashes']
+            self.assertEqual([(x['match'], x['severity']) for x in clashes], [('恍惚', 'watch'), ('老家伙', 'watch')])
+
+            (book / '正文/C002.md').write_text(
+                '# 第2章 硬词优先\n\n表针停了足足两息，他心神有些恍惚。\n\n' + filler,
+                encoding='utf-8',
+            )
+            r_hard = run_cli('-C', str(book), 'check', 'C002', '--hygiene', '--strict-flavor', '--json')
+            self.assertEqual(r_hard.returncode, 1)
+            d_hard = json.loads(r_hard.stdout)
+            self.assertEqual(d_hard['summary']['flavor_hard_flagged'], 1)
+            self.assertEqual(
+                [(x['match'], x['severity']) for x in d_hard['chapters'][0]['hygiene']['flavor_clashes']],
+                [('两息', 'hard'), ('恍惚', 'watch')],
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

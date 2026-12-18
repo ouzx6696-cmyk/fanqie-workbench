@@ -19,6 +19,7 @@ _ANTI_PATTERN_RE = re.compile(
 _NEG_PREFIX_RE = re.compile(r'(?:禁|严禁|勿|切忌|绝不|不要|不可|忌|避免)[^。\n]{0,12}$')
 _EMPTY_TOKENS = frozenset({'无', '暂无', '空', '略', '-', '—', '–', 'N/A', 'None', '待填', '待补'})
 _ANCHOR_H2_KEYS = ('冷启动质感锚点', '质感锚点', '冷启动锚点')
+_WATCH_KEYWORDS = ('复核', '审词', '观察', '软提示', '慎用')
 
 
 @dataclasses.dataclass(frozen=True)
@@ -30,6 +31,7 @@ class FlavorContract:
     anchors_text: str
     banned_terms: tuple[str, ...]
     exempt_terms: tuple[str, ...]
+    watch_terms: tuple[str, ...] = ()
 
 
 def _parse_term_list(raw_val: str) -> list[str]:
@@ -67,10 +69,11 @@ def _strip_empty_flavor_lines(text: str) -> str:
     return re.sub(r'\n{3,}', '\n\n', '\n'.join(kept)).strip()
 
 
-def _parse_ban_section(section_text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _parse_ban_section(section_text: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     if not section_text:
-        return (), ()
+        return (), (), ()
     banned: list[str] = []
+    watch: list[str] = []
     exempt: list[str] = []
     mode = 'ban'
     for raw_ln in section_text.split('\n')[1:]:
@@ -78,7 +81,12 @@ def _parse_ban_section(section_text: str) -> tuple[tuple[str, ...], tuple[str, .
         if not s or s.startswith('<!--'):
             continue
         if s.startswith('#'):
-            mode = 'exempt' if '豁免' in s else 'ban'
+            if '豁免' in s:
+                mode = 'exempt'
+            elif any(k in s for k in _WATCH_KEYWORDS):
+                mode = 'watch'
+            else:
+                mode = 'ban'
             continue
         item = s.lstrip('-*• ').strip()
         if not item:
@@ -89,16 +97,21 @@ def _parse_ban_section(section_text: str) -> tuple[tuple[str, ...], tuple[str, .
             if '豁免' in label_s:
                 mode = 'exempt'
                 exempt.extend(_parse_term_list(val))
+            elif any(k in label_s for k in _WATCH_KEYWORDS):
+                mode = 'watch'
+                watch.extend(_parse_term_list(val))
             else:
                 mode = 'ban'
                 banned.extend(_parse_term_list(val))
         else:
-            target = exempt if mode == 'exempt' else banned
+            target = exempt if mode == 'exempt' else (watch if mode == 'watch' else banned)
             target.extend(_parse_term_list(item))
     exempt_set = set(exempt)
     dedup_banned = tuple(dict.fromkeys(t for t in banned if t not in exempt_set))
+    banned_set = set(dedup_banned)
+    dedup_watch = tuple(dict.fromkeys(t for t in watch if t not in exempt_set and t not in banned_set))
     dedup_exempt = tuple(dict.fromkeys(exempt))
-    return dedup_banned, dedup_exempt
+    return dedup_banned, dedup_watch, dedup_exempt
 
 
 def load_flavor_contract(book: Path) -> FlavorContract:
@@ -107,7 +120,7 @@ def load_flavor_contract(book: Path) -> FlavorContract:
     if not fpath.is_file():
         return FlavorContract(
             exists=False, path=FLAVOR_REL_PATH, raw_text='',
-            core_text='', anchors_text='', banned_terms=(), exempt_terms=(),
+            core_text='', anchors_text='', banned_terms=(), exempt_terms=(), watch_terms=(),
         )
     raw = read(fpath)
     h2_sections = split_markdown_sections(raw, level=2)
@@ -123,7 +136,7 @@ def load_flavor_contract(book: Path) -> FlavorContract:
             core_parts.append(cleaned)
 
     ban_sec = extract_h2_section(raw, '破味词', '禁区', '黑名单')
-    banned, exempt = _parse_ban_section(ban_sec)
+    banned, watch, exempt = _parse_ban_section(ban_sec)
     return FlavorContract(
         exists=True,
         path=FLAVOR_REL_PATH,
@@ -132,6 +145,7 @@ def load_flavor_contract(book: Path) -> FlavorContract:
         anchors_text='\n\n'.join(anchors_parts).strip(),
         banned_terms=banned,
         exempt_terms=exempt,
+        watch_terms=watch,
     )
 
 
@@ -168,7 +182,7 @@ def lint_flavor_contract(contract: FlavorContract) -> list[str]:
     if not contract.core_text:
         notes.append('设定/风味契约.md 尚为空骨架，建议在构盘态填实叙述目光、本世界活人温度与破味词禁区')
         return notes
-    if not contract.banned_terms:
+    if not contract.banned_terms and not contract.watch_terms:
         notes.append('设定/风味契约.md 未填写「破味词禁区」，check/adopt 将跳过本书专属破味词扫描')
     for m_anti in _ANTI_PATTERN_RE.finditer(contract.core_text):
         line_start = contract.core_text.rfind('\n', 0, m_anti.start()) + 1
@@ -183,16 +197,21 @@ def inspect_flavor_clashes(
     text: str,
     banned_terms: tuple[str, ...] | list[str],
     *,
+    watch_terms: tuple[str, ...] | list[str] = (),
     exempt_terms: tuple[str, ...] | list[str] = (),
     start_line: int = 1,
 ) -> list[dict[str, Any]]:
-    """Scan prose lines for explicit per-book flavor-breaking terms, respecting exempt substrings."""
+    """Scan prose lines for hard flavor-breaking terms and advisory watch terms, respecting exempt substrings."""
     cleaned_terms = [t for t in dict.fromkeys(banned_terms) if t]
-    if not cleaned_terms or not text:
+    banned_set = set(cleaned_terms)
+    cleaned_watch = [t for t in dict.fromkeys(watch_terms) if t and t not in banned_set]
+    if (not cleaned_terms and not cleaned_watch) or not text:
         return []
     # Longer terms first so specific multi-char bans match cleanly
     ordered = sorted(cleaned_terms, key=len, reverse=True)
-    pat = re.compile('|'.join(re.escape(t) for t in ordered))
+    pat = re.compile('|'.join(re.escape(t) for t in ordered)) if ordered else None
+    w_ordered = sorted(cleaned_watch, key=len, reverse=True)
+    w_pat = re.compile('|'.join(re.escape(t) for t in w_ordered)) if w_ordered else None
     ex_ordered = sorted([e for e in dict.fromkeys(exempt_terms) if e], key=len, reverse=True)
     ex_pat = re.compile('|'.join(re.escape(e) for e in ex_ordered)) if ex_ordered else None
 
@@ -201,14 +220,43 @@ def inspect_flavor_clashes(
         if not line.strip():
             continue
         exempt_spans = [(em.start(), em.end()) for em in ex_pat.finditer(line)] if ex_pat else []
-        for m in pat.finditer(line):
-            if any(s <= m.start() and m.end() <= e for s, e in exempt_spans):
-                continue
-            tok = m.group(0)
-            hits.append({
-                'line': line_no,
-                'code': 'flavor_clash',
-                'match': tok,
-                'message': f'第{line_no}行命中本书破味词「{tok}」',
-            })
+        line_hits: list[tuple[int, int, dict[str, Any]]] = []
+        hard_spans: list[tuple[int, int]] = []
+        if pat:
+            for m in pat.finditer(line):
+                if any(s <= m.start() and m.end() <= e for s, e in exempt_spans):
+                    continue
+                tok = m.group(0)
+                hard_spans.append((m.start(), m.end()))
+                line_hits.append((
+                    m.start(),
+                    0,
+                    {
+                        'line': line_no,
+                        'code': 'flavor_clash',
+                        'severity': 'hard',
+                        'match': tok,
+                        'message': f'第{line_no}行命中本书破味词「{tok}」',
+                    },
+                ))
+        if w_pat:
+            for m in w_pat.finditer(line):
+                if any(s <= m.start() and m.end() <= e for s, e in exempt_spans):
+                    continue
+                if any(not (m.end() <= hs or m.start() >= he) for hs, he in hard_spans):
+                    continue
+                tok = m.group(0)
+                line_hits.append((
+                    m.start(),
+                    1,
+                    {
+                        'line': line_no,
+                        'code': 'flavor_clash',
+                        'severity': 'watch',
+                        'match': tok,
+                        'message': f'第{line_no}行命中语境复核词「{tok}」（审词不禁用，请核对语境）',
+                    },
+                ))
+        line_hits.sort(key=lambda x: (x[0], x[1]))
+        hits.extend(item for _, _, item in line_hits)
     return hits

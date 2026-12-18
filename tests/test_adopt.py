@@ -186,6 +186,36 @@ class AdoptCommandTest(unittest.TestCase):
             self.assertIn('[风味/flavor_clash]', r_ok.stdout)
             self.assertIn('违背重力', r_ok.stdout)
 
+    def test_adopt_flavor_watch_terms_non_blocking_under_strict_flavor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '复核过门书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+            (book / 'book.yaml').write_text(
+                'title: 灰港\ngenre: 西幻奇幻\ncarrier: standard\nrhythm: steady\nregister: translated\nchapters_dir: 正文\n',
+                encoding='utf-8',
+            )
+            (book / '设定/风味契约.md').write_text(
+                '# 风味契约\n\n## 叙述目光与实物落点\n- 煤气表与黑钢怀表。\n\n'
+                '## 破味词禁区\n'
+                '- 跨语域破味词：违背重力\n'
+                '- 语境复核词（可选）：老爷子、恍惚\n'
+                '- 豁免词：恍惚间\n',
+                encoding='utf-8',
+            )
+            cand_dir = book / '草稿/候选'
+            cand_dir.mkdir(parents=True, exist_ok=True)
+            body_fill = '格雷厄姆拧小煤气灯阀门，把怀表夹板放到放大镜下细看。\n\n' * 16
+            (cand_dir / 'C001.md').write_text(
+                '# 第1章 复核放行\n\n他有片刻恍惚，想起恍惚间见过的那位老爷子。\n\n' + body_fill,
+                encoding='utf-8',
+            )
+            r_ok = run_cli('-C', str(book), 'adopt', 'C001', '--from', '草稿/候选/C001.md', '--strict-flavor')
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+            self.assertTrue((book / '正文/C001.md').is_file())
+            self.assertIn('语境复核', r_ok.stdout)
+            self.assertIn('[风味/flavor_clash]', r_ok.stdout)
+            self.assertIn('老爷子', r_ok.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

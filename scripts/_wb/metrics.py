@@ -676,7 +676,7 @@ def cmd_check(book: Path, args) -> int:
     hard_found = bool(missing or duplicates)
     rows: list[dict[str, Any]] = []
     seam_records: list[tuple[int, dict[str, Any]]] = []
-    tot_han = tot_fq = hygiene_flagged = vitality_flagged = flavor_flagged = strict_single_total = 0
+    tot_han = tot_fq = hygiene_flagged = vitality_flagged = flavor_flagged = flavor_hard_flagged = strict_single_total = 0
     code_counts: collections.Counter[str] = collections.Counter()
     cw_band = parse_chapter_words_band(cfg.get('chapter_words'))
 
@@ -711,6 +711,7 @@ def cmd_check(book: Path, args) -> int:
                 expected_n=n,
                 strict_single=want_strict_single,
                 banned_terms=flavor_contract.banned_terms if flavor_contract else (),
+                watch_terms=flavor_contract.watch_terms if flavor_contract else (),
                 exempt_terms=flavor_contract.exempt_terms if flavor_contract else (),
             )
             for iss in hyg_raw['issues']:
@@ -723,6 +724,8 @@ def cmd_check(book: Path, args) -> int:
                 vitality_flagged += 1
             if hyg_raw.get('flavor_clashes'):
                 flavor_flagged += 1
+                if any(fc.get('severity', 'hard') != 'watch' for fc in hyg_raw['flavor_clashes']):
+                    flavor_hard_flagged += 1
             if want_strict_single:
                 strict_single_total += len(hyg_raw.get('strict_single_hits', []))
             hyg = hyg_raw
@@ -743,7 +746,7 @@ def cmd_check(book: Path, args) -> int:
 
     if want_strict and want_hygiene and hygiene_flagged > 0:
         hard_found = True
-    if want_strict_flavor and want_hygiene and flavor_flagged > 0:
+    if want_strict_flavor and want_hygiene and flavor_hard_flagged > 0:
         hard_found = True
 
     def _row_flagged(r: dict[str, Any]) -> bool:
@@ -818,6 +821,7 @@ def cmd_check(book: Path, args) -> int:
             summary['hygiene_flagged'] = hygiene_flagged
             summary['vitality_flagged'] = vitality_flagged
             summary['flavor_flagged'] = flavor_flagged
+            summary['flavor_hard_flagged'] = flavor_hard_flagged
             if want_strict_single:
                 summary['strict_single_total'] = strict_single_total
             summary['code_counts'] = dict(code_counts.most_common())

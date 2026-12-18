@@ -20,12 +20,14 @@ from .common import (
 )
 from .rules import (
     AUTHOR_NOTE_RE,
+    CARRIER_THRESHOLDS,
     FIRST_ORDER_PATTERNS,
     L0_SAMPLE_AVG_PARA_MAX,
     L0_SAMPLE_STRUCT_MIN,
     SECOND_ORDER_CLICHES,
     STRUCT_COLLOQ_RE,
     SYMMETRIC_CLICHE_RE,
+    resolve_carrier_tier,
 )
 
 _ACT_HEADING_SPAN_RE = re.compile(
@@ -562,7 +564,14 @@ def has_real_native_samples(section_text: str) -> bool:
     return count_han('\n'.join(prose_lines)) >= 12
 
 
-def lint_native_samples(section_text: str, is_takeover: bool = False) -> list[str]:
+def lint_native_samples(
+    section_text: str,
+    is_takeover: bool = False,
+    *,
+    carrier: str = '',
+    rhythm_mode: str = 'fast',
+    genre: str = '',
+) -> list[str]:
     notes: list[str] = []
     if not section_text:
         return notes
@@ -584,8 +593,14 @@ def lint_native_samples(section_text: str, is_takeover: bool = False) -> list[st
     if sample_han >= 120 and sample_paras:
         avg_p = round(sample_han / len(sample_paras), 1)
         struct_1k = round(len(STRUCT_COLLOQ_RE.findall(body)) * 1000.0 / sample_han, 1)
-        if avg_p > L0_SAMPLE_AVG_PARA_MAX:
-            notes.append(f'L0样段段均偏厚（{avg_p} 字），易带偏整书段长')
+        carrier_tier = resolve_carrier_tier(carrier, rhythm_mode, genre)
+        sample_avg_max = (
+            L0_SAMPLE_AVG_PARA_MAX
+            if carrier_tier == 'mobile'
+            else CARRIER_THRESHOLDS[carrier_tier]['thick_avg_steady']
+        )
+        if avg_p > sample_avg_max:
+            notes.append(f'L0样段段均偏厚（{avg_p} 字，{carrier_tier} 载体上限 {int(sample_avg_max)}），易带偏整书段长')
         if struct_1k < L0_SAMPLE_STRUCT_MIN:
             notes.append(f'L0样段口语结构偏干（的/了/着 {struct_1k}/千字），易诱发全书脱水')
     return notes

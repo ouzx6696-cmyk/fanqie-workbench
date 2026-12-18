@@ -1,14 +1,14 @@
 # 作品管理（正式建档、连载、接管与导出按需必读）
 
-> 沿用既有书库结构，不为适配模板推倒重建（完全兼容 v6.x 无 `风味契约.md` 旧书库）。无文件或命令环境时直接基于用户给定文本创作与交接，绝不伪称已读、已存或已机检。
+> 沿用既有书库结构，不为适配模板推倒重建（缺少 `设定/风味契约.md` 时平滑降级，零报错）。无文件或命令环境时直接基于用户给定文本创作与交接，绝不伪称已读、已存或已机检。
 
 ## 一、起书建档与 CLI 硬锚点
 
 作品放技能目录之外。统一调用：`python3 <技能目录>/scripts/workbench.py -C <作品目录> <子命令>`（Windows 用 `uv run python` 或 `py -3`；路径相对 `-C`；`init` 严格非覆写；全命令支持 `--json`）。
 
 1. **立项建档（`seed`）**：运行 `init --stage seed`，同步填实两份顶层契约：
-   - **`book.yaml`（10 键零僵尸配置）**：`title`、`genre`（标签与缺省语域兜底，不再猜段长）、**`carrier`**（独立载体段长标尺：`mobile` 移动端轻盈 / `standard` 起点常规中厚段 / `wide` 出版宽段）、`rhythm`（`fast` / `steady` / `layered` / `slow`，专管推进节奏与热力色温监测）、`register`（4 档独立语域：`plain` 白话 15 / `translated` 西幻科幻译制 25 且破折号放宽 5.5 / `balanced` 克制 40 / `archaic` 古意 80）、`chapter_words`、`chapters_dir`、`daily_target`、`published_chapter: 0` 与 `ignore_names`。
-   - **`设定/风味契约.md`（本书专属风味真源）**：构盘态按 `plan.md` 锻造，填实叙述目光与实物落点、本世界活人温度抓手、推演视角与对话礼仪、**`## 破味词禁区`**（含跨语域破味词、本书专属穿帮词与可选 `豁免词`，供 `check`/`adopt` 自动逐行扫描）以及 `## 冷启动质感锚点`。
+   - **`book.yaml`（10 键零僵尸配置）**：`title`、`genre`（仅作标签与缺省语域兜底）、**`carrier`**（独立载体段长标尺：`mobile` 移动端轻盈 / `standard` 起点常规中厚段 / `wide` 出版宽段）、`rhythm`（`fast` / `steady` / `layered` / `slow`，专管推进节奏与热力色温监测）、`register`（4 档独立语域：`plain` 白话 15 / `translated` 西幻科幻译制 25 且破折号放宽 5.5 / `balanced` 克制 40 / `archaic` 古意 80）、`chapter_words`、`chapters_dir`、`daily_target`、`published_chapter: 0` 与 `ignore_names`。
+   - **`设定/风味契约.md`（本书专属风味真源）**：构盘态按 `plan.md` 锻造，填实叙述目光与实物落点、本世界活人温度抓手、推演视角与对话礼仪、**`## 破味词禁区`**（含跨语域/硬穿帮破味词、可选 `语境复核词`（审词不禁用，仅提醒不触发 `--strict-flavor` 阻断）与 `豁免词`，供 `check`/`adopt` 自动逐行扫描）以及 `## 冷启动质感锚点`。
 2. **落盘设定与首幕纲**：落盘 `设定/作品设定.md`（世界观、复利主轴、规则与势力、原生样段）、`设定/人物.md`（未揭底牌放 `- 远期演进与未揭底牌`）与 `大纲/全书规划.md`（多卷拆 `大纲/第X卷.md`）。**CLI 解析锚点**：
    - 正文：`正文/Cxxx.md`，首行 `# 第N章 章题`；
    - 幕纲与章纲：三级标题 `### 第X幕 幕名（Cxxx-Cyyy）` 与 `### Cxxx`；
@@ -27,7 +27,7 @@
 
 ## 三、唯一连载主干、双速记账与幕末清熵
 
-- **日常单章闭环**：先 `stats` 核末章、1万/2万跨线、声线与风味观测卡及书库熵值 -> 现装 `pack Cxxx --out 草稿/pack_Cxxx.md --delta` 并实读告警 -> 出候选稿至 `草稿/候选/Cxxx.md`，过 `base.md` 5 项人工快核 -> 跑 **`adopt Cxxx --from 草稿/候选/Cxxx.md --receipt 草稿/证据/Cxxx.adopt.json`**（自动过轨 1 卫生红线、逐行报出单书破味词 `flavor_clash`、守 `published_chapter` 锁并按 SHA-256 原子落盘；需硬拦破味词加 `--strict-flavor`）-> 依采用版记账。
+- **日常单章闭环**：先 `status` 定当前阶段、必读/禁读路由与下一步命令（查分章明细加跑 `stats`）-> 现装 `pack Cxxx --out 草稿/pack_Cxxx.md --delta` 并实读文末 `ENGINE_BRIEFING` 与告警 -> 出候选稿至 `草稿/候选/Cxxx.md`，过 `base.md` 5 项人工快核 -> 跑 **`adopt Cxxx --from 草稿/候选/Cxxx.md --receipt 草稿/证据/Cxxx.adopt.json`**（过轨 1 硬红线、逐行报出 `flavor_clash`、守 `published_chapter` 锁并按 SHA-256 原子落盘；阻断时直接按返回的 `revision_guide` 定点修一轮，过门按 `milestone_hints` 锁样或收幕；硬拦硬破味加 `--strict-flavor`）-> 依采用版记账。
 - **双速状态账与幕末清熵**：
   - **快轨（幕内随章增量）**：资金/物资大幅跳变、关键道具易手、微承诺许下或回收、新埋或实收伏笔，定稿后随章更新 `本幕热态` 与 `伏笔台账`；
   - **慢轨（幕末结算与清熵）**：整幕定稿跑 `check <章区> --brief --seams --hygiene`（核接缝、色温感知漂移雷达、风味观测与书库熵值）-> 核心变动并入 `不可逆总账` 与 `阶段快照`，**当幕微尘态直接清零**；每 ~3 幕将退场人物迁入 `## 归档与退场人物` 并核热态 ≤60 行 -> 授权跨幕才排下幕轻纲。

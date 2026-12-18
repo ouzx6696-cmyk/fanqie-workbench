@@ -15,10 +15,12 @@ from .common import (
     WorkbenchError,
     chinese,
     cid,
+    extract_h2_section,
     is_default_chapters_dir,
     load_book_config,
     normalize_digits,
     parse_ignore_names,
+    read,
     resolve_chapters_dir,
 )
 from .flavor import load_flavor_contract
@@ -32,6 +34,8 @@ from .fs import (
     resolve_drafts_dest,
     sha256_bytes,
 )
+from .outline import find_chapter_outline, has_real_native_samples
+from .rules import build_revision_guide
 
 
 def cmd_adopt(book: Path, args) -> int:
@@ -122,6 +126,7 @@ def cmd_adopt(book: Path, args) -> int:
         expected_n=target_n,
         strict_single=want_strict_single,
         banned_terms=flavor_contract.banned_terms,
+        watch_terms=flavor_contract.watch_terms,
         exempt_terms=flavor_contract.exempt_terms,
     )
 
@@ -132,7 +137,8 @@ def cmd_adopt(book: Path, args) -> int:
         blockers.append({'track': 'hygiene', 'code': item['code'], 'message': item['message']})
     if want_strict_flavor:
         for fc in hyg.get('flavor_clashes', []):
-            blockers.append({'track': 'flavor', 'code': fc['code'], 'message': fc['message']})
+            if fc.get('severity', 'hard') != 'watch':
+                blockers.append({'track': 'flavor', 'code': fc['code'], 'message': fc['message']})
     if det['han'] == 0 and not blockers:
         blockers.append({'track': 'mechanical', 'code': 'empty', 'message': '候选稿正文汉字数为 0'})
 
@@ -161,6 +167,31 @@ def cmd_adopt(book: Path, args) -> int:
             raise WorkbenchError('写入后 SHA-256 读回核验不一致', code='integrity_mismatch', exit_code=2)
         adopted = True
 
+    revision_guide: dict[str, Any] | None = None
+    milestone_hints: list[str] = []
+    if blocked:
+        revision_guide = build_revision_guide(
+            blockers,
+            genre=str(cfg.get('genre') or ''),
+            carrier=str(cfg.get('carrier') or ''),
+        )
+    else:
+        if target_n == 3:
+            bible_path = book / '设定' / '作品设定.md'
+            bible_txt = read(bible_path) if bible_path.is_file() else ''
+            raw_samples = extract_h2_section(bible_txt, '原生样段', '原生品味样段') if bible_txt else ''
+            if not has_real_native_samples(raw_samples):
+                milestone_hints.append(
+                    '黄金三章已齐但尚未锁入原生样段：建议跑 check C001-C003 --brief --seams --hygiene，'
+                    '抽洁净原句锁入 设定/作品设定.md ## 原生样段 后运行 init --stage serial'
+                )
+        _, _, act_s, act_e, _, _, _ = find_chapter_outline(book, target_n, None)
+        if act_s is not None and act_e is not None and act_e == target_n:
+            ch_span = f'{cid(act_s)}-{cid(target_n)}'
+            milestone_hints.append(
+                f'本幕已收尾（{ch_span}）：建议跑 check {ch_span} --brief --seams --hygiene 完成幕末接缝、漂移与清熵结算'
+            )
+
     result = {
         'ok': not blocked,
         'schema_version': SCHEMA_VERSION,
@@ -182,6 +213,8 @@ def cmd_adopt(book: Path, args) -> int:
         'strict_single_hits': hyg.get('strict_single_hits', []),
         'rhythm': hyg['rhythm'],
         'blockers': blockers,
+        'revision_guide': revision_guide,
+        'milestone_hints': milestone_hints,
     }
 
     receipt_warning: str | None = None
@@ -202,6 +235,12 @@ def cmd_adopt(book: Path, args) -> int:
         print(f'拒绝采用 {cid(target_n)}（命中 {len(blockers)} 项阻断项，未写入正文）：')
         for b in blockers:
             print(f'  - [{track_label.get(b["track"], b["track"])}/{b["code"]}] {b["message"]}')
+        if revision_guide:
+            ex = revision_guide['recommended_example']
+            print(f'  审改必读：{"、".join(revision_guide["required_docs"])}｜异题材对照：{ex["path"]}（{ex["label"]}）')
+            for sg in revision_guide['surgeries']:
+                print(f'  手术指引 [{sg["code"]}]：{sg["action"]}')
+            print(f'  纪律：{revision_guide["rule"]}')
         return 1
 
     tag = '预演通过' if dry_run else '已原子采用'
@@ -211,7 +250,15 @@ def cmd_adopt(book: Path, args) -> int:
         f'{det["han"]:,} 汉字（番茄约 {det["fanqie"]:,}）｜sha256:{(adopted_sha or expected_out_sha)[:12]}{bak_msg}'
     )
     if hyg.get('flavor_clashes'):
-        print(f'  本书破味词提示（共 {len(hyg["flavor_clashes"])} 处，未阻断；加 --strict-flavor 可硬拦）：')
+        hard_cnt = sum(1 for fc in hyg['flavor_clashes'] if fc.get('severity', 'hard') != 'watch')
+        watch_cnt = len(hyg['flavor_clashes']) - hard_cnt
+        if hard_cnt and watch_cnt:
+            hint_desc = f'共 {len(hyg["flavor_clashes"])} 处（硬穿帮 {hard_cnt} 处加 --strict-flavor 可硬拦；语境复核 {watch_cnt} 处仅作提醒）'
+        elif hard_cnt:
+            hint_desc = f'共 {hard_cnt} 处，未阻断；加 --strict-flavor 可硬拦'
+        else:
+            hint_desc = f'语境复核 {watch_cnt} 处（审词不禁用，仅作提醒）'
+        print(f'  本书破味词提示（{hint_desc}）：')
         for fc in hyg['flavor_clashes'][:12]:
             print(f'    - [风味/flavor_clash] {fc["message"]}')
     other_vh = [v for v in hyg.get('vitality_hints', []) if v['code'] != 'flavor_clash']
@@ -219,6 +266,8 @@ def cmd_adopt(book: Path, args) -> int:
         print('  轨 2 生命力复盘提示（非阻断）：' + '；'.join(v['message'] for v in other_vh))
     if hyg.get('strict_single_hits'):
         print(f'  终审单处提示：{len(hyg["strict_single_hits"])} 处')
+    for mh in milestone_hints:
+        print(f'  里程碑提示：{mh}')
     if receipt_warning:
         print(f'  {receipt_warning}', file=sys.stderr)
     return 0

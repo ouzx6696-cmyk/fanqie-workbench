@@ -1,6 +1,6 @@
 # 作品配置（放于：作品根目录/book.yaml；全部 10 键由 workbench.py 读取，本书行文风味写入 设定/风味契约.md）
 title: 作品名称
-genre: 都市脑洞                 # 题材分类（仅作标签与缺省语域兜底，不再用题材硬猜段长）
+genre: 都市脑洞                 # 题材分类（仅作标签与缺省语域兜底，段长由 carrier 独立控制）
 carrier: mobile                 # 阅读载体：mobile 移动端轻盈 | standard 常规/起点中厚段 | wide 宽段/出版
 rhythm: fast                    # 推进与热力节奏：fast 快爽热力 | steady 稳推中性 | layered 叠档 | slow 慢燃
 # register: plain               # 可选语域覆盖：plain 白话(15) | translated 西幻科幻译制(25) | balanced 克制(40) | archaic 古意(80)

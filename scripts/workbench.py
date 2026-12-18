@@ -22,13 +22,16 @@ from _wb import (
     SECOND_ORDER_CLICHES,
     SYMMETRIC_CLICHE_RE,
     VERSION,
+    WorkbenchEngine,
     WorkbenchError,
     check_chapter,
+    inspect_book_status,
     inspect_hygiene,
     parse_raw_txt_chapters,
 )
 from _wb.adopt import cmd_adopt
 from _wb.common import normalize_digits
+from _wb.engine import cmd_status
 from _wb.metrics import cmd_check, cmd_stats
 from _wb.pack import cmd_pack
 from _wb.project import cmd_export, cmd_init
@@ -44,8 +47,10 @@ __all__ = [
     'SECOND_ORDER_CLICHES',
     'SYMMETRIC_CLICHE_RE',
     'VERSION',
+    'WorkbenchEngine',
     'WorkbenchError',
     'check_chapter',
+    'inspect_book_status',
     'inspect_hygiene',
     'main',
     'parse_raw_txt_chapters',
@@ -108,7 +113,7 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
         '  0  成功（check 仍可能输出排版或生命力复核提示）\n'
         '  1  数据类问题：缺章、空稿、单目录或合库重号冲突、施工乱码残留、--strict 或 adopt 轨 1 硬红线命中、切分缺号/空章/重号拦截\n'
         '  2  参数或路径非法、编码/文件错误、已发章锁或覆写防护拦截\n\n'
-        '契约：check/stats/pack 对已有正文与生肉只读（无隐藏缓存）；init/adopt/split/export 显式安全写盘；全命令支持 --json。'
+        '契约：status/check/stats/pack 对已有正文与生肉只读（无隐藏缓存）；init/adopt/split/export 显式安全写盘；全命令支持 --json。'
     )
     p = _JsonAwareParser(
         want_json=want_json,
@@ -122,6 +127,13 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
         required=True,
         parser_class=functools.partial(_JsonAwareParser, want_json=want_json),
     )
+
+    s_status = sub.add_parser('status', help='只读推算当前作品阶段、前置缺口、必读/禁读路由与唯一推荐下一步命令')
+    s_status.set_defaults(func=cmd_status, _allow_uninitialized=True)
+    s_status.add_argument('--target', type=_chapter_index, default=None, help='可选指定评估目标章号（如 C004）')
+    s_status.add_argument('--dir', '--chapters-dir', dest='dir', default=None, help='书内稿件目录（默认读 book.yaml 或 正文）')
+    s_status.add_argument('--no-config', action='store_true', help='忽略 book.yaml 默认配置')
+    s_status.add_argument('--json', action='store_true', help='输出结构化 JSON')
 
     s_init = sub.add_parser('init', help='渐进初始化作品骨架（严格非覆写，保留已有文件）')
     s_init.set_defaults(func=cmd_init, _create_book=True)
@@ -240,6 +252,9 @@ def main(argv=None) -> int:
                 raise WorkbenchError(f'目标路径不是目录：{args.C}', code='path_conflict', exit_code=2)
             if not book.exists() and not getattr(args, 'dry_run', False):
                 book.mkdir(parents=True, exist_ok=True)
+        elif getattr(args, '_allow_uninitialized', False):
+            if book.exists() and not book.is_dir():
+                raise WorkbenchError(f'目标路径不是目录：{args.C}', code='path_conflict', exit_code=2)
         elif not book.is_dir():
             if not book.exists():
                 raise WorkbenchError(f'作品目录不存在：{args.C}（请先运行 init 建档）', code='book_not_found', exit_code=2)

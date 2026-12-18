@@ -74,7 +74,7 @@ class SkillContractTest(unittest.TestCase):
         )
         self.assertEqual(
             {p.name for p in (refs / 'examples').glob('*.md')},
-            {'suspense-game.md', 'wild-comedy.md', 'epic-spark.md', 'history-intrigue.md'},
+            {'suspense-game.md', 'wild-comedy.md', 'epic-spark.md', 'history-intrigue.md', 'cool-mystery.md'},
         )
         self.assertEqual(
             {p.name for p in (ROOT / 'assets/templates').iterdir() if p.is_file()},
@@ -94,7 +94,7 @@ class SkillContractTest(unittest.TestCase):
             'base.md': 3400,
             'opening.md': 4600,
             'plan.md': 7200,
-            'edit.md': 4200,
+            'edit.md': 4600,
             'production.md': 4000,
             'dispatch.md': 2600,
         }
@@ -141,7 +141,12 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('微创四刀', texts['edit.md'])
         self.assertIn('--strict-single', texts['edit.md'])
         self.assertIn('授权边界铁律', texts['edit.md'])
+        self.assertIn('整体反面案例警示', texts['edit.md'])
+        self.assertIn('严禁模仿', texts['edit.md'])
         self.assertIn('候选不记账', texts['dispatch.md'])
+        for no_ver_rel in ('references/plan.md', 'references/production.md', 'assets/templates/book.yaml'):
+            no_ver_txt = (ROOT / no_ver_rel).read_text(encoding='utf-8')
+            self.assertIsNone(re.search(r'\b[Vv][67](?:\.\d+)?\b|v6\.x', no_ver_txt), f'Version residue in {no_ver_rel}')
         self.assertIn('references/production.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
 
         openai_yaml = (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8')
@@ -156,6 +161,21 @@ class SkillContractTest(unittest.TestCase):
         self.assertNotIn('modal_flat', wb_rules.ALL_DIAGNOSTIC_CODES)
         for code in wb_rules.ALL_DIAGNOSTIC_CODES:
             self.assertIn(f'`{code}`', edit_txt, f'Diagnostic code missing from edit.md: {code}')
+        self.assertEqual(set(wb_rules.CODE_SURGERY_MAP.keys()), set(wb_rules.ALL_DIAGNOSTIC_CODES))
+        self.assertEqual(
+            {str(v['path']) for v in wb_rules.DOC_REGISTRY.values()},
+            {f'references/{p.name}' for p in (ROOT / 'references').glob('*.md')},
+        )
+        for k, meta_doc in wb_rules.DOC_REGISTRY.items():
+            self.assertLessEqual(
+                len((ROOT / str(meta_doc['path'])).read_text(encoding='utf-8')),
+                int(meta_doc['budget']),
+                f'DOC_REGISTRY budget exceeded for {k}',
+            )
+        self.assertEqual(
+            {str(ex['path']) for ex in wb_rules.EXAMPLE_CATALOG},
+            {f'references/examples/{p.name}' for p in (ROOT / 'references/examples').glob('*.md')},
+        )
 
         for particle in ('吧', '呢', '啊', '嘛', '呀', '哈', '呗', '咋'):
             self.assertIsNotNone(wb_rules.MODAL_COLLOQ_RE.search(particle), f'Missing modal particle: {particle}')
@@ -185,6 +205,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('## 叙述目光与实物落点', flavor_tpl)
         self.assertIn('## 本世界活人温度抓手', flavor_tpl)
         self.assertIn('## 破味词禁区', flavor_tpl)
+        self.assertIn('语境复核词', flavor_tpl)
         self.assertIn('## 冷启动质感锚点', flavor_tpl)
         self.assertIn('### 第1幕', out_tpl)
         self.assertIn('### C001', out_tpl)
@@ -205,15 +226,26 @@ class SkillContractTest(unittest.TestCase):
         for p in sorted((ROOT / 'references/examples').glob('*.md')):
             txt = p.read_text(encoding='utf-8')
             det = workbench.check_chapter(txt)
-            hyg = workbench.inspect_hygiene(txt)
+            is_cool_std = p.name == 'cool-mystery.md'
+            hyg = (
+                workbench.inspect_hygiene(txt, carrier='standard', register='translated', rhythm_mode='steady')
+                if is_cool_std
+                else workbench.inspect_hygiene(txt)
+            )
             rh = hyg['rhythm']
             self.assertEqual((det['hard'], det['hints']), ([], []), f'{p.name}: {det}')
             self.assertEqual(hyg['issues'], [], f'{p.name}: {hyg["issues"]}')
             self.assertGreaterEqual(det['han'], 2000, f'{p.name}: too short')
             self.assertEqual(hyg.get('vitality_hints', []), [], f'{p.name}: {hyg.get("vitality_hints")}')
-            self.assertLessEqual(rh['avg_para_han'], 34.0, f'{p.name}: avg_para_han={rh["avg_para_han"]}')
-            self.assertEqual(rh['gt100_para_pct'], 0.0, f'{p.name}: gt100_para_pct={rh["gt100_para_pct"]}')
-            self.assertGreaterEqual(rh['dialogue_para_pct'], 28.0, f'{p.name}: dlg%={rh["dialogue_para_pct"]}')
+            if is_cool_std:
+                self.assertEqual(rh['carrier_tier'], 'standard')
+                self.assertGreaterEqual(rh['avg_para_han'], 36.0, f'{p.name}: avg_para_han={rh["avg_para_han"]}')
+                self.assertLessEqual(rh['avg_para_han'], 58.0, f'{p.name}: avg_para_han={rh["avg_para_han"]}')
+                self.assertGreaterEqual(rh['reason_per_10k'], 25.0, f'{p.name}: reason={rh["reason_per_10k"]}')
+            else:
+                self.assertLessEqual(rh['avg_para_han'], 34.0, f'{p.name}: avg_para_han={rh["avg_para_han"]}')
+                self.assertEqual(rh['gt100_para_pct'], 0.0, f'{p.name}: gt100_para_pct={rh["gt100_para_pct"]}')
+                self.assertGreaterEqual(rh['dialogue_para_pct'], 28.0, f'{p.name}: dlg%={rh["dialogue_para_pct"]}')
             self.assertGreaterEqual(rh['struct_colloq_per_1k'], 45.0, f'{p.name}: 的了着={rh["struct_colloq_per_1k"]}')
 
     def test_human_corpus_low_false_positive_regression(self):
@@ -343,11 +375,38 @@ class SkillContractTest(unittest.TestCase):
             self.assertEqual(third_party, [], f'Non-stdlib import in {py.name}: {third_party}')
 
         script_path = ROOT / 'scripts/workbench.py'
+        # Verify strict acyclic DAG among scripts/_wb modules
+        wb_dir = ROOT / 'scripts/_wb'
+        mod_names = {p.stem for p in wb_dir.glob('*.py') if p.stem != '__init__'}
+        graph: dict[str, set[str]] = {m: set() for m in mod_names}
+        for m in mod_names:
+            t = ast.parse((wb_dir / f'{m}.py').read_text('utf-8'), filename=f'{m}.py')
+            for node in ast.walk(t):
+                if isinstance(node, ast.ImportFrom) and node.level >= 1 and node.module:
+                    dep = node.module.split('.')[0]
+                    if dep in mod_names:
+                        graph[m].add(dep)
+        visiting: set[str] = set()
+        visited: set[str] = set()
+
+        def _dfs(cur: str) -> None:
+            self.assertNotIn(cur, visiting, f'Cycle detected in _wb DAG at {cur}')
+            if cur in visited:
+                return
+            visiting.add(cur)
+            for nxt in graph[cur]:
+                _dfs(nxt)
+            visiting.remove(cur)
+            visited.add(cur)
+
+        for mod in sorted(mod_names):
+            _dfs(mod)
+
         res = subprocess.run([sys.executable, '-B', str(script_path), '--help'], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn(f'v{workbench.VERSION}', res.stdout)
         self.assertIn('退出码约定', res.stdout)
-        for cmd in ('init', 'pack', 'stats', 'check', 'adopt', 'export', 'split'):
+        for cmd in ('status', 'init', 'pack', 'stats', 'check', 'adopt', 'export', 'split'):
             self.assertIn(cmd, res.stdout)
 
 

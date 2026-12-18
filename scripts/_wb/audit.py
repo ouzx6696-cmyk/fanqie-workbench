@@ -289,6 +289,7 @@ def inspect_hygiene(
     expected_n: int | None = None,
     strict_single: bool = False,
     banned_terms: tuple[str, ...] | list[str] = (),
+    watch_terms: tuple[str, ...] | list[str] = (),
     exempt_terms: tuple[str, ...] | list[str] = (),
 ) -> dict[str, Any]:
     """Dual-track deterministic audit emitting canonical 16 diagnostic codes, flavor clashes, and observational texture."""
@@ -484,13 +485,20 @@ def inspect_hygiene(
     # Track 2 (advisory vitality & per-book flavor hints; never blocks default --strict)
     vitality_hints: list[dict[str, Any]] = []
     flavor_clashes: list[dict[str, Any]] = []
-    if banned_terms:
+    if banned_terms or watch_terms:
         if title:
-            title_clashes = inspect_flavor_clashes(title, banned_terms, exempt_terms=exempt_terms, start_line=max(1, offset - 1))
+            title_clashes = inspect_flavor_clashes(
+                title, banned_terms, watch_terms=watch_terms, exempt_terms=exempt_terms, start_line=max(1, offset - 1),
+            )
             for tc in title_clashes:
-                tc['message'] = f'章题命中本书破味词「{tc["match"]}」'
+                if tc.get('severity') == 'watch':
+                    tc['message'] = f'章题命中语境复核词「{tc["match"]}」（审词不禁用，请核对语境）'
+                else:
+                    tc['message'] = f'章题命中本书破味词「{tc["match"]}」'
             flavor_clashes.extend(title_clashes)
-        flavor_clashes.extend(inspect_flavor_clashes(body, banned_terms, exempt_terms=exempt_terms, start_line=offset))
+        flavor_clashes.extend(
+            inspect_flavor_clashes(body, banned_terms, watch_terms=watch_terms, exempt_terms=exempt_terms, start_line=offset),
+        )
         vitality_hints.extend(flavor_clashes)
 
     semi_cap = semi_classical_limit(genre, register)

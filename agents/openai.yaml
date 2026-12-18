@@ -1,7 +1,7 @@
 interface:
   display_name: "番茄工作台"
-  short_description: "中文长篇网文创作、审改与百万字连载操作系统 v7.0：通用中立母机×单书独立风味契约、载体/语域/风味三轴解耦、L0冷启动交棒与16诊断码CLI闭环"
-  default_prompt: "使用 $fanqie-workbench，按 SKILL.md 最小加载入口进入对应角色态，锻造并注入单书风味契约，配合 workbench.py 完成首章起笔、长篇连载、按诊断码精修与成稿导出。"
+  short_description: "中文长篇网文创作、审改与百万字连载操作系统 v7.1：三轴解耦×单书风味契约、轻引擎确定性阶段路由（status→pack→adopt）与16诊断码"
+  default_prompt: "使用 $fanqie-workbench，有书库先运行 status 确定阶段与必读/禁读路由，配合 pack/adopt 完成首章起笔、长篇连载、按诊断码精修与成稿导出。"
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"
 policy:

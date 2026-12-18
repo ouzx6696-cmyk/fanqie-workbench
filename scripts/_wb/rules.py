@@ -370,3 +370,160 @@ def expects_warm_heat(rhythm_mode: str = 'fast', genre: str = '', register: str 
     rm = (rhythm_mode or 'fast').strip().lower()
     norm_reg = normalize_register(register, genre)
     return rm == 'fast' and norm_reg not in ('translated', 'archaic')
+
+
+# Lightweight static registries & pure deterministic routing helpers (zero I/O, Level-0 DAG)
+DOC_REGISTRY: dict[str, dict[str, object]] = {
+    'base': {'path': 'references/base.md', 'role': 'writer', 'budget': 3400},
+    'opening': {'path': 'references/opening.md', 'role': 'writer', 'budget': 4600},
+    'plan': {'path': 'references/plan.md', 'role': 'planner', 'budget': 7200},
+    'edit': {'path': 'references/edit.md', 'role': 'editor', 'budget': 4600},
+    'production': {'path': 'references/production.md', 'role': 'ops', 'budget': 4000},
+    'dispatch': {'path': 'references/dispatch.md', 'role': 'ops', 'budget': 2600},
+}
+
+EXAMPLE_CATALOG: tuple[dict[str, object], ...] = (
+    {
+        'name': 'suspense-game.md',
+        'path': 'references/examples/suspense-game.md',
+        'label': '证据反转',
+        'carrier': 'mobile',
+        'genres': ('悬疑', '规则', '无限', '惊悚', '推理', '副本'),
+    },
+    {
+        'name': 'wild-comedy.md',
+        'path': 'references/examples/wild-comedy.md',
+        'label': '职业错位',
+        'carrier': 'mobile',
+        'genres': ('都市', '脑洞', '喜剧', '系统', '轻喜', '迪化', '职场'),
+    },
+    {
+        'name': 'epic-spark.md',
+        'path': 'references/examples/epic-spark.md',
+        'label': '旧物载情',
+        'carrier': 'mobile',
+        'genres': ('玄幻', '高武', '末世', '修仙', '仙侠', '灾变', '热血'),
+    },
+    {
+        'name': 'history-intrigue.md',
+        'path': 'references/examples/history-intrigue.md',
+        'label': '利益转向',
+        'carrier': 'mobile',
+        'genres': ('历史', '权谋', '架空', '古言', '宅斗', '宫斗', '种田', '世情'),
+    },
+    {
+        'name': 'cool-mystery.md',
+        'path': 'references/examples/cool-mystery.md',
+        'label': '冷峻推演',
+        'carrier': 'standard',
+        'genres': ('西幻', '奇幻', '蒸汽', '克苏鲁', '科幻', '硬科幻', '神秘'),
+    },
+)
+
+CODE_SURGERY_MAP: dict[str, str] = {
+    'first_order_cliche': '删一阶套话，改用本世界具体实物与感官细节演出压迫（防修成干瘪梗概）',
+    'ai_tone_density': '清理翻译腔/播报腔套词，以当下动作、物候与真实体温接手',
+    'second_order_density': '压低「猛地/骤然/冷笑/瞬间」，改为连贯物理动作递进',
+    'symmetric_cliche': '删高频「不是…而是 / 与其说…不如说」空转句，直出具体选择或代价',
+    'dash_dense': '将成对夹注「——」改为逗号、句号或具体动作停顿',
+    'para_brick_wall': '按动作、视线、推演转折或对话拆段，对齐 book.yaml carrier 载体舒适带',
+    'ai_collapsed_name': '更换 AI 坍缩名，保留既有角色可写入 book.yaml 的 ignore_names',
+    'fourth_wall': '删正文内工程章号 Cxxx、元叙事词与作者备注残留',
+    'para_thick': '幕末复盘拆厚段，拉回本书 carrier 与 L0 原生样段呼吸',
+    'colloq_dehydration': '还原自然语序与口语结构连接，按风味契约补活人呼吸',
+    'semi_classical_hardening': '压低非对话半文言密度至当前 register 语域线以下',
+    'low_dialogue_share': '核查是否漏双引号，避免连续数十行无外部响应的死寂独白',
+    'dash_overuse': '压低单章破折号总密度，常规停顿改回逗号或句号',
+    'cliche_cross_repeat': '跨章套话复读换用新感官意象，避免多章重复同一生理套句',
+    'excl_overuse': '收紧感叹号密度，只留给真正的情绪引爆点',
+    'flavor_clash': '硬破味/穿帮词逐行换成本世界语域词；语境复核词按情境自检，合理引述入 ## 豁免词',
+}
+
+
+def resolve_writing_routing(stage: str, *, substage: str = '') -> dict[str, object]:
+    """Return deterministic role, required docs, and physical isolation boundaries for a stage."""
+    st = (stage or 'serial').strip().lower()
+    sub = (substage or '').strip().lower()
+    if st == 'seed':
+        return {
+            'role': 'planner',
+            'required_docs': [DOC_REGISTRY['plan']['path'], DOC_REGISTRY['production']['path']],
+            'forbidden_docs': [DOC_REGISTRY['edit']['path'], 'references/examples/'],
+        }
+    if st == 'debut' and sub == 'lock_pending':
+        return {
+            'role': 'ops',
+            'required_docs': [DOC_REGISTRY['production']['path'], DOC_REGISTRY['opening']['path']],
+            'forbidden_docs': [],
+        }
+    if st == 'debut':
+        return {
+            'role': 'writer',
+            'required_docs': [DOC_REGISTRY['base']['path'], DOC_REGISTRY['opening']['path']],
+            'forbidden_docs': [DOC_REGISTRY['edit']['path'], 'references/examples/'],
+        }
+    if st == 'act_end':
+        return {
+            'role': 'ops',
+            'required_docs': [DOC_REGISTRY['production']['path']],
+            'forbidden_docs': [],
+        }
+    return {
+        'role': 'writer',
+        'required_docs': [DOC_REGISTRY['base']['path']],
+        'forbidden_docs': [DOC_REGISTRY['edit']['path'], 'references/examples/'],
+    }
+
+
+def select_cross_genre_example(genre: str = '', carrier: str = 'mobile') -> dict[str, object]:
+    """Select one cross-genre editing example matching carrier when available, excluding same-genre tracks."""
+    g = (genre or '').strip()
+    target_carrier = resolve_carrier_tier(carrier, genre=g)
+    candidates = [
+        ex for ex in EXAMPLE_CATALOG
+        if not (g and any(tag in g for tag in ex['genres']))  # type: ignore[operator]
+    ]
+    if not candidates:
+        candidates = list(EXAMPLE_CATALOG)
+    preferred = [ex for ex in candidates if ex['carrier'] == target_carrier]
+    if not preferred and target_carrier == 'wide':
+        preferred = [ex for ex in candidates if ex['carrier'] == 'standard']
+    chosen = (preferred or candidates)[0]
+    return {
+        'name': chosen['name'],
+        'path': chosen['path'],
+        'label': chosen['label'],
+        'carrier': chosen['carrier'],
+    }
+
+
+def build_revision_guide(
+    blockers: list[dict[str, object]],
+    *,
+    genre: str = '',
+    carrier: str = 'mobile',
+) -> dict[str, object]:
+    """Build a deterministic Track-1 revision guide with code surgeries and a cross-genre example."""
+    fallback_actions = {
+        'heading_mismatch': '修正首行章题格式为「# 第N章 章题」',
+        'empty': '补全本章有效正文内容后再采用',
+        'italics': '清除正文内 Markdown 粗斜体/反引号等排版残留',
+        'residue': '清理施工残留、乱码或超长纯分隔线',
+        'meta_leak': '删除大纲、写法说明或工程元数据泄漏行',
+    }
+    surgeries: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for blk in blockers:
+        code = str(blk.get('code') or '').strip()
+        if not code or code in seen:
+            continue
+        seen.add(code)
+        action = CODE_SURGERY_MAP.get(code) or fallback_actions.get(code) or str(blk.get('message') or '按行号定位修正硬伤')
+        surgeries.append({'code': code, 'action': action})
+    return {
+        'role': 'editor',
+        'required_docs': [str(DOC_REGISTRY['edit']['path']), '设定/风味契约.md'],
+        'recommended_example': select_cross_genre_example(genre, carrier),
+        'surgeries': surgeries,
+        'rule': '每章仅定点修一轮后复跑 adopt；下章写前重读 L0 风味契约与原生样段重置声线',
+    }
