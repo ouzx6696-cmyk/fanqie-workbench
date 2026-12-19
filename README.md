@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.txt)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib%20only-3776AB.svg)](scripts/workbench.py)
-[![Skill v8.0.0](https://img.shields.io/badge/Skill-v8.0.0-orange.svg)](SKILL.md)
+[![Skill V8.1 Pro](https://img.shields.io/badge/Skill-V8.1%20Pro-orange.svg)](SKILL.md)
 [![Zero Network](https://img.shields.io/badge/Dependencies-Zero%20Network-2ea44f.svg)](scripts/_wb/engine.py)
 
 **用一个中文网文创作 Skill，从一句脑洞写到长期连载。**

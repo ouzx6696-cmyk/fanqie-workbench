@@ -17,7 +17,7 @@ from .fs import (
 )
 from .rules import BOOK_CONFIG_KEYS, CHAPTER_WORDS_TOLERANCE, HAN_RUN
 
-VERSION = '8.0.0'
+VERSION = '8.1.0'
 SCHEMA_VERSION = '7.0'
 
 _EXTRA_FQ_SPEC = r'\u3001-\u303f\uff01-\uff5e0-9A-Za-z—…·“”‘’「」『』《》〈〉【】（）().,!?;:\-\'"'

@@ -6,7 +6,7 @@ license: MIT
 compatibility: "Optional offline CLI, Python 3.10+ standard library."
 metadata:
   author: 番茄工作台
-  version: "8.0.0"
+  version: "8.1.0"
 ---
 
 # 番茄工作台
