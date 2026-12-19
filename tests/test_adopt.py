@@ -308,7 +308,7 @@ class AdoptCommandTest(unittest.TestCase):
             book = Path(tmp) / '字数提示书'
             self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
             (book / 'book.yaml').write_text(
-                'title: 岁役\ngenre: 历史权谋\ncarrier: standard\nrhythm: layered\nregister: balanced\n'
+                'title: 字数书\ngenre: 历史权谋\ncarrier: standard\nrhythm: layered\nregister: balanced\n'
                 'chapter_words: 2200-2800\nchapters_dir: 正文\n',
                 encoding='utf-8',
             )
