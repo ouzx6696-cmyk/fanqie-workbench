@@ -170,6 +170,7 @@ class LightweightEngineTest(unittest.TestCase):
             self.assertEqual(run_cli('-C', str(book), 'pack', 'C001', '--out', '草稿/pack_C001.md').returncode, 0)
             p1_txt = (book / '草稿/pack_C001.md').read_text(encoding='utf-8')
             self.assertIn('<!-- ENGINE_BRIEFING -->', p1_txt)
+            self.assertIn('- 角色：writer｜', p1_txt)
             self.assertNotIn('adopt C001 --from', p1_txt)
 
             (book / '正文/C001.md').write_text(

@@ -179,7 +179,7 @@ def cmd_pack(book: Path, args) -> int:
         'missing_outline': outline_warn, 'structure_drift': struct_warns, 'empty_manifest': manifest_warn,
         'missing_prev_chapter': [], 'rewrite_spoiler_risk': [], 'missing_characters': [],
         'missing_rules': [], 'missing_foreshadowing': [], 'due_foreshadowing': [],
-        'overdue_foreshadowing': [], 'budget_overflow': [], 'sample_hygiene': [],
+        'overdue_foreshadowing': [], 'budget_overflow': [], 'sample_hygiene': [], 'sample_provenance': [],
         'flavor_contract': [], 'ai_collapsed_names': [], 'library_entropy': [],
     }
 
@@ -437,7 +437,7 @@ def cmd_pack(book: Path, args) -> int:
     briefing_lines = [
         '<!-- ENGINE_BRIEFING -->',
         f'- 阶段：{pack_stage}{f"/{pack_substage}" if pack_substage else ""}｜目标：{cid(target_n)}',
-        f'- 当前动作：{routing["action"]}｜停止点：{routing["stop_after"]}',
+        f'- 角色：{routing["role"]}｜当前动作：{routing["action"]}｜停止点：{routing["stop_after"]}',
         f'- 必读：{", ".join(routing["required_docs"])}',
         f'- 禁读：{", ".join(routing["forbidden_docs"]) or "无"}',
     ]

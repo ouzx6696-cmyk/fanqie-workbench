@@ -86,6 +86,15 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(status['routing']['action'], 'verify_continuity')
         self.assertIsNone(status['routing']['adopt_command'])
 
+    def test_missing_outline_blocks_formal_intents_but_draft_stays_advisory(self):
+        self.put('设定/风味契约.md', '## 叙述目光与实物落点\n- 先看交班签条。\n')
+        draft = self.cli('status', '--intent', 'draft')['routing']
+        self.assertEqual((draft['task'], draft['action']), ('opening', 'draft'))
+        self.assertEqual(draft['next_command'], 'pack C001 --intent draft')
+        formal = self.cli('status', '--intent', 'write')['routing']
+        self.assertEqual((formal['task'], formal['action']), ('plan', 'outline'))
+        self.assertIsNone(formal['next_command'])
+
     def test_unknown_sample_provenance_is_advisory(self):
         self.prepare()
         self.put('设定/作品设定.md',

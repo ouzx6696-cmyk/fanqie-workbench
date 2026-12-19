@@ -5,22 +5,13 @@
 [![Skill v8.0.0](https://img.shields.io/badge/Skill-v8.0.0-orange.svg)](SKILL.md)
 [![Zero Network](https://img.shields.io/badge/Dependencies-Zero%20Network-2ea44f.svg)](scripts/_wb/engine.py)
 
-**面向中文长篇网文构思、试写、去 AI 腔精修与百万字连载的 Agent Skill 与离线轻引擎。**
+**用一个中文网文创作 Skill，从一句脑洞写到长期连载。**
 
-把「授权与事实边界」「单书风味控制」「防百章遗忘泄底」与「按任务最小加载」收进一套纯 Python 标准库工具箱：**零外部依赖、零网络、零隐藏状态文件，无 Python 时也可纯文本工作。**
+可以只给一段原文，让它沿着人物刚才没做完的动作续写。决定长写后，再把本书的声音、人物的选择和读者仍在等的事留在独立作品目录里，换会话也能接着写。
 
-> **快速导航**：[解决哪 4 个痛点](#解决哪-4-个痛点) · [30 秒安装开用](#30-秒安装与开场示例) · [4 类高频用法](#4-类高频使用路径) · [工作流与引擎机制](#核心工作流一图看懂) · [CLI 速查](#cli-命令速查) · [仓库结构](#仓库结构) · [测试与协议](#测试与协议)
+直接用自然语言说明想看什么、写到哪里、哪些地方要保留。构思、试写和贴文审改可以纯文本完成。管理书库时可用离线 Python 工具，只有标准库依赖。
 
----
-
-## 解决哪 4 个痛点
-
-| 常见翻车现场 | 番茄工作台的解法 |
-|---|---|
-| **越权误采、混淆试读与定稿**<br>只想“先出两版开法看看”，结果直接覆盖正文或把未选候选记进状态账 | **授权、事实、表达三分裁决**：`--intent`（`draft`/`write`/`adopt`/`review`/`plan`/`library`/`settle`）只收敛建议、永不授予写入权；候选、预演（`--dry-run`）、正式采用、记账与跨幕授权严格拆开 |
-| **千书一面、跨题材串味**<br>西幻冒出胡同口癖，修仙混进大厂黑话，一刀切短段误杀中厚段爽感 | **三轴正交解耦**：通用技法保持题材中立；阅读载体（`carrier`）与语域（`register`）在 `book.yaml` 独立配置；单书 `设定/风味契约.md` 自动注入 `L0` 并在锁样后交棒折叠 |
-| **写到百章遗忘、崩账、回写泄底**<br>伏笔过期没人收、未揭底牌漏给早章写手、机械正则漏网 AI 变体套词 | **5 层单调装包 + 历史可见性过滤**：`history.py` 按来源章号隔离早章回写，`samples_verified` 校验样段出处；审改手册沉淀“按机制挖变体与硬伤”方法论，避免把词典塞进脚本制造误报 |
-| **入口与代码双份路由漂移**<br>Agent 漏步、缺纲仍盲推写手开写，或不知道何时该停 | **单源任务路由（[`routes.py`](scripts/_wb/routes.py) + [`bookstate.py`](scripts/_wb/bookstate.py)）**：`SKILL.md` 入口短表与 CLI 共享同一份任务表，统一全书坐标与目标坐标；缺章纲自动拦回 `plan/outline`，不盲推写手包 |
+[安装与开场](#30-秒安装与开场示例) · [按材料找用法](#按手头材料找用法) · [连载示例](#同一本书怎样接着写) · [命令速查](#cli-命令速查) · [维护指南](DESIGN.md)
 
 ---
 
@@ -47,47 +38,35 @@ git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git .agents/skills/f
 
 ---
 
-## 4 类高频使用路径
+## 按手头材料找用法
 
-| 场景 | 适合什么时候用 | 怎么起步 | 实际执行链路 |
-|---|---|---|---|
-| **零建档试写** | 先试手感、测脑洞、探声线 | 直接提题材或贴原稿，不必建目录 | 读 `methods/prose.md`（首章加 `opening.md`）出稿 → 交文本即停 |
-| **新书百万字连载** | 确定长篇连载、保风味与一致性 | 技能外建目录，`init --stage seed` | 填 `book.yaml` / `风味契约` / 轻纲 → 黄金三章逐章 `adopt` → 锁入带出处 `## 原生样段` 并建账 → 日常 `status → pack --out → adopt` |
-| **旧稿无损接管** | 已有生肉 TXT 或已发几十章半成品 | `init --stage serial`，先 `split --dry-run` | 原件只读无损切分 → 核对卷首/重缺号/已发范围 → 反推设定与风味契约，接管后不自动续写 |
-| **审改精修与导出** | 去 AI 腔、历史回写、掉追读复盘或导出 | `status --intent review` / `check --hygiene` | 先交诊断与保留项 → 授权后留版微创（`--backup-existing`）→ 导出先 `--dry-run`，正式导出自动读回校验 `verified: true` |
+| 我手里有 | 我想得到 | 从哪一页开始 |
+|---|---|---|
+| 一句话、参考作品、几个备选方向 | 能持续写的点子、书名简介，或拆出可借鉴的故事机制 | [立意与卖点](references/methods/premise.md) |
+| 已选题材、人物或一段满意的原稿 | 这本书独有的观察习惯、对白分寸和视角 | [单书风味](references/methods/flavor.md) |
+| 一个结局、一卷构想或一场卡住的戏 | 反推卷幕、排到某章，或只解开当前冲突 | [故事结构](references/methods/structure.md) · [场景选法](references/methods/scene.md) |
+| 首屏构想或贴来的半章 | 直接读到新写的文字，无需建库 | [正文写法](references/methods/prose.md) · 首章加读[开篇](references/methods/opening.md) |
+| 确定要写的新书 | 保留已选方向，建档并推进到约定位置 | [立项与三章交接](references/flows/start.md) |
+| 已采用正文 | 续章、比较开法、核对旧承诺或收幕 | [连载](references/flows/serial.md) |
+| 不满意的稿子或追读变化 | 找问题和保留项，按授权修稿、合章或复盘 | [诊断方法](references/methods/surgery.md) · [修订流程](references/flows/revision.md) |
+| 多个候选、多人改稿或中断的会话 | 核实哪版生效、还缺哪一步 | [协作与恢复](references/flows/collaboration.md) |
+| 旧稿、已有书库或完稿 | 接管、统计或导出，三项可单独做 | [作品管理](references/flows/library.md) |
 
----
+## 同一本书怎样接着写
 
-## 核心工作流一图看懂
+以“渡船人能从失物上听到主人最后一句实话”为例。以下各步都可以单独提出，只做到作者指定的位置。
 
-整个系统收敛为 **单源路由与共享书况（[`routes.py`](scripts/_wb/routes.py) + [`bookstate.py`](scripts/_wb/bookstate.py)） + 8 个零重叠子命令**：
+1. **先试一场。** 渡船人坚持当面找零，偏偏今天他得追着一个绝不能相认的人退钱。只要这一段，就写到两人碰面，不建库。
+2. **选定后开书。** 作者喜欢他记得每笔渡资的习惯。把他先看钱币磨损、再看客人手势的目光写进风味契约。初次相认的证据放进章纲，更晚才揭开的身份留在总盘。六份模板怎样分工见[正式立项](references/flows/start.md#正式立项)。
+3. **用成稿接续。** 前三章逐章采用后，从实际写成的段落里选出这个人松弛、受压和做决定时的声音。假如第三章末乘客没拿找零就下了船，账里就记钱还在渡船人手上。后面只把当章需要的事实交给主笔。
+4. **给第四章两种开法。** A 从渡船人追人写起，B 从乘客回来讨钱写起。两版沿用同一笔旧账。若作者只想比较，交稿就停。选定并获准采用完整 B 版后，只把 B 里发生的事记入账。
+5. **隔天回来。** 若正文已经写入、账还没补，先核正式稿，再补记那笔钱。收幕时连读前后结果，核清读者还在等什么。授权继续才推进下一幕。
 
-```text
-  [1] status --intent <意图> [--target Cxxx]（只读）
-       ├─ 共享 bookstate 视图：分离全书坐标与目标前坐标、样段溯源（samples_verified）与已结算状态
-       └─ 依据授权意图输出当前动作、必读/禁读清单、缺口与停止点（缺纲自动切回 plan/outline）
-           │
-           ▼
-  [2] pack Cxxx --intent <意图> --out 草稿/pack_Cxxx.md（对正文只读）
-       ├─ L0_BOOK_CONSTANTS：注入《风味契约》（锁有效样段后自动交棒折叠冷启动锚点）+ 声线观测卡
-       ├─ L1–L4 单调前缀：剥离远期底牌与幕末合同；历史回写经 history.py 强制全量裁剪可见信息
-       └─ 文末 ENGINE_BRIEFING：锁住本章角色、边界与停止点（--delta 仅在同写手确保持有基准时显式启用）
-           │
-           ▼
-  [3] 写手出候选至 草稿/候选/Cxxx.md（过 prose.md 五问；未获准采用则停在候选，不记账）
-           │
-           ▼
-  [4] check / adopt Cxxx --from 草稿/候选/Cxxx.md（预演加 --dry-run，正式采用留回执）
-       ├─ 守 published_chapter 已发锁、章题格式与防覆写备份（--backup-existing）
-       ├─ 轨 1 硬卫生阻断 → 输出 revision_guide（手术指引 + 自动排除同题材样章）
-       ├─ 轨 2 生命力与语境复核词 → 默认非阻断防修僵（硬穿帮加 --strict-flavor 硬拦）
-       └─ SHA-256 原子落盘 正文/Cxxx.md → 读回确认 adopted=true 后再按采用版记账
-```
+## 工具能帮到哪里
 
-> **双轨 16 项诊断码与机械自查**：
-> - **轨 1 硬卫生（8 项，阻断必改）**：`first_order_cliche`、`ai_tone_density`、`second_order_density`、`symmetric_cliche`、`dash_dense`、`para_brick_wall`（按 `mobile`/`standard`/`wide` 载体校准）、`ai_collapsed_name`、`fourth_wall`。
-> - **轨 2 生命力与风味（8 项，默认仅提示防修僵）**：`para_thick`、`colloq_dehydration`、`semi_classical_hardening`（4 档 `register`）、`low_dialogue_share`、`dash_overuse`、`cliche_cross_repeat`、`excl_overuse`、`flavor_clash`（硬穿帮词与语境复核词分级）。
-> - **机械排版与变体挖掘**：`check` / `adopt` 附带排版、货币词防误报与 `## 常驻小人物名录` 专名漂移提示、`adopt` 实时报 `chapter_words` 偏差；审改阶段结合 [`surgery.md`](references/methods/surgery.md) 按机制挖掘变体套词、烈度通胀、物理失真与连续性隐账。
+- **写前**用 `status` 查书况，`pack` 取本章材料。正式续写缺章纲时，建议先补纲。只做试读可明示临时假设。回写早章仍须核对没有标明时间的线索。
+- **审稿**用 `check` 定位疑点。机械硬伤和轨一卫生问题影响采用，轨二生命力与风味默认提示。具体处方和五篇异题材对照见[审改方法](references/methods/surgery.md)，主笔不读对照样章。
+- **采用**用 `adopt` 检查候选、保护已发范围并读回核验。作者选稿、书况核实和采用后记账仍由人或受托的 Agent 完成。预演通过不代表这些步骤已完成。
 
 ---
 
@@ -101,21 +80,23 @@ git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git .agents/skills/f
 # 1. 按任务查询当前阶段、缺口、必读/禁读清单与停止点（不授予写入权）
 python3 -B scripts/workbench.py -C ../我的小说 status --target C004 --intent draft --json
 
-# 2. 写前 5 层装包（建议加 --out 避免长包在终端截断）
-python3 -B scripts/workbench.py -C ../我的小说 pack C004 --intent draft --out 草稿/pack_C004.md --json
+# 2. 只预览时直接读 JSON。获准保存时可加 --out 草稿/pack_C004.md，先确认路径未占用
+python3 -B scripts/workbench.py -C ../我的小说 pack C004 --intent draft --json
 
-# 3. 候选体检（--strict 拦轨一；--strict-flavor 拦硬破味；--strict-single 仅逐处列示）
-python3 -B scripts/workbench.py -C ../我的小说 check C004 --dir 草稿/候选 --hygiene --strict --strict-flavor --json
+# 3. 选定完整候选后检查。示例使用 B 版，按实际路径替换
+python3 -B scripts/workbench.py -C ../我的小说 check C004 --dir 草稿/B --hygiene --strict --json
 
-# 4. 预演与正式采用（仅获准定稿时去掉 --dry-run）
-python3 -B scripts/workbench.py -C ../我的小说 adopt C004 --from 草稿/候选/C004.md --dry-run --json
-python3 -B scripts/workbench.py -C ../我的小说 adopt C004 --from 草稿/候选/C004.md --receipt 草稿/证据/C004.adopt.json --json
+# 4. 预演不写正文。若要求严拦硬穿帮，检查、预演与正式采用都加 --strict-flavor
+python3 -B scripts/workbench.py -C ../我的小说 adopt C004 --from 草稿/B/C004.md --dry-run --json
+
+# 5. 仅在作者明确授权且书况已核齐时单独执行。确认 adopted=true 后依据正文记账
+# python3 -B scripts/workbench.py -C ../我的小说 adopt C004 --from 草稿/B/C004.md --receipt 草稿/证据/C004.adopt.json --json
 ```
 
 ### 立项、体检、接管与导出
 ```bash
-# 新书立项建档（锁样后跑 init --stage serial 补状态账，均支持 --dry-run 且跳过已有文件）
-python3 -B scripts/workbench.py -C ../我的新书 init --stage seed
+# 新书立项预演，获准建档后去掉 --dry-run。锁样后用 init --stage serial 补状态账
+python3 -B scripts/workbench.py -C ../我的新书 init --stage seed --dry-run
 
 # 幕末体检（审改需查看全章 rhythm 指标时去掉 --brief）
 python3 -B scripts/workbench.py -C ../我的小说 check C001-C008 --brief --seams --hygiene --strict --json
@@ -124,12 +105,13 @@ python3 -B scripts/workbench.py -C ../我的小说 check C001-C008 --brief --sea
 python3 -B scripts/workbench.py -C ../我的小说 stats --per-chapter --published C008 --daily 6000
 
 # 旧书无损切分（原件只读；先 --dry-run 预演，核对卷首与重缺号）
-python3 -B scripts/workbench.py -C ../我的旧书 init --stage serial
-python3 -B scripts/workbench.py -C ../我的旧书 split 原始生肉.txt --dry-run
+# 预演时 -C 指向技能外已存在的目录，可以是空目录。正式接管且缺骨架时才建库
+# python3 -B scripts/workbench.py -C ../我的旧书 init --stage serial
+python3 -B scripts/workbench.py -C ../我的旧书 split "/原件目录/原始生肉.txt" --dry-run --json
 
-# 完本纯净 TXT 导出（先 --dry-run，正式导出自动读回校验 verified: true）
-python3 -B scripts/workbench.py -C ../我的小说 export C001-C100 --dry-run --json
-python3 -B scripts/workbench.py -C ../我的小说 export C001-C100 --out 导出/全本成稿.txt
+# 先预演。确认范围和附篇后再单独执行正式导出
+python3 -B scripts/workbench.py -C ../我的小说 export C001-C100 --out 导出/全本成稿.txt --dry-run --json
+# python3 -B scripts/workbench.py -C ../我的小说 export C001-C100 --out 导出/全本成稿.txt --json
 ```
 
 退出码：`0` 成功（可能含非阻断提示或待办）｜`1` 数据问题或启用门槛未通过｜`2` 参数、路径、编码、已发锁或覆写冲突等执行错误。
@@ -153,7 +135,7 @@ fanqie-workbench/
 │   ├── methods/              # 7 册方法：premise / flavor / structure / scene / prose / opening / surgery
 │   └── examples/             # 5 篇异题材样章（仅审改态按需抽 1 篇异题材，只借方法）
 ├── scripts/
-│   ├── workbench.py          # 纯标准库 CLI 入口（status/pack/check/stats 只读；init/adopt/split/export 安全写盘）
+│   ├── workbench.py          # 可选离线工具。pack 对正文只读，指定 --out 会写草稿包
 │   ├── sync_entry.py         # 由 routes.py 同步并校验 SKILL.md 任务短表
 │   └── _wb/                  # 无环轻引擎（routes / bookstate / history / rules / fs / common / flavor / audit / outline / metrics / pack / adopt / split / project / engine）
 └── tests/                    # 9 份自动化测试套件（含 test_history / test_workflow 与静态 DAG 门禁）

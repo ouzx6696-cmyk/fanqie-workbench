@@ -222,7 +222,7 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     s_split.add_argument('--out', default=None, help='书内目标章节目录（默认读 book.yaml 或 正文）')
     s_split.add_argument('--dry-run', action='store_true', help='仅预演编码、章数、卷标与缺重号，不写文件')
     s_split.add_argument('--on-duplicate', choices=['refuse', 'sequential', 'suffix'], default='refuse', help='重号处理策略：refuse 拦截（默认）| sequential 顺序重编 | suffix 后缀保留')
-    s_split.add_argument('--preface', choices=['file', 'merge-into-first', 'drop'], default='file', help='序言/第0章/卷首语处理：file 独立落盘（默认）| merge-into-first 并入首章 | drop 丢弃')
+    s_split.add_argument('--preface', choices=['file', 'merge-into-first', 'drop'], default='file', help='file 独立保存序言、第0章与各卷卷首语（默认）| merge-into-first 仅将序言和第0章并入首章，不保存各卷卷首语 | drop 全部丢弃')
     s_split.add_argument('--allow-empty', action='store_true', help='允许写出正文为空的章节')
     s_split.add_argument('--allow-gaps', action='store_true', help='允许在存在缺章时仍写入（明确接管残本）')
     s_split.add_argument('--keep-dup-headings', action='store_true', help='保留连续空重复章题（默认自动折叠仅多打一行标题的假重号）')
