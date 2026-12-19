@@ -1,8 +1,9 @@
-"""Modular deterministic toolkit internals for fanqie-workbench v7.1 (stdlib only, strict 12-module DAG)."""
+"""Modular deterministic toolkit internals for fanqie-workbench v7.2.0 (stdlib only, strict 12-module DAG)."""
 from .adopt import cmd_adopt
-from .audit import check_chapter, inspect_chapter, inspect_hygiene
+from .audit import check_chapter, inspect_cast_name_typos, inspect_chapter, inspect_hygiene
 from .common import RESIDUE, ROOT, SCHEMA_VERSION, VERSION, WorkbenchError, load_book_config, parse_cn_int
 from .engine import WorkbenchEngine, cmd_status, inspect_book_status
+from .outline import extract_cast_names
 from .flavor import (
     FLAVOR_REL_PATH,
     FlavorContract,
@@ -85,9 +86,11 @@ __all__ = [
     'compute_drift_trend',
     'compute_library_health',
     'compute_voice_baseline',
+    'extract_cast_names',
     'format_library_health',
     'format_voice_baseline',
     'inspect_book_status',
+    'inspect_cast_name_typos',
     'inspect_chapter',
     'inspect_flavor_clashes',
     'inspect_hygiene',

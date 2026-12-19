@@ -6,7 +6,7 @@ license: MIT
 compatibility: "Optional deterministic CLI (scripts/workbench.py) requires Python 3.10+ stdlib only; status/check/stats/pack are read-only on prose; no network."
 metadata:
   author: 番茄工作台
-  version: "7.1.0"
+  version: "7.2.0"
 ---
 
 # 番茄工作台

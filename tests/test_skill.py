@@ -114,6 +114,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('设定/风味契约.md', skill_text)
         self.assertIn('--strict-flavor', skill_text)
 
+        self.assertIn('先选出本章最贵的一场戏', texts['base.md'])
         self.assertIn('禁反转前抢跑推理复盘', texts['base.md'])
         self.assertIn('允配角粗粝留白', texts['base.md'])
         self.assertIn('载体呼吸与风味解耦', texts['base.md'])
@@ -121,6 +122,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('清晰度与主轴在场', texts['base.md'])
         self.assertNotIn('吧/呢/啊/嘛/呀', texts['base.md'])
         self.assertIn('百章纵向复利与清熵法则', texts['plan.md'])
+        self.assertIn('写透一幕与撑起一卷', texts['plan.md'])
         self.assertIn('六维风味契约锻造协议', texts['plan.md'])
         self.assertIn('adopt', texts['production.md'])
         self.assertIn('--delta', texts['production.md'])
@@ -222,6 +224,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertIn('## 本幕热态', state_tpl)
         self.assertIn('## 不可逆总账', state_tpl)
         self.assertIn('## 伏笔台账', state_tpl)
+        self.assertIn('情绪与期待交接', state_tpl)
 
         for p in sorted((ROOT / 'references/examples').glob('*.md')):
             txt = p.read_text(encoding='utf-8')

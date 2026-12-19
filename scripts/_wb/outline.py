@@ -57,6 +57,25 @@ def _clean_manifest_tokens(raw: str) -> list[str]:
     return tokens
 
 
+_CAST_PLACEHOLDER_RE = re.compile(r'[\[\]（）()]|姓名|主角|配角|角色名|待填')
+
+
+def extract_cast_names(cast_txt: str) -> tuple[str, ...]:
+    """Extract canonical 2-4 Han character names from 设定/人物.md for typo-drift checks."""
+    if not cast_txt:
+        return ()
+    names: list[str] = []
+    seen: set[str] = set()
+    core_sec = extract_h2_section(cast_txt, '核心人物')
+    for title, _ in split_markdown_sections(core_sec, level=3):
+        base = re.split(r'[（(\s/|｜]', title.strip(), maxsplit=1)[0].strip()
+        if 2 <= len(base) <= 4 and re.fullmatch(r'[\u4e00-\u9fff]{2,4}', base) and not _CAST_PLACEHOLDER_RE.search(base):
+            if base not in seen:
+                seen.add(base)
+                names.append(base)
+    return tuple(names)
+
+
 def parse_manifest(block: str) -> tuple[dict[str, Any], bool, bool]:
     """Parse chapter manifest block. Returns (manifest, saw_manifest_section, saw_any_label)."""
     manifest: dict[str, Any] = {

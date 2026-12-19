@@ -1,6 +1,6 @@
 # 番茄工作台架构设计（DESIGN）
 
-本文档说明 `fanqie-workbench`（`v7.1.0`，`schema_version: "7.0"`）的三轴正交解耦哲学、四层仓库架构、12 模块无环轻引擎拓扑、工程不变量与自动化门禁。面向维护者阅读，**不参与运行时加载**。
+本文档说明 `fanqie-workbench`（`v7.2.0`，`schema_version: "7.0"`）的三轴正交解耦哲学、四层仓库架构、12 模块无环轻引擎拓扑、工程不变量与自动化门禁。面向维护者阅读，**不参与运行时加载**。
 
 ## 一、核心设计哲学（三轴正交解耦）
 
@@ -40,7 +40,7 @@
 | 基础层 | [fs.py](scripts/_wb/fs.py) | 编码探测、解析前软链校验、路径边界守卫、原子写盘与 SHA-256 |
 | 基础层 | [common.py](scripts/_wb/common.py) | 中文数字、10 键 YAML 解析、章节扫描、章题拆解、双口径计字与分节 |
 | 领域层 | [flavor.py](scripts/_wb/flavor.py) | `设定/风味契约.md` 唯一解析器：L0 渲染、冷启动锚点自动交棒、反模式自检与硬/复核分级 `flavor_clash` 扫描 |
-| 领域层 | [audit.py](scripts/_wb/audit.py) | 单章机械检查与 16 码双轨/破味审计纯函数（零磁盘 I/O） |
+| 领域层 | [audit.py](scripts/_wb/audit.py) | 单章机械检查（含 11 项排版/去呆板/专名漂移非阻断 `hints`）与 16 码双轨/破味审计纯函数（零磁盘 I/O） |
 | 领域层 | [outline.py](scripts/_wb/outline.py) | 大纲/幕区/召唤清单解析、防剧透剥离、总账补捞、伏笔窗与 L0 样段体检 |
 | 编排层 | [metrics.py](scripts/_wb/metrics.py) | 4 章声线与风味观测卡、书库熵值、接缝、色温感知 `drift_trend`、`cmd_stats` 与 `cmd_check` |
 | 编排层 | [pack.py](scripts/_wb/pack.py) | L0 风味注入与冷启动交棒、L0–L4 单调装包、文末 `ENGINE_BRIEFING`、链式 `--delta` 折叠与预算降级 |

@@ -11,7 +11,7 @@ from pathlib import Path
 from _helpers import ROOT, run_cli
 
 sys.path.insert(0, str(ROOT / 'scripts'))
-from _wb import ALL_DIAGNOSTIC_CODES, inspect_hygiene  # noqa: E402
+from _wb import ALL_DIAGNOSTIC_CODES, check_chapter, extract_cast_names, inspect_cast_name_typos, inspect_hygiene  # noqa: E402
 
 
 class AuditAndMetricsTest(unittest.TestCase):
@@ -379,6 +379,145 @@ class AuditAndMetricsTest(unittest.TestCase):
                 [(x['match'], x['severity']) for x in d_hard['chapters'][0]['hygiene']['flavor_clashes']],
                 [('两息', 'hard'), ('恍惚', 'watch')],
             )
+
+    def test_v711_typography_and_antistiffness_hints(self):
+        bad_ch = (
+            '# 第1章 投稿踩雷\n\n'
+            '门口挂着个招牌★写着欢迎。\n\n'
+            '他来了,我就走.然后他问:真的吗?\n\n'
+            '街口那人 走 过来又停住了。\n\n'
+            '***\n\n'
+            '---\n\n'
+            '“你来了。”\n\n'
+            '“我来了。”\n\n'
+            '“你确定？”\n\n'
+            '“我确定。”\n\n'
+            '“那就走吧。”\n\n'
+            '“好。”\n\n'
+            '天黑了。\n\n'
+            '风起了。\n\n'
+            '雨停了。\n\n'
+            '灯灭了。\n\n'
+            '炉径：五寸三分。\n\n'
+            '炉壁：一寸一分。\n\n'
+            '炉高：七寸五分。\n\n'
+            '炉底：弧形内凹。\n\n'
+            '这不是胆小，是谨慎。\n\n'
+            '这不是退让，是试探。\n\n'
+            '这不是妥协，是筹码。\n'
+        )
+        res_bad = check_chapter(bad_ch)
+        self.assertEqual(res_bad['hard'], [])
+        hint_types = {h['type'] for h in res_bad['hints']}
+        for expected in (
+            'decorative_symbol',
+            'halfwidth_punct_mix',
+            'mid_sentence_space',
+            'mixed_dividers',
+            'bare_dialogue_stack',
+            'short_frag_run',
+            'spec_list_block',
+            'symmetric_variant',
+        ):
+            self.assertIn(expected, hint_types, f'Missing V7.2 hint {expected}: {res_bad["hints"]}')
+
+        good_exempt = (
+            '# 第2章 豁免与规范\n\n'
+            '他瞄了眼表盘，已经是12:30，温度计稳在3.5度。\n\n'
+            '【任务评级：★★★，奖励:100 铜钱】\n\n'
+            '炉径：五寸三分。\n\n'
+            '炉壁：一寸一分。\n\n'
+            '炉高：七寸五分。\n\n'
+            '炉底：弧形内凹。\n\n'
+            '***\n\n'
+            '掌柜慢悠悠记着账本，眼皮也没抬：“镇里不接待外乡人。”\n\n'
+            '外乡人局促地搓着手：“我找一件东西，找到就走。”\n\n'
+            '掌柜的手一顿，撂下账本：“荒镇没你要找的物件。”\n\n'
+            '外乡人不恼，忍不住往茶馆里看：“我知道东西在这。”\n\n'
+            '***\n\n'
+            '手机弹出几条新短信。\n\n'
+            '“到哪了？”\n\n'
+            '“刚下桥。”\n\n'
+            '“别迟到。”\n\n'
+            '“知道了。”\n\n'
+            '这不是逃避，而是留了后手。他把账本合上。\n\n'
+            '赵管事收了笑：“账面没错。”\n\n'
+            '王会计搁下笔：“那我就签了。”\n\n'
+            '孙掌柜抬头看他：“先别急着落印。”\n\n'
+            '李伙计压低声音：“外头来人查验了。”\n'
+        )
+        res_good = check_chapter(good_exempt)
+        self.assertEqual(res_good['hard'], [])
+        self.assertEqual(res_good['hints'], [], f'Unexpected false positive hints: {res_good["hints"]}')
+
+    def test_v72_antidrift_and_cast_typo_hints(self):
+        # 1) seq_lead_run & pronoun_stack positive + negative
+        seq_bad = (
+            '# 第1章 流水账与指代\n\n'
+            '接着他拿起桌上的铜杯喝了一口水。\n\n'
+            '然后他顺手把账本塞进柜台抽屉里。\n\n'
+            '后来他又起身走到门边看了一眼街口。\n\n'
+            '王五冲向李四，他挥出一拳，他侧身躲过，他反手又是一剑，他猛地后退半步撞翻了椅子，他的袖口被划开一道口子。\n'
+        )
+        r_seq = check_chapter(seq_bad)
+        self.assertEqual(r_seq['hard'], [])
+        seq_types = {h['type'] for h in r_seq['hints']}
+        self.assertIn('seq_lead_run', seq_types)
+        self.assertIn('pronoun_stack', seq_types)
+
+        seq_ok = (
+            '# 第2章 正常过渡\n\n'
+            '接着他推开了院门。\n\n'
+            '院子里堆着刚卸下的红砖，王五站起身把扳手递给李四，他接过来在掌心掂了掂，他也没多问。\n'
+        )
+        r_ok = check_chapter(seq_ok)
+        self.assertEqual(r_ok['hints'], [], f'False positive on normal prose: {r_ok["hints"]}')
+
+        # 2) extract_cast_names + inspect_cast_name_typos (positive + non-name/dual-cast/ignore exemptions)
+        cast_md = (
+            '# 人物库\n\n## 核心人物\n\n'
+            '### [姓名]（身份与立场）\n- 占位\n\n'
+            '### 林枫（主角）\n- 常用称呼：林枫\n\n'
+            '### 苏清月（搭档）\n- 常用称呼：苏清月\n'
+        )
+        names = extract_cast_names(cast_md)
+        self.assertEqual(names, ('林枫', '苏清月'))
+
+        typo_prose = (
+            '# 第3章 人名微漂移\n\n'
+            '林枫穿过林间小道，白天的风声有点大。\n\n'
+            '话音未落，林风便悍然拔剑，转身看向一旁的苏青月。\n'
+        )
+        typos = inspect_cast_name_typos(typo_prose, names)
+        self.assertEqual({(t['match'], t['expected']) for t in typos}, {('林风', '林枫'), ('苏青月', '苏清月')})
+        # Dual real cast names or ignore_names MUST NOT false-positive
+        self.assertEqual(inspect_cast_name_typos(typo_prose, ('林枫', '林风', '苏清月', '苏青月')), [])
+        self.assertEqual(inspect_cast_name_typos(typo_prose, names, ignore_names={'林风', '苏青月'}), [])
+
+        # 3) CLI integration: weather_opening in --seams + cast_name_typo in check & adopt (non-blocking)
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / 'V72综合测试书'
+            self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'serial', '--json').returncode, 0)
+            (book / '设定/人物.md').write_text(cast_md, encoding='utf-8')
+            (book / '正文/C001.md').write_text('# 第1章 晨光\n\n清晨的阳光透过树叶洒在院墙上。林枫拎起木箱出了门。\n', encoding='utf-8')
+            (book / '正文/C002.md').write_text('# 第2章 微风\n\n微风拂过长街，林风便停在茶铺门口打量掌柜。\n', encoding='utf-8')
+            (book / '正文/C003.md').write_text('# 第3章 夜色\n\n夜色渐沉，苏清月收起账册吹灭油灯。\n', encoding='utf-8')
+            rc = run_cli('-C', str(book), 'check', 'C001-C003', '--seams', '--json')
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            dc = json.loads(rc.stdout)
+            self.assertIn('consecutive_weather_opening', {x['kind'] for x in dc['seam_hints']})
+            c2_types = {h['type'] for h in dc['chapters'][1]['hints']}
+            self.assertIn('cast_name_typo', c2_types)
+
+            (book / '草稿/候选').mkdir(parents=True, exist_ok=True)
+            (book / '草稿/候选/C004.md').write_text(
+                '# 第4章 过门测试\n\n林枫推开库门，话音刚落，林风便回头递来一串钥匙。\n',
+                encoding='utf-8',
+            )
+            ra = run_cli('-C', str(book), 'adopt', 'C004', '--from', '草稿/候选/C004.md', '--dry-run', '--json')
+            self.assertEqual(ra.returncode, 0, ra.stdout + ra.stderr)
+            da = json.loads(ra.stdout)
+            self.assertIn('cast_name_typo', {h['type'] for h in da['hints']})
 
 
 if __name__ == '__main__':

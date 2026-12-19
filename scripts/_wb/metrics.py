@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .audit import calc_para_cv, inspect_chapter, inspect_hygiene, iter_body_paragraphs
+from .audit import calc_para_cv, inspect_cast_name_typos, inspect_chapter, inspect_hygiene, iter_body_paragraphs
 from .common import (
     SCHEMA_VERSION,
     WorkbenchError,
@@ -31,6 +31,7 @@ from .common import (
     split_title,
 )
 from .flavor import load_flavor_contract
+from .outline import extract_cast_names
 from .rules import (
     ALL_DIAGNOSTIC_CODES,
     ARCHIVED_CAST_H2_TITLES,
@@ -70,6 +71,8 @@ from .rules import (
     SEAM_TEMPLATE_END_RE,
     SEAM_TIME_JUMP_MIN_RUN,
     SEAM_TIME_JUMP_RE,
+    SEAM_WEATHER_OPENING_MIN_RUN,
+    SEAM_WEATHER_OPENING_RE,
     STRUCT_COLLOQ_RE,
     VOICE_BASELINE_MIN_CHAPTERS,
     VOICE_BASELINE_MIN_HAN,
@@ -383,6 +386,7 @@ def _is_seam_echo(tail_line: str, head_line: str) -> bool:
 def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[str, Any]]:
     hints: list[dict[str, Any]] = []
     tj_run: list[int] = []
+    wx_run: list[int] = []
     prev_n: int | None = None
 
     def _flush_tj() -> None:
@@ -395,10 +399,21 @@ def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[s
             })
         tj_run.clear()
 
+    def _flush_wx() -> None:
+        if len(wx_run) >= SEAM_WEATHER_OPENING_MIN_RUN:
+            cids = [cid(x) for x in wx_run]
+            hints.append({
+                'kind': 'consecutive_weather_opening',
+                'chapters': cids,
+                'message': f'连章天气/环境模板开篇（{"、".join(cids)} 连续 {len(cids)} 章以天色/气候起首，建议直切现场动作）',
+            })
+        wx_run.clear()
+
     for idx_o, (n, rec) in enumerate(ordered):
         head2 = rec.get('head2') or []
         tail2 = rec.get('tail2') or []
-        is_tj = bool(head2 and SEAM_TIME_JUMP_RE.match(head2[0].strip()))
+        first_head = head2[0].strip() if head2 else ''
+        is_tj = bool(first_head and SEAM_TIME_JUMP_RE.match(first_head))
         if is_tj:
             if prev_n is not None and n == prev_n + 1:
                 tj_run.append(n)
@@ -407,6 +422,16 @@ def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[s
                 tj_run.append(n)
         else:
             _flush_tj()
+
+        is_wx = bool(first_head and SEAM_WEATHER_OPENING_RE.match(first_head))
+        if is_wx:
+            if prev_n is not None and n == prev_n + 1:
+                wx_run.append(n)
+            else:
+                _flush_wx()
+                wx_run.append(n)
+        else:
+            _flush_wx()
         prev_n = n
 
         if tail2:
@@ -439,6 +464,7 @@ def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[s
                     'message': f'[{cid(n)} -> {cid(nxt_n)}] 跨章首尾句高度复读，建议删去复述直接切入新动作',
                 })
     _flush_tj()
+    _flush_wx()
     return hints
 
 
@@ -670,8 +696,10 @@ def cmd_check(book: Path, args) -> int:
     summary_only = bool(getattr(args, 'summary_only', False))
     code_filter = _parse_code_filter(args)
     limit = getattr(args, 'limit', None)
-    ignore_names = parse_ignore_names(str(cfg.get('ignore_names') or ''), getattr(args, 'ignore_names', None) or '') if want_hygiene else set()
+    ignore_names = parse_ignore_names(str(cfg.get('ignore_names') or ''), getattr(args, 'ignore_names', None) or '')
     flavor_contract = load_flavor_contract(book) if want_hygiene else None
+    cast_path = book / '设定' / '人物.md'
+    cast_names = extract_cast_names(read(cast_path)) if cast_path.is_file() else ()
 
     hard_found = bool(missing or duplicates)
     rows: list[dict[str, Any]] = []
@@ -683,6 +711,8 @@ def cmd_check(book: Path, args) -> int:
     for n, (p, f_rel) in entries.items():
         raw_text = read(p)
         rec = inspect_chapter(raw_text, collect_seams=want_seams, expected_n=n)
+        if cast_names:
+            rec['hints'].extend(inspect_cast_name_typos(raw_text, cast_names, ignore_names=ignore_names, expected_n=n))
         if cw_band is not None and rec['han'] >= 400:
             cw_lo, cw_hi, cw_desc = cw_band
             if rec['han'] < cw_lo or rec['han'] > cw_hi:

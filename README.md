@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.txt)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib%20only-3776AB.svg)](scripts/workbench.py)
-[![Skill v7.1.0](https://img.shields.io/badge/Skill-v7.1.0-orange.svg)](SKILL.md)
+[![Skill v7.2.0](https://img.shields.io/badge/Skill-v7.2.0-orange.svg)](SKILL.md)
 [![Zero Network](https://img.shields.io/badge/Dependencies-Zero%20Network-2ea44f.svg)](scripts/_wb/engine.py)
 
 **面向中文长篇网文创作、去 AI 腔精修与百万字连载的确定性 Agent 操作系统。**
@@ -83,9 +83,10 @@ git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git .agents/skills/f
        └─ SHA-256 原子落盘 正文/Cxxx.md + 触发里程碑路标（C003 锁样 / 幕末清熵）
 ```
 
-> **双轨 16 项诊断码与破味词分级**：
+> **双轨 16 项诊断码与投稿前排版自查**：
 > - **轨 1 硬卫生（8 项，阻断必改）**：`first_order_cliche`、`ai_tone_density`、`second_order_density`、`symmetric_cliche`、`dash_dense`、`para_brick_wall`（按 `mobile`/`standard`/`wide` 载体校准）、`ai_collapsed_name`、`fourth_wall`。
 > - **轨 2 生命力与风味（8 项，默认仅提示防修僵）**：`para_thick`、`colloq_dehydration`、`semi_classical_hardening`（4 档 `register`）、`low_dialogue_share`、`dash_overuse`、`cliche_cross_repeat`、`excl_overuse`、`flavor_clash`（支持**硬穿帮词**与**语境复核词**分级，审词不禁用）。
+> - **机械排版与连续性自查（`check` / `adopt` 非阻断 `hints` + `seams`）**：装饰符、中文行内半角标点混用、句中多余空格、同章混用分隔线、连堆裸短对话（豁免短信/弹幕/信件/口号）、连堆碎片短段、连续参数清单罗列（豁免 `【UI】` 面板）、流水账起段、单段多“他”、`不是…，是…` 变体密集、人名微漂移（对照 `设定/人物.md`）以及连章天气/时间跳转开篇。
 
 ---
 

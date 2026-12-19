@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .audit import inspect_chapter, inspect_hygiene
+from .audit import inspect_cast_name_typos, inspect_chapter, inspect_hygiene
 from .common import (
     SCHEMA_VERSION,
     WorkbenchError,
@@ -34,7 +34,7 @@ from .fs import (
     resolve_drafts_dest,
     sha256_bytes,
 )
-from .outline import find_chapter_outline, has_real_native_samples
+from .outline import extract_cast_names, find_chapter_outline, has_real_native_samples
 from .rules import build_revision_guide
 
 
@@ -115,6 +115,11 @@ def cmd_adopt(book: Path, args) -> int:
 
     det = inspect_chapter(text, expected_n=target_n)
     ignored = parse_ignore_names(str(cfg.get('ignore_names') or ''), getattr(args, 'ignore_names', None) or '')
+    cast_path = book / '设定' / '人物.md'
+    if cast_path.is_file():
+        cast_names = extract_cast_names(read(cast_path))
+        if cast_names:
+            det['hints'].extend(inspect_cast_name_typos(text, cast_names, ignore_names=ignored, expected_n=target_n))
     flavor_contract = load_flavor_contract(book)
     hyg = inspect_hygiene(
         text,
@@ -264,6 +269,10 @@ def cmd_adopt(book: Path, args) -> int:
     other_vh = [v for v in hyg.get('vitality_hints', []) if v['code'] != 'flavor_clash']
     if other_vh:
         print('  轨 2 生命力复盘提示（非阻断）：' + '；'.join(v['message'] for v in other_vh))
+    if det.get('hints'):
+        print(f'  排版与呆板自查提示（非阻断，共 {len(det["hints"])} 处）：')
+        for dh in det['hints'][:10]:
+            print(f'    - [排版/{dh["type"]}] {dh["message"]}')
     if hyg.get('strict_single_hits'):
         print(f'  终审单处提示：{len(hyg["strict_single_hits"])} 处')
     for mh in milestone_hints:

@@ -270,6 +270,10 @@ SEAM_ENDING_AI_RE = re.compile(
     r'|只是[^。\n]{0,18}再也不会[^。\n]{0,20}了[。！]?$'
 )
 SEAM_TIME_JUMP_MIN_RUN = 3
+SEAM_WEATHER_OPENING_RE = re.compile(
+    r'^(?:清晨|朝阳|晨光|阳光|微风|晚风|夜色|暮色|细雨|大雨|大雪|寒风|残阳|夕阳|天色)(?:的|渐|微|里|中|洒|照|透|拂|吹|落|沉|笼罩)'
+)
+SEAM_WEATHER_OPENING_MIN_RUN = 3
 
 DRIFT_AVG_PARA_DELTA = 5.0
 DRIFT_AVG_PARA_REL_RATIO = 0.20

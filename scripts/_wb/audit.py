@@ -68,6 +68,43 @@ _TRAILING_SINGLE_QUOTE_RE = re.compile(r"(?:‘[^’。！？!?…\n]{1,30}’|'
 _TERMINAL_PARA_CHARS = frozenset('。！？!?…—~～·”」』"’)）】》〉：:.*]') | {"'"}
 _DANGLING_END_CHARS = frozenset('，,、；;（([“「『')
 _SCENE_BREAK_LEAD = frozenset('*＊-※—=~')
+_DECORATIVE_SYMBOL_RE = re.compile(r'[△▲▼▽★☆♥♡♛♕√✔✓✕✗✘◆◇●○◎■□♠♣♦]')
+_URL_RE = re.compile(r'https?://\S+', re.I)
+_HALFWIDTH_PUNCT_MIX_RE = re.compile(
+    r'[\u4e00-\u9fff][,!?;:](?!\d)|[,!?;:][\u4e00-\u9fff]|[\u4e00-\u9fff]\.[\u4e00-\u9fff]|[\u4e00-\u9fff]\.(?=\s*(?:$|[”」』"’）)]|\s+[\u4e00-\u9fff]))'
+)
+_MID_SENTENCE_SPACE_RE = re.compile(r'[\u4e00-\u9fff][ \u3000]+[\u4e00-\u9fff]')
+_SPEC_KV_LINE_RE = re.compile(r'^[\u4e00-\u9fff]{1,8}[：:]\s*\S+')
+_BARE_DLG_EXEMPT_CTX_RE = re.compile(r'短信|微信|消息|聊天|弹幕|评论|留言|论坛|信上|纸条|信里|念着|齐声|呼喊|口号|播报|广播|屏幕|光幕')
+_SHORT_FRAG_EXEMPT_CTX_RE = re.compile(r'系统|面板|属性|列表|清单|弹幕|口号|碑文|铭文|残页|纸条|短信')
+_SPEC_LIST_EXEMPT_CTX_RE = re.compile(r'系统|面板|任务|奖励|技能|属性|状态栏|提示|【')
+_SYMMETRIC_VARIANT_RE = re.compile(r'不是[^，。！？；\n]{1,14}，\s*是(?!不是|的|吧|吗|呢|谁|哪|什么|因为|为了|否)')
+_SEQ_LEAD_RE = re.compile(r'^(?:接着|然后|后来|随后|紧接着)[，,、\s]?')
+_COMMON_SURNAME_CHARS = frozenset(
+    '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜'
+    '戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳唐罗薛雷'
+    '贺倪汤殷毕安常于傅齐康余顾孟黄萧尹姚邵汪毛狄宋熊纪舒屈项祝董梁杜'
+    '阮季江童颜郭梅盛林钟徐邱高夏蔡田胡凌霍卢莫房丁邓洪左石崔程裴陆'
+    '叶阎白侯孟秦段史黎贺龙万段雷钱汤尹易常武乔赖龚文庞樊兰殷施陶洪翟'
+)
+_CAST_TYPO_NON_NAMES = frozenset({
+    '白天', '黑夜', '今天', '明天', '昨天', '秋天', '冬天', '春天', '夏天', '每天', '整天', '半天', '两天', '三天',
+    '林间', '林中', '林子', '林木', '林里', '林外', '林边', '山林', '树林', '竹林', '密林', '森林',
+    '风声', '风雨', '风雪', '风沙', '月光', '月色', '阳光', '灯光', '火光', '天色', '天空', '天下', '天地',
+    '自己', '他们', '她们', '我们', '你们', '那人', '这人', '众人', '旁人', '外人', '熟人', '路人', '老人', '女人', '男人',
+    '东西', '事情', '时候', '地方', '声音', '眼睛', '目光', '脸色', '神色', '身影', '背影', '脚步', '手指', '手掌',
+    '起来', '下来', '上去', '进去', '进来', '出去', '出来', '过去', '回来', '转身', '起身', '抬头', '低头', '点头', '摇头',
+})
+_CAST_TYPO_LEFT_CTX = frozenset('，。！？；：、“”「」『』（）()—… \t\n与和跟对向被把给将让从到是见望看盯找问叫喊骂冲了着后而但却可便就才刚又也再正仍已只连替帮')
+_CAST_TYPO_RIGHT_CTX = frozenset('，。！？；：、“”「」『』（）()—… \t\n的便就却又也还都只刚一说问笑看盯望走冲站坐抬低转摇点伸拔握抓推拉抱拍打挥拿摸皱冷沉淡轻怒开喊叫骂哭愣僵顿脸眼手心头身')
+_DIVIDER_KIND_LABELS = {
+    'stars': '星号(***)',
+    'dashes': '短横线(---)',
+    'em_dashes': '破折线(——)',
+    'equals': '等号(===)',
+    'tildes': '波浪线(~~~)',
+    'symbols': '符号(※)',
+}
 _FIRST_ORDER_RE = re.compile('|'.join(FIRST_ORDER_PATTERNS))
 _AI_TONE_RE = re.compile('|'.join(AI_TONE_PATTERNS))
 _SECOND_ORDER_RE = re.compile('|'.join(re.escape(x) for x in sorted(SECOND_ORDER_CLICHES, key=len, reverse=True)))
@@ -88,6 +125,37 @@ def calc_para_cv(plens: list[int]) -> float:
     return round(math.sqrt(var) / mean, 2)
 
 
+def _divider_kind(stripped: str) -> str | None:
+    if not stripped:
+        return None
+    if '*' in stripped or '＊' in stripped:
+        return 'stars'
+    if '※' in stripped:
+        return 'symbols'
+    if '—' in stripped:
+        return 'em_dashes'
+    if '=' in stripped:
+        return 'equals'
+    if '~' in stripped:
+        return 'tildes'
+    if '-' in stripped or '_' in stripped:
+        return 'dashes'
+    return None
+
+
+def _classify_para(stripped: str) -> tuple[int, bool, bool, bool]:
+    """Return (han_count, has_dialogue_quote, has_ui_box, is_bare_dialogue)."""
+    p_han = count_han(stripped)
+    has_dlg_q = any(q in stripped for q in _DLG_OPEN_QUOTES)
+    has_ui_box = '【' in stripped and '】' in stripped and bool(UI_INTERACTION_RE.search(stripped))
+    is_bare_dlg = False
+    if p_han > 0 and has_dlg_q and stripped.startswith(_DLG_OPEN_QUOTES) and stripped.endswith(_DLG_CLOSE_QUOTES):
+        outside = _QUOTED_DLG_RE.sub('', stripped)
+        if count_han(outside) == 0:
+            is_bare_dlg = True
+    return p_han, has_dlg_q, has_ui_box, is_bare_dlg
+
+
 def iter_body_paragraphs(body: str, start_line: int = 1) -> tuple[list[tuple[int, str, str, int, bool, bool, bool]], int]:
     """Unified paragraph classifier shared by voice baseline and hygiene checks (Han>0 denominator)."""
     valid_paras: list[tuple[int, str, str, int, bool, bool, bool]] = []
@@ -96,18 +164,11 @@ def iter_body_paragraphs(body: str, start_line: int = 1) -> tuple[list[tuple[int
         stripped = line.strip()
         if not stripped or (stripped[0] in _SCENE_BREAK_LEAD and SCENE_BREAK_RE.match(stripped)) or SEPARATOR_LINE_RE.match(stripped):
             continue
-        p_han = count_han(stripped)
-        has_dlg_q = any(q in stripped for q in _DLG_OPEN_QUOTES)
-        has_ui_box = '【' in stripped and '】' in stripped and bool(UI_INTERACTION_RE.search(stripped))
+        p_han, has_dlg_q, has_ui_box, is_bare_dlg = _classify_para(stripped)
         if p_han <= 0:
             if has_dlg_q:
                 punct_only_dlg += 1
             continue
-        is_bare_dlg = False
-        if has_dlg_q and stripped.startswith(_DLG_OPEN_QUOTES) and stripped.endswith(_DLG_CLOSE_QUOTES):
-            outside = _QUOTED_DLG_RE.sub('', stripped)
-            if count_han(outside) == 0:
-                is_bare_dlg = True
         valid_paras.append((i, line, stripped, p_han, has_dlg_q, has_ui_box, is_bare_dlg))
     return valid_paras, punct_only_dlg
 
@@ -158,16 +219,86 @@ def inspect_chapter(
     chk_sq = '"' in body
 
     prose_lines: list[tuple[int, str, str]] = []
+    divider_kinds: dict[str, int] = {}
     for i, line in enumerate(body.split('\n'), offset):
         stripped = line.strip()
         if not stripped:
             continue
         c0 = stripped[0]
         if (c0 in _SCENE_BREAK_LEAD and SCENE_BREAK_RE.match(stripped)) or SEPARATOR_LINE_RE.match(stripped):
+            dk = _divider_kind(stripped)
+            if dk and dk not in divider_kinds:
+                divider_kinds[dk] = i
             continue
         prose_lines.append((i, line, stripped))
 
+    if len(divider_kinds) >= 2:
+        ordered_kinds = sorted(divider_kinds.items(), key=lambda kv: kv[1])
+        kind_desc = '、'.join(_DIVIDER_KIND_LABELS.get(k, k) for k, _ in ordered_kinds)
+        second_line = ordered_kinds[1][1]
+        hints.append({
+            'line': second_line,
+            'type': 'mixed_dividers',
+            'message': f'第{second_line}行起同章混用多种分隔线样式（{kind_desc}），建议全章统一',
+        })
+
     in_multi_dq = False
+    dec_hits: list[tuple[int, str]] = []
+    hw_hits: list[tuple[int, str]] = []
+    sp_hits: list[int] = []
+    sym_var_lines: list[int] = []
+    bare_run: list[int] = []
+    frag_run: list[int] = []
+    spec_run: list[int] = []
+    seq_lead_run: list[int] = []
+    pronoun_stack_hits: list[tuple[int, str, int]] = []
+
+    def _recent_ctx(idx_cur: int, span: int = 2) -> str:
+        return ' '.join(prose_lines[j][2] for j in range(max(0, idx_cur - span), idx_cur))
+
+    def _flush_bare(end_start_idx: int) -> None:
+        if len(bare_run) >= 4:
+            if not _BARE_DLG_EXEMPT_CTX_RE.search(_recent_ctx(end_start_idx)):
+                hints.append({
+                    'line': bare_run[0],
+                    'type': 'bare_dialogue_stack',
+                    'message': f'第{bare_run[0]}行起连续 {len(bare_run)} 段纯裸短对话无动作/神态/场景穿插（短信/弹幕/信件/口号可忽略）',
+                })
+        bare_run.clear()
+
+    def _flush_frag(end_start_idx: int) -> None:
+        if len(frag_run) >= 4:
+            if not _SHORT_FRAG_EXEMPT_CTX_RE.search(_recent_ctx(end_start_idx)):
+                hints.append({
+                    'line': frag_run[0],
+                    'type': 'short_frag_run',
+                    'message': f'第{frag_run[0]}行起连续 {len(frag_run)} 段不足 7 字的碎片成段（系统面板/口号除外）',
+                })
+        frag_run.clear()
+
+    def _flush_spec(end_start_idx: int) -> None:
+        if len(spec_run) >= 4:
+            if not _SPEC_LIST_EXEMPT_CTX_RE.search(_recent_ctx(end_start_idx)):
+                hints.append({
+                    'line': spec_run[0],
+                    'type': 'spec_list_block',
+                    'message': f'第{spec_run[0]}行起连续 {len(spec_run)} 行疑似参数/条目清单罗列（建议融入动作、观察或对话，系统面板除外）',
+                })
+        spec_run.clear()
+
+    def _flush_seq_lead() -> None:
+        if len(seq_lead_run) >= 3:
+            hints.append({
+                'line': seq_lead_run[0],
+                'type': 'seq_lead_run',
+                'message': f'第{seq_lead_run[0]}行起连续 {len(seq_lead_run)} 段以「接着/然后/后来/随后」起头（流水账信号，建议合并过渡直切动作）',
+            })
+        seq_lead_run.clear()
+
+    bare_start_idx = 0
+    frag_start_idx = 0
+    spec_start_idx = 0
+
     for idx_p, (i, line, stripped) in enumerate(prose_lines):
         c0 = stripped[0]
         if collect_seams:
@@ -185,6 +316,67 @@ def inspect_chapter(
             hints.append({'line': i, 'type': 'bold', 'message': f'第{i}行粗体标记待复核'})
         if has_md and INLINE_MARKDOWN_LEAK_RE.search(line):
             hints.append({'line': i, 'type': 'markdown_leak', 'message': f'第{i}行疑似残留反引号、斜体星号、子标题或Markdown列表符'})
+
+        # V7.2 non-blocking typography & anti-stiffness checks (UI boxes, URLs, tables exempted)
+        no_ui = UI_INTERACTION_RE.sub('', stripped)
+        no_url = _URL_RE.sub('', no_ui)
+        m_dec = _DECORATIVE_SYMBOL_RE.search(no_ui)
+        if m_dec:
+            dec_hits.append((i, m_dec.group(0)))
+        if c0 not in '#>|' and not stripped.startswith(('- ', '* ', '+ ')):
+            m_hw = _HALFWIDTH_PUNCT_MIX_RE.search(no_url)
+            if m_hw:
+                hw_hits.append((i, m_hw.group(0)))
+            if '|' not in stripped and _MID_SENTENCE_SPACE_RE.search(no_url):
+                sp_hits.append(i)
+        if '不是' in stripped and '，' in stripped:
+            cliche_spans = [(cm.start(), cm.end()) for cm in SYMMETRIC_CLICHE_RE.finditer(stripped)]
+            for vm in _SYMMETRIC_VARIANT_RE.finditer(stripped):
+                if not any(s <= vm.start() and vm.end() <= e for s, e in cliche_spans):
+                    sym_var_lines.append(i)
+
+        p_han, has_dlg_q, has_ui_box, is_bare_dlg = _classify_para(stripped)
+        if is_bare_dlg and not has_ui_box and 0 < p_han <= 22:
+            if not bare_run:
+                bare_start_idx = idx_p
+            bare_run.append(i)
+        else:
+            _flush_bare(bare_start_idx)
+
+        if (
+            not has_dlg_q
+            and not has_ui_box
+            and 1 <= p_han <= 6
+            and c0 not in '#-*+>'
+            and ':' not in stripped
+            and '：' not in stripped
+        ):
+            if not frag_run:
+                frag_start_idx = idx_p
+            frag_run.append(i)
+        else:
+            _flush_frag(frag_start_idx)
+
+        if not has_ui_box and not has_dlg_q and _SPEC_KV_LINE_RE.match(stripped):
+            if not spec_run:
+                spec_start_idx = idx_p
+            spec_run.append(i)
+        else:
+            _flush_spec(spec_start_idx)
+
+        if not has_ui_box and not is_bare_dlg and _SEQ_LEAD_RE.match(stripped):
+            seq_lead_run.append(i)
+        else:
+            _flush_seq_lead()
+
+        if not has_ui_box and not is_bare_dlg and p_han >= 35:
+            narr_only = _QUOTED_DLG_RE.sub('', stripped)
+            if count_han(narr_only) >= 35:
+                for pron in ('他', '她'):
+                    pc = narr_only.count(pron)
+                    if pc >= 4:
+                        pronoun_stack_hits.append((i, pron, pc))
+                        break
 
         issue: str | None = None
         dq_open = stripped.count('“') if chk_dq else 0
@@ -244,6 +436,44 @@ def inspect_chapter(
         if issue:
             hints.append({'line': i, 'type': 'punct', 'message': f'第{i}行{issue}'})
 
+    _flush_bare(bare_start_idx)
+    _flush_frag(frag_start_idx)
+    _flush_spec(spec_start_idx)
+    _flush_seq_lead()
+
+    for ln, pron, pc in pronoun_stack_hits[:3]:
+        hints.append({
+            'line': ln,
+            'type': 'pronoun_stack',
+            'message': f'第{ln}行叙述段出现 {pc} 个「{pron}」，建议复核动作指代是否清晰（必要时换人名或身份标签）',
+        })
+    if len(pronoun_stack_hits) > 3:
+        hints.append({
+            'line': pronoun_stack_hits[3][0],
+            'type': 'pronoun_stack',
+            'message': f'本章另有 {len(pronoun_stack_hits) - 3} 段存在多「他/她」代词堆叠待复核',
+        })
+
+    for ln, sym in dec_hits[:5]:
+        hints.append({'line': ln, 'type': 'decorative_symbol', 'message': f'第{ln}行含非常规装饰符号「{sym}」，建议删改或换常规标点'})
+    if len(dec_hits) > 5:
+        hints.append({'line': dec_hits[5][0], 'type': 'decorative_symbol', 'message': f'本章另有 {len(dec_hits) - 5} 行含非常规装饰符号'})
+    for ln, snip in hw_hits[:5]:
+        hints.append({'line': ln, 'type': 'halfwidth_punct_mix', 'message': f'第{ln}行疑似混用半角标点「{snip}」，建议统一为中文全角标点'})
+    if len(hw_hits) > 5:
+        hints.append({'line': hw_hits[5][0], 'type': 'halfwidth_punct_mix', 'message': f'本章另有 {len(hw_hits) - 5} 行疑似混用半角标点'})
+    if sp_hits:
+        sample_sp = ','.join(str(x) for x in sp_hits[:5])
+        extra_sp = f'（共 {len(sp_hits)} 行）' if len(sp_hits) > 5 else ''
+        hints.append({'line': sp_hits[0], 'type': 'mid_sentence_space', 'message': f'第{sample_sp}行中文句中疑似夹杂多余空格{extra_sp}'})
+    if len(sym_var_lines) >= 3:
+        sample_sv = ','.join(str(x) for x in sorted(set(sym_var_lines))[:6])
+        hints.append({
+            'line': sym_var_lines[0],
+            'type': 'symmetric_variant',
+            'message': f'「不是…，是…」变体句式出现 {len(sym_var_lines)} 次（行 {sample_sv}），建议复核是否过度工整',
+        })
+
     rec = {'title': title, 'han': size, 'fanqie': fanqie_size, 'hard': hard, 'hints': hints}
     if collect_seams:
         rec['head2'], rec['tail2'], rec['tail3'] = head2, tail2, tail3
@@ -252,6 +482,81 @@ def inspect_chapter(
 
 def check_chapter(text: str, *, expected_n: int | None = None) -> dict[str, Any]:
     return inspect_chapter(text, expected_n=expected_n)
+
+
+def inspect_cast_name_typos(
+    text: str,
+    cast_names: tuple[str, ...] | list[str],
+    *,
+    ignore_names: set[str] | None = None,
+    expected_n: int | None = None,
+) -> list[dict[str, Any]]:
+    """Detect likely 1-char spelling drifts against canonical 2-3 Han character names from 设定/人物.md."""
+    canonical = [n.strip() for n in cast_names if 2 <= len(n.strip()) <= 3 and re.fullmatch(r'[\u4e00-\u9fff]{2,3}', n.strip())]
+    if not canonical:
+        return []
+    known_set = set(canonical) | {x.strip() for x in (ignore_names or set()) if x.strip()}
+    _, body, offset, _ = split_title_with_num(text, expected_n=expected_n)
+    if not body.strip():
+        return []
+
+    patterns: list[tuple[str, re.Pattern[str]]] = []
+    for name in canonical:
+        if len(name) == 3:
+            a, b, c = name[0], name[1], name[2]
+            pat = re.compile(
+                rf'(?:{re.escape(a + b)}[\u4e00-\u9fff]|{re.escape(a)}[\u4e00-\u9fff]{re.escape(c)}|[\u4e00-\u9fff]{re.escape(b + c)})'
+            )
+            patterns.append((name, pat))
+        elif len(name) == 2 and name[0] in _COMMON_SURNAME_CHARS:
+            a, b = name[0], name[1]
+            pat = re.compile(rf'(?:{re.escape(a)}[\u4e00-\u9fff]|[\u4e00-\u9fff]{re.escape(b)})')
+            patterns.append((name, pat))
+
+    if not patterns:
+        return []
+
+    found: dict[tuple[str, str], list[int]] = {}
+    for line_no, line in enumerate(body.split('\n'), offset):
+        if not line.strip():
+            continue
+        clean_ln = UI_INTERACTION_RE.sub('', line)
+        ln_len = len(clean_ln)
+        for name, pat in patterns:
+            for m in pat.finditer(clean_ln):
+                cand = m.group(0)
+                if cand in known_set or cand in _CAST_TYPO_NON_NAMES:
+                    continue
+                if len(name) == 2:
+                    if cand[0] not in _COMMON_SURNAME_CHARS:
+                        continue
+                    left_ch = clean_ln[m.start() - 1] if m.start() > 0 else '\n'
+                    right_ch = clean_ln[m.end()] if m.end() < ln_len else '\n'
+                    if left_ch not in _CAST_TYPO_LEFT_CTX or right_ch not in _CAST_TYPO_RIGHT_CTX:
+                        continue
+                    if cand[1] in '的了着过在是和与不没也又都就还很太更最只这那他她它我你':
+                        continue
+                else:
+                    if cand[0] != name[0] and cand[0] not in _COMMON_SURNAME_CHARS:
+                        continue
+                # Avoid partial match inside a longer known character name
+                window = clean_ln[max(0, m.start() - 1):min(ln_len, m.end() + 1)]
+                if any(kn in window for kn in known_set if len(kn) >= len(cand)):
+                    continue
+                found.setdefault((cand, name), []).append(line_no)
+
+    hints: list[dict[str, Any]] = []
+    for (cand, name), lns in list(found.items())[:5]:
+        uniq = sorted(set(lns))
+        sample = ','.join(str(x) for x in uniq[:4])
+        hints.append({
+            'line': uniq[0],
+            'type': 'cast_name_typo',
+            'match': cand,
+            'expected': name,
+            'message': f'第{sample}行疑似人名微漂移「{cand}」（与人物卡「{name}」仅差 1 字，如为新角色可入人物卡或 ignore_names）',
+        })
+    return hints
 
 
 def _is_luchen_idiom_hit(text: str, m: re.Match[str]) -> bool:
