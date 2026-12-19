@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import history
+from .bookstate import inspect_book_status
 from .common import (
     SCHEMA_VERSION,
     WorkbenchError,
@@ -26,12 +28,12 @@ from .common import (
 from .flavor import lint_flavor_contract, load_flavor_contract, render_flavor_for_pack
 from .fs import atomic_write_text, resolve_drafts_dest, short_sha
 from .metrics import (
-    compute_library_health,
     compute_voice_baseline,
     format_library_health,
     format_voice_baseline,
 )
 from .outline import (
+    audit_native_samples,
     dedup_snapshot_against_hot,
     extract_chapter_brief,
     extract_h2_preamble,
@@ -43,7 +45,6 @@ from .outline import (
     find_chapter_outline,
     has_real_native_samples,
     lint_native_samples,
-    mask_future_foreshadow_rows,
     match_sections,
     match_table_rows,
     parse_manifest,
@@ -58,7 +59,6 @@ from .rules import (
     TAKEOVER_PUBLISHED_MIN,
     VOICE_BASELINE_MIN_CHAPTERS,
     VOICE_BASELINE_WINDOW,
-    resolve_writing_routing,
 )
 
 _PACK_AI_NAMES_RE = re.compile(AI_NAME_PATTERN)
@@ -195,11 +195,19 @@ def cmd_pack(book: Path, args) -> int:
         )
         total_book_chapters = len(ch_map)
 
-    is_historical_rewrite = bool(ch_map) and max(ch_map) > target_n
+    is_historical_rewrite = bool(ch_map) and max(ch_map) >= target_n
     if is_historical_rewrite:
+        cutoff = cid(target_n - 1) if target_n > 1 else '开篇前'
         warnings['rewrite_spoiler_risk'] = [
-            f'检测到历史回写（装包 {cid(target_n)}，正文已有至 {cid(max(ch_map))}）：已自动屏蔽后续总账/快照/伏笔实收，请人工复核热态与角色卡防剧透'
+            f'历史回写 {cid(target_n)}，证据截至{cutoff}。按来源章号筛选样段、人物、规则、热态、总账、快照与伏笔信息，'
+            '缺少出处的动态资料可能省略。请总控用当时快照和此前采用正文核对缺口，补注来源章号后重新全量装包。'
         ]
+        # Act plans can include the outcome even when the normal end-of-act
+        # window is open. The target chapter outline remains authoritative.
+        if act_outline_filtered and not include_act_contract:
+            visible_act = history.act(act_outline_filtered, target_n)
+            act_contract_stripped = act_contract_stripped or visible_act != act_outline_filtered
+            act_outline_filtered = visible_act
     if target_n > 1:
         prev_n = target_n - 1
         if prev_n not in ch_map:
@@ -222,6 +230,7 @@ def cmd_pack(book: Path, args) -> int:
     creative_genes = locked_boundaries = scale_preamble = native_samples = ''
     summoned_rules: list[str] = []
     cold_start = True
+    sample_audit = audit_native_samples('')
     bible_path = book / '设定' / '作品设定.md'
     if bible_path.is_file():
         bible_txt = read(bible_path)
@@ -230,6 +239,11 @@ def cmd_pack(book: Path, args) -> int:
         if locked_boundaries and locked_boundaries in creative_genes:
             locked_boundaries = ''
         raw_samples = extract_h2_section(bible_txt, '原生样段', '原生品味样段')
+        if is_historical_rewrite:
+            raw_samples = history.samples(raw_samples, target_n)
+            creative_genes = history.constants(creative_genes, target_n)
+            locked_boundaries = history.constants(locked_boundaries, target_n)
+        sample_audit = audit_native_samples(raw_samples, max_chapter=max(ch_map, default=0))
         if has_real_native_samples(raw_samples):
             native_samples = raw_samples
             cold_start = False
@@ -240,12 +254,20 @@ def cmd_pack(book: Path, args) -> int:
                 rhythm_mode=str(cfg.get('rhythm') or 'fast'),
                 genre=str(cfg.get('genre') or ''),
             )
+            if not sample_audit['verified']:
+                warnings['sample_provenance'] = [
+                    '原生样段缺少可核来源或含超出当前采用范围的章号；按未核样段处理，请核对来源后重装。'
+                ]
         sec2 = extract_h2_section(bible_txt, '世界刻度', '世界基础刻度', '硬规则')
         scale_body = strip_empty_fields(extract_h2_preamble(sec2))
         if scale_body:
-            scale_preamble = f'{sec2.split("\n", 1)[0].strip()}\n{scale_body}'
+            scale_preamble = sec2.splitlines()[0].strip() + '\n' + scale_body
+            if is_historical_rewrite:
+                scale_preamble = history.constants(scale_preamble, target_n)
         rule_secs = [(t, b) for t, b in split_markdown_sections(bible_txt, level=3) if not t.startswith('切片')]
         summoned_rules, warnings['missing_rules'] = match_sections(rule_secs, manifest['rules'])
+        if is_historical_rewrite:
+            summoned_rules = history.cards(summoned_rules, target_n, manifest['rules'])
     elif manifest['rules']:
         warnings['missing_rules'] = list(manifest['rules'])
 
@@ -255,16 +277,24 @@ def cmd_pack(book: Path, args) -> int:
     cast_txt = read(cast_path) if cast_path.is_file() else ''
     if cast_txt and manifest['characters']:
         matched_cards, still_missing = match_sections(split_markdown_sections(cast_txt, level=3), manifest['characters'])
-        summoned_chars.extend(strip_future_cast_lines(card) for card in matched_cards)
+        if is_historical_rewrite:
+            summoned_chars.extend(history.cards(matched_cards, target_n, manifest['characters']))
+        else:
+            summoned_chars.extend(strip_future_cast_lines(card) for card in matched_cards)
         if still_missing:
+            minor_sec = extract_h2_section(cast_txt, '小人物')
+            if is_historical_rewrite:
+                minor_sec = history.cast_table(minor_sec, target_n)
             minor_rows, found_minors = match_table_rows(
-                extract_h2_section(cast_txt, '小人物'), still_missing, first_col_only=True
+                minor_sec, still_missing, first_col_only=True
             )
             if minor_rows:
                 summoned_chars.append('\n'.join(minor_rows))
             still_missing2 = [t for t in still_missing if t not in found_minors]
             if still_missing2:
                 arch_sec = extract_h2_section(cast_txt, *ARCHIVED_CAST_H2_TITLES)
+                if is_historical_rewrite:
+                    arch_sec = history.cast_table(arch_sec, target_n, archived=True)
                 arch_rows, found_arch = match_table_rows(arch_sec, still_missing2, first_col_only=True)
                 if arch_rows:
                     summoned_chars.append('### 召回已归档角色\n' + '\n'.join(arch_rows))
@@ -275,7 +305,7 @@ def cmd_pack(book: Path, args) -> int:
 
     ignored_names = parse_ignore_names(str(cfg.get('ignore_names') or ''))
     name_candidates: list[str] = list(manifest['characters'])
-    if cast_txt:
+    if cast_txt and not is_historical_rewrite:
         for h3_title, _ in split_markdown_sections(cast_txt, level=3):
             name_candidates.append(h3_title)
         minor_sec = extract_h2_section(cast_txt, '小人物')
@@ -301,6 +331,8 @@ def cmd_pack(book: Path, args) -> int:
     state_initialized = state_path.is_file()
     if state_initialized:
         state_txt = read(state_path)
+        if is_historical_rewrite:
+            state_txt = history.state(state_txt, target_n)
         hot_state = strip_empty_fields(extract_h2_section(state_txt, '热态', '本幕起跑'))
         focus_tokens: list[str] = []
         if manifest.get('state_focus'):
@@ -318,7 +350,7 @@ def cmd_pack(book: Path, args) -> int:
             fs_rows, found_fs = match_table_rows(
                 extract_h2_section(state_txt, '伏笔'), manifest['foreshadowing'], id_mode=True
             )
-            summoned_foreshadow = mask_future_foreshadow_rows(fs_rows, target_n) if is_historical_rewrite else fs_rows
+            summoned_foreshadow = fs_rows
             new_fs_low = {t.lower() for t in manifest.get('foreshadowing_new', [])}
             warnings['missing_foreshadowing'] = [
                 t for t in manifest['foreshadowing'] if t not in found_fs and t.lower() not in new_fs_low
@@ -381,6 +413,8 @@ def cmd_pack(book: Path, args) -> int:
             voice_baseline = compute_voice_baseline([body_cache[n] for n in win_nums])
 
     flavor_contract = load_flavor_contract(book)
+    if is_historical_rewrite:
+        flavor_contract = history.visible_flavor(flavor_contract, target_n)
     warnings['flavor_contract'] = lint_flavor_contract(flavor_contract)
     flavor_block = render_flavor_for_pack(flavor_contract, cold_start=cold_start)
 
@@ -394,38 +428,27 @@ def cmd_pack(book: Path, args) -> int:
         x for x in [flavor_block, creative_genes, locked_boundaries, scale_preamble, native_samples, voice_baseline_block] if x
     )
 
-    known_han = sum(h for n, h in han_cache.items() if n < target_n)
-    if cold_start and total_book_chapters >= 3 and target_n > 3:
-        pack_stage, pack_substage = 'debut', 'lock_pending'
-    elif cold_start or known_han < 20000:
-        pack_stage = 'debut'
-        pack_substage = 'cold_start' if cold_start else 'sprint_20k'
-    else:
-        pack_stage, pack_substage = 'serial', ''
-    routing: dict[str, Any] = dict(resolve_writing_routing(pack_stage, substage=pack_substage))
-    routing.update({
-        'stage': pack_stage,
-        'substage': pack_substage,
-        'target': cid(target_n),
-        'adopt_command': f'adopt {cid(target_n)} --from 草稿/候选/{cid(target_n)}.md',
-    })
+    status = inspect_book_status(book, target=target_n, chapters_dir=directory, counts=han_cache,
+                                 cross_act=getattr(args, 'cross_act', False),
+                                 no_config=getattr(args, 'no_config', False), quiet=True,
+                                 outline=args.outline, intent=getattr(args, 'intent', 'write'))
+    routing = status['routing']
+    pack_stage, pack_substage = status['stage'], status['substage']
     briefing_lines = [
         '<!-- ENGINE_BRIEFING -->',
         f'- 阶段：{pack_stage}{f"/{pack_substage}" if pack_substage else ""}｜目标：{cid(target_n)}',
+        f'- 当前动作：{routing["action"]}｜停止点：{routing["stop_after"]}',
         f'- 必读：{", ".join(routing["required_docs"])}',
-        f'- 物理禁读：{", ".join(routing["forbidden_docs"]) or "无"}',
-        f'- 落稿过门：{routing["adopt_command"]}',
+        f'- 禁读：{", ".join(routing["forbidden_docs"]) or "无"}',
     ]
-    pre_hints: list[str] = []
-    if pack_substage == 'lock_pending':
-        pre_hints.append('C001–C003 已满尚未锁入原生样段，建议先锁样并运行 init --stage serial')
-    if warnings.get('flavor_contract'):
-        pre_hints.append(warnings['flavor_contract'][0])
+    if routing['adopt_command']:
+        briefing_lines.append(f'- 仅获准定稿后：{routing["adopt_command"]}')
+    pre_hints = warnings['rewrite_spoiler_risk'] if is_historical_rewrite else status['gaps']
     if pre_hints:
         briefing_lines.append(f'- 前置提示：{"；".join(pre_hints)}')
     briefing_block = '\n'.join(briefing_lines) + '\n'
 
-    library_health = compute_library_health(book)
+    library_health = status['library_health']
     if library_health and library_health['flags']:
         warnings['library_entropy'] = [format_library_health(library_health)]
 
@@ -446,7 +469,7 @@ def cmd_pack(book: Path, args) -> int:
             auto_against = book / '草稿' / f'pack_{cid(target_n - 1)}.md'
             if auto_against.is_file():
                 against_path = auto_against
-        if against_path is not None and target_n != act_start:
+        if against_path is not None and target_n != act_start and not is_historical_rewrite:
             parsed_prev = _parse_pack_layers(read(against_path))
             if parsed_prev:
                 prev_layers = parsed_prev
@@ -580,6 +603,10 @@ def cmd_pack(book: Path, args) -> int:
         'degraded': degraded, 'delta_mode': delta_mode, 'delta_fallback': delta_fallback,
         'delta_against': delta_against_rel, 'delta_saved_chars': delta_saved_chars,
         'historical_rewrite': is_historical_rewrite, 'voice_baseline': voice_baseline,
+        'samples_verified': sample_audit['verified'], 'samples_status': (
+            'missing' if not sample_audit['locked'] else 'verified' if sample_audit['verified'] else 'unverified'),
+        'sample_sources': sample_audit['source_chapters'],
+        'progress': status['progress'],
         'library_health': library_health, 'manifest': manifest, 'routing': routing, 'warnings': active_warnings,
     }
 

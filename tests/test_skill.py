@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Skill architecture contract suite: 6-core topology, tightened budgets, 16-code loop, schema, examples, LF, stdlib."""
+"""Skill architecture contract suite: task routing, tightened budgets, 16-code loop, schema, examples, LF, stdlib."""
 from __future__ import annotations
 
 import ast
@@ -53,111 +53,39 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], dict[str, str], str]:
 
 
 class SkillContractTest(unittest.TestCase):
-    def test_frontmatter_topology_and_budgets(self):
-        skill_text = (ROOT / 'SKILL.md').read_text(encoding='utf-8')
-        top, meta, body = _parse_frontmatter(skill_text)
-        self.assertEqual(top.get('name'), 'fanqie-workbench')
-        self.assertEqual(top.get('license'), 'MIT')
-        self.assertIn('不用于', top.get('description', ''))
-        self.assertEqual(meta.get('version'), workbench.VERSION)
-        self.assertLessEqual(len(skill_text.splitlines()), 65)
-        self.assertLessEqual(len(skill_text), 2800, f'SKILL.md len={len(skill_text)}')
-        self.assertIsNone(re.search(r'</?[a-zA-Z_][a-zA-Z0-9_-]*\b[^>]*>', body))
-        self.assertNotIn('—', skill_text)
-        self.assertNotIn('–', skill_text)
-
-        refs = ROOT / 'references'
-        self.assertEqual([p.name for p in refs.iterdir() if p.is_dir()], ['examples'])
-        self.assertEqual(
-            {p.name for p in refs.glob('*.md')},
-            {'base.md', 'opening.md', 'plan.md', 'edit.md', 'production.md', 'dispatch.md'},
-        )
-        self.assertEqual(
-            {p.name for p in (refs / 'examples').glob('*.md')},
-            {'suspense-game.md', 'wild-comedy.md', 'epic-spark.md', 'history-intrigue.md', 'cool-mystery.md'},
-        )
-        self.assertEqual(
-            {p.name for p in (ROOT / 'assets/templates').iterdir() if p.is_file()},
-            {'book.yaml', 'flavor.md', 'outline.md', 'bible.md', 'cast.md', 'state.md'},
-        )
-
-        direct_links = {
-            (ROOT / target.split('#', 1)[0]).resolve().relative_to(ROOT).as_posix()
-            for _, target in LINK_RE.findall(skill_text)
-            if not target.startswith(('http://', 'https://', 'mailto:', '#'))
-        }
-        for md in sorted(refs.rglob('*.md')):
-            self.assertIn(md.relative_to(ROOT).as_posix(), direct_links)
-
-        # V7.0 6-module anti-bloat character budgets
-        budgets = {
-            'base.md': 3400,
-            'opening.md': 4600,
-            'plan.md': 7200,
-            'edit.md': 4600,
-            'production.md': 4000,
-            'dispatch.md': 2600,
-        }
-        texts: dict[str, str] = {}
-        for name, limit in budgets.items():
-            txt = (refs / name).read_text(encoding='utf-8')
-            texts[name] = txt
-            self.assertLessEqual(len(txt), limit, f'{name} len={len(txt)} > {limit}')
-
-        # Key V7.0 behavioral, decoupling & safety anchors
-        self.assertIn('裁决序', skill_text)
-        self.assertIn('不让未选方向挤进写作', skill_text)
-        self.assertIn('仅轨 1 卫生码', skill_text)
-        self.assertIn('--hygiene', skill_text)
-        self.assertIn('check Cxxx', skill_text)
-        self.assertIn('published_chapter', skill_text)
-        self.assertIn('设定/风味契约.md', skill_text)
-        self.assertIn('--strict-flavor', skill_text)
-
-        self.assertIn('先选出本章最贵的一场戏', texts['base.md'])
-        self.assertIn('禁反转前抢跑推理复盘', texts['base.md'])
-        self.assertIn('允配角粗粝留白', texts['base.md'])
-        self.assertIn('载体呼吸与风味解耦', texts['base.md'])
-        self.assertIn('极简红线与落稿 5 项人工快核', texts['base.md'])
-        self.assertIn('清晰度与主轴在场', texts['base.md'])
-        self.assertNotIn('吧/呢/啊/嘛/呀', texts['base.md'])
-        self.assertIn('百章纵向复利与清熵法则', texts['plan.md'])
-        self.assertIn('写透一幕与撑起一卷', texts['plan.md'])
-        self.assertIn('六维风味契约锻造协议', texts['plan.md'])
-        self.assertIn('adopt', texts['production.md'])
-        self.assertIn('--delta', texts['production.md'])
-        self.assertIn('风味契约.md', texts['production.md'])
-        self.assertNotIn('老周', texts['base.md'])
-        self.assertIn('老许', texts['base.md'])
-        neg_re = re.compile(r'禁|严禁|忌|切忌|绝不|不得|不要|不可|不许|不准|防|避开|绕开|删|砍|杜绝|剥离|零容忍|拦截')
-        base_sents = [s for s in re.split(r'[。；\n]', texts['base.md']) if len(s.strip()) > 6]
-        neg_ratio = sum(1 for s in base_sents if neg_re.search(s)) / max(len(base_sents), 1)
-        self.assertLess(neg_ratio, 0.16, f'base.md negative sentence ratio too high: {neg_ratio:.2%}')
-        self.assertIn('先找一双本世界的眼睛', texts['opening.md'])
-        self.assertIn('最晚一刻', texts['opening.md'])
-        self.assertIn('直球脑洞段子开', texts['opening.md'])
-        self.assertIn('场景技法速查表', texts['plan.md'])
-        self.assertIn('开头救稿', texts['edit.md'])
-        self.assertIn('每章只修一轮', texts['edit.md'])
-        self.assertIn('禁抽同题材', texts['edit.md'])
-        self.assertIn('微创四刀', texts['edit.md'])
-        self.assertIn('--strict-single', texts['edit.md'])
-        self.assertIn('授权边界铁律', texts['edit.md'])
-        self.assertIn('整体反面案例警示', texts['edit.md'])
-        self.assertIn('严禁模仿', texts['edit.md'])
-        self.assertIn('候选不记账', texts['dispatch.md'])
-        for no_ver_rel in ('references/plan.md', 'references/production.md', 'assets/templates/book.yaml'):
-            no_ver_txt = (ROOT / no_ver_rel).read_text(encoding='utf-8')
-            self.assertIsNone(re.search(r'\b[Vv][67](?:\.\d+)?\b|v6\.x', no_ver_txt), f'Version residue in {no_ver_rel}')
-        self.assertIn('references/production.md', (ROOT / 'LICENSE.txt').read_text(encoding='utf-8'))
-
-        openai_yaml = (ROOT / 'agents/openai.yaml').read_text(encoding='utf-8')
-        self.assertIn('fanqie-workbench', openai_yaml)
-        self.assertNotIn('fanqie-workbench-v6', openai_yaml)
-        self.assertIn('short_description:', openai_yaml)
+    def test_entry_and_routes(self):
+        from _wb.routes import entry_table, TASKS, route
+        entry = (ROOT / 'SKILL.md').read_text('utf8')
+        top, meta, body = _parse_frontmatter(entry)
+        self.assertEqual(top['name'], 'fanqie-workbench')
+        self.assertEqual(top['license'], 'MIT')
+        self.assertIn('不用于', top['description'])
+        self.assertEqual(meta['version'], workbench.VERSION)
+        self.assertEqual(entry_table(), body.split('<!-- routes -->')[1].split('<!-- /routes -->')[0].strip())
+        links = {path for _, path in LINK_RE.findall(body)}
+        self.assertEqual(links, {d['path'] for d in wb_rules.DOC_REGISTRY.values()})
+        self.assertLessEqual(len(entry), 2400)
+        for key in TASKS:
+            r = route(key)
+            self.assertTrue(r['stop_after'])
+            self.assertTrue(r['input_kind'])
+            self.assertTrue(r['write_scope'])
+            for extra in r['conditional_docs']:
+                self.assertTrue((ROOT / extra).is_file(), extra)
+            self.assertFalse(set(r['required_docs']) & set(r['forbidden_docs']))
+            if r['role'] == 'writer':
+                self.assertIn('references/examples/', r['forbidden_docs'])
+                self.assertIn('references/methods/surgery.md', r['forbidden_docs'])
+                for doc in r['required_docs']:
+                    text = (ROOT / doc).read_text('utf8')
+                    self.assertNotIn('examples/', text)
+                    self.assertNotIn('surgery.md', text)
+        for key, limit in [('write', 4666), ('opening', 6937), ('idea', 4794)]:
+            size = sum(len((ROOT / doc).read_text('utf8')) for doc in route(key)['required_docs'])
+            self.assertLessEqual(len(entry) + size, limit)
 
     def test_code_id_loop_and_rules_ssot(self):
-        edit_txt = (ROOT / 'references/edit.md').read_text(encoding='utf-8')
+        edit_txt = (ROOT / 'references/methods/surgery.md').read_text(encoding='utf-8')
         self.assertEqual(len(wb_rules.ALL_DIAGNOSTIC_CODES), 16)
         self.assertIn('flavor_clash', wb_rules.ALL_DIAGNOSTIC_CODES)
         self.assertNotIn('modal_flat', wb_rules.ALL_DIAGNOSTIC_CODES)
@@ -166,7 +94,7 @@ class SkillContractTest(unittest.TestCase):
         self.assertEqual(set(wb_rules.CODE_SURGERY_MAP.keys()), set(wb_rules.ALL_DIAGNOSTIC_CODES))
         self.assertEqual(
             {str(v['path']) for v in wb_rules.DOC_REGISTRY.values()},
-            {f'references/{p.name}' for p in (ROOT / 'references').glob('*.md')},
+            {p.relative_to(ROOT).as_posix() for p in (ROOT / 'references').glob('*/*.md') if p.parent.name != 'examples'},
         )
         for k, meta_doc in wb_rules.DOC_REGISTRY.items():
             self.assertLessEqual(

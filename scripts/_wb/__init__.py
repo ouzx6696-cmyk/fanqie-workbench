@@ -1,4 +1,4 @@
-"""Modular deterministic toolkit internals for fanqie-workbench v7.2.0 (stdlib only, strict 12-module DAG)."""
+"""Modular deterministic toolkit internals for fanqie-workbench (stdlib only)."""
 from .adopt import cmd_adopt
 from .audit import check_chapter, inspect_cast_name_typos, inspect_chapter, inspect_hygiene
 from .common import RESIDUE, ROOT, SCHEMA_VERSION, VERSION, WorkbenchError, load_book_config, parse_cn_int

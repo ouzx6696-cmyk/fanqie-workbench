@@ -519,6 +519,47 @@ class AuditAndMetricsTest(unittest.TestCase):
             da = json.loads(ra.stdout)
             self.assertIn('cast_name_typo', {h['type'] for h in da['hints']})
 
+    def test_v80_minor_cast_currency_and_multiline_brief(self):
+        from _wb.outline import extract_cast_names, extract_chapter_brief
+        cast_md = (
+            '# 人物库\n\n## 核心人物\n\n'
+            '### 陈砚（主角）\n- 关系现状：初始。\n\n'
+            '### 钱二狗（搭档）\n- 关系现状：初始。\n\n'
+            '## 常驻小人物名录\n\n'
+            '| 姓名与称呼 | 身份与营生 | 在乎什么 | 说话与动作特征 |\n'
+            '|---|---|---|---|\n'
+            '| 陈石 | 陈砚幼弟 | 哥哥平安 | 闷声削木棍 |\n'
+            '| 卢福（卢老头） | 驿保 | 守法保饭碗 | 右耳背 |\n\n'
+            '## 归档与退场人物\n\n| 姓名与称呼 | 退场 | 备注 |\n|---|---|---|\n'
+        )
+        names = extract_cast_names(cast_md)
+        self.assertIn('陈石', names)
+        self.assertIn('卢福', names)
+        self.assertNotIn('姓名与称呼', names)
+
+        prose_ok = (
+            '# 第1章 验符\n\n'
+            '收留无符流民，罚钱二十贯，鞭三十。陈石在家削木棍，卢福低头拨灯芯。\n'
+        )
+        self.assertEqual(inspect_cast_name_typos(prose_ok, names), [])
+
+        prose_bad = '# 第1章 错字\n\n钱二猴凑过来低声劝了一句。\n'
+        hits = inspect_cast_name_typos(prose_bad, names)
+        self.assertTrue(any(h['match'] == '钱二猴' and h['expected'] == '钱二狗' for h in hits))
+
+        outline_md = (
+            '### C001\n'
+            '- 章节标题：雨夜验符\n'
+            '- 核心主戏：\n'
+            '  1. 拍一（驿门验符）：胡老四逐字盘问木符。\n'
+            '  2. 拍二（火塘夜谈）：漏出北境大役倒计时。\n'
+            '- 本场召唤清单：\n'
+            '  - 出场人物：陈砚\n'
+        )
+        brief = extract_chapter_brief(outline_md, 1)
+        self.assertIn('驿门验符', brief)
+        self.assertIn('火塘夜谈', brief)
+
 
 if __name__ == '__main__':
     unittest.main()

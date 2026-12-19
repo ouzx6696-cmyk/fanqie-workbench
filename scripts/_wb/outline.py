@@ -15,6 +15,7 @@ from .common import (
     extract_h2_section,
     in_book,
     normalize_digits,
+    parse_cn_int,
     read,
     split_markdown_sections,
 )
@@ -61,18 +62,36 @@ _CAST_PLACEHOLDER_RE = re.compile(r'[\[\]（）()]|姓名|主角|配角|角色�
 
 
 def extract_cast_names(cast_txt: str) -> tuple[str, ...]:
-    """Extract canonical 2-4 Han character names from 设定/人物.md for typo-drift checks."""
+    """Extract canonical 2-4 Han character names from 设定/人物.md (core cards + minor table) for typo-drift checks."""
     if not cast_txt:
         return ()
     names: list[str] = []
     seen: set[str] = set()
-    core_sec = extract_h2_section(cast_txt, '核心人物')
-    for title, _ in split_markdown_sections(core_sec, level=3):
-        base = re.split(r'[（(\s/|｜]', title.strip(), maxsplit=1)[0].strip()
+
+    def _add(raw_label: str) -> None:
+        base = re.split(r'[（(\s/|｜]', raw_label.strip(), maxsplit=1)[0].strip()
         if 2 <= len(base) <= 4 and re.fullmatch(r'[\u4e00-\u9fff]{2,4}', base) and not _CAST_PLACEHOLDER_RE.search(base):
             if base not in seen:
                 seen.add(base)
                 names.append(base)
+
+    core_sec = extract_h2_section(cast_txt, '核心人物')
+    for title, _ in split_markdown_sections(core_sec, level=3):
+        _add(title)
+
+    minor_sec = extract_h2_section(cast_txt, '常驻小人物名录', '常驻小人物')
+    for raw_ln in minor_sec.splitlines():
+        s = raw_ln.strip()
+        if not s.startswith('|'):
+            continue
+        cells = [c.strip() for c in s.strip('|').split('|')]
+        if not cells:
+            continue
+        first = cells[0]
+        if not first or set(first) <= set('-: ') or first in ('姓名与称呼', '姓名', '称呼', '角色'):
+            continue
+        _add(first)
+
     return tuple(names)
 
 
@@ -229,6 +248,12 @@ def find_chapter_outline(
                 return p, body, act_start, act_end, act_block, txt, struct_warns
 
     wrong_lv = _find_wrong_level_chapter_heading(candidates, target_n)
+    # An act can end even if its last chapter has no individual outline.
+    for p in candidates:
+        txt = read(p)
+        start, end, block, warning = _infer_act_info(txt, target_n)
+        if start is not None and block:
+            return p, '', start, end, block, txt, [w for w in (wrong_lv, warning) if w]
     return None, '', None, None, '', '', ([wrong_lv] if wrong_lv else [])
 
 
@@ -239,12 +264,28 @@ def extract_chapter_brief(outline_txt: str, chapter_n: int) -> str:
     for h_title, body in split_markdown_sections(outline_txt, level=3):
         if not ch_re.match(normalize_digits(h_title)):
             continue
-        for ln in body.split('\n')[1:]:
+        lines = body.split('\n')[1:]
+        for idx, ln in enumerate(lines):
             s = ln.strip().lstrip('-*• ').strip()
             if s.startswith(('核心主戏', '主戏', '本章增量')) and ('：' in s or ':' in s):
                 val = re.split(r'[：:]', s, maxsplit=1)[1].strip()
                 if val:
                     return val[:80]
+                hdr_indent = len(ln) - len(ln.lstrip())
+                parts: list[str] = []
+                for sub_ln in lines[idx + 1:]:
+                    if not sub_ln.strip():
+                        if parts:
+                            break
+                        continue
+                    sub_indent = len(sub_ln) - len(sub_ln.lstrip())
+                    if sub_indent <= hdr_indent:
+                        break
+                    cleaned = re.sub(r'^(?:[-*•]|\d+[.、)）])\s*', '', sub_ln.strip()).strip()
+                    if cleaned:
+                        parts.append(cleaned)
+                if parts:
+                    return '；'.join(parts)[:80]
     return ''
 
 
@@ -581,6 +622,54 @@ def has_real_native_samples(section_text: str) -> bool:
         return False
     prose_lines = [raw.strip() for raw in section_text.split('\n')[1:] if not _is_placeholder_sample_line(raw.strip())]
     return count_han('\n'.join(prose_lines)) >= 12
+
+
+_SAMPLE_SOURCE_RE = re.compile(
+    r'来源\s*[：:]\s*(?:C\s*0*(\d+)|第\s*([0-9零〇一二两三四五六七八九十百千万]+)\s*章)',
+    re.I,
+)
+
+
+def audit_native_samples(section_text: str, *, max_chapter: int | None = None) -> dict[str, Any]:
+    """Report whether real native samples have traceable chapter headings.
+
+    Legacy samples without a source remain usable, but are explicitly marked
+    unverified instead of being treated as adopted-text evidence.
+    """
+    if not section_text:
+        return {'locked': False, 'verified': False, 'sections': [], 'unsourced': 0,
+                'future': 0, 'source_chapters': []}
+    blocks = split_markdown_sections(section_text, level=3)
+    if not blocks:
+        blocks = [('', section_text)]
+    sections: list[dict[str, Any]] = []
+    for title, block in blocks:
+        body_lines = block.splitlines()
+        if title:
+            body_lines = body_lines[1:]
+        real_lines = [line.strip() for line in body_lines if not _is_placeholder_sample_line(line.strip())]
+        han = count_han('\n'.join(real_lines))
+        if not han:
+            continue
+        match = _SAMPLE_SOURCE_RE.search(title)
+        source: int | None = None
+        if match:
+            source = int(match.group(1)) if match.group(1) else parse_cn_int(match.group(2))
+        future = bool(source is not None and max_chapter is not None and source > max_chapter)
+        sections.append({'label': title or '未命名样段', 'source': source, 'future': future, 'han': han})
+    total_han = sum(item['han'] for item in sections)
+    locked = total_han >= 12
+    unsourced = sum(1 for item in sections if item['source'] is None)
+    future_count = sum(1 for item in sections if item['future'])
+    source_chapters = sorted({int(item['source']) for item in sections if item['source'] is not None})
+    return {
+        'locked': locked,
+        'verified': bool(locked and sections and unsourced == 0 and future_count == 0),
+        'sections': sections,
+        'unsourced': unsourced,
+        'future': future_count,
+        'source_chapters': source_chapters,
+    }
 
 
 def lint_native_samples(

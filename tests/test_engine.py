@@ -26,7 +26,7 @@ class LightweightEngineTest(unittest.TestCase):
             d0 = json.loads(r_uninit.stdout)
             self.assertEqual((d0['stage'], d0['substage']), ('seed', 'uninitialized'))
             self.assertEqual(d0['next_command'], 'init --stage seed')
-            self.assertIn('references/plan.md', d0['routing']['required_docs'])
+            self.assertIn('references/flows/start.md', d0['routing']['required_docs'])
 
             # 2) After init --stage seed with empty flavor -> stage='seed', substage='config_pending'
             self.assertEqual(run_cli('-C', str(book), 'init', '--stage', 'seed', '--json').returncode, 0)
@@ -48,8 +48,8 @@ class LightweightEngineTest(unittest.TestCase):
             )
             d_cold = json.loads(run_cli('-C', str(book), 'status', '--json').stdout)
             self.assertEqual((d_cold['stage'], d_cold['substage']), ('debut', 'cold_start'))
-            self.assertEqual(d_cold['routing']['required_docs'], ['references/base.md', 'references/opening.md'])
-            self.assertIn('references/edit.md', d_cold['routing']['forbidden_docs'])
+            self.assertEqual(d_cold['routing']['required_docs'], ['references/methods/prose.md', 'references/methods/opening.md'])
+            self.assertIn('references/methods/surgery.md', d_cold['routing']['forbidden_docs'])
 
             # 4) Write C001-C003 without locking samples -> debut/lock_pending
             filler = '亚瑟擦净镜片，把黄铜怀表推回绿呢垫中央，低头核对游丝刻度。\n\n' * 12
@@ -78,10 +78,11 @@ class LightweightEngineTest(unittest.TestCase):
             long_body = '亚瑟擦净镜片，把黄铜怀表推回绿呢垫中央，低头核对游丝刻度。\n\n' * 400
             for idx in (4, 5):
                 (book / f'正文/C{idx:03d}.md').write_text(f'# 第{idx}章 章节{idx}\n\n{long_body}', encoding='utf-8')
+            (book / '记忆/状态账.md').write_text('## 本幕热态\n- 截至章号与所属卷幕：C005\n', encoding='utf8')
             d_ser = json.loads(run_cli('-C', str(book), 'status', '--json').stdout)
             self.assertEqual((d_ser['stage'], d_ser['substage']), ('serial', ''))
-            self.assertEqual(d_ser['routing']['required_docs'], ['references/base.md'])
-            self.assertIn('references/edit.md', d_ser['routing']['forbidden_docs'])
+            self.assertEqual(d_ser['routing']['required_docs'], ['references/methods/prose.md'])
+            self.assertIn('references/methods/surgery.md', d_ser['routing']['forbidden_docs'])
 
             (book / '正文/C006.md').write_text(f'# 第6章 收尾\n\n{filler}', encoding='utf-8')
             d_end = json.loads(run_cli('-C', str(book), 'status', '--json').stdout)
@@ -169,7 +170,7 @@ class LightweightEngineTest(unittest.TestCase):
             self.assertEqual(run_cli('-C', str(book), 'pack', 'C001', '--out', '草稿/pack_C001.md').returncode, 0)
             p1_txt = (book / '草稿/pack_C001.md').read_text(encoding='utf-8')
             self.assertIn('<!-- ENGINE_BRIEFING -->', p1_txt)
-            self.assertIn('adopt C001 --from 草稿/候选/C001.md', p1_txt)
+            self.assertNotIn('adopt C001 --from', p1_txt)
 
             (book / '正文/C001.md').write_text(
                 '# 第1章 修道岔\n\n' + ('老马蹲在风雪里拧道岔螺栓。\n\n' * 15),
@@ -213,6 +214,8 @@ class LightweightEngineTest(unittest.TestCase):
             self.assertNotEqual(d_bad['revision_guide']['recommended_example']['name'], 'suspense-game.md')
             self.assertTrue(d_bad['revision_guide']['surgeries'])
 
+            for i in (1, 2):
+                (book / f'正文/C00{i}.md').write_text(f'# 第{i}章 前文\n\n' + good_body, encoding='utf-8')
             # 2) Adopt C003 unlocked -> milestone_hint suggests locking native samples
             (cand_dir / 'C003.md').write_text('# 第3章 对质\n\n' + good_body, encoding='utf-8')
             r_c3 = run_cli('-C', str(book), 'adopt', 'C003', '--from', '草稿/候选/C003.md', '--json')

@@ -35,6 +35,7 @@ from _wb.engine import cmd_status
 from _wb.metrics import cmd_check, cmd_stats
 from _wb.pack import cmd_pack
 from _wb.project import cmd_export, cmd_init
+from _wb.routes import INTENTS
 from _wb.split import cmd_split
 
 __all__ = [
@@ -128,7 +129,7 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
         parser_class=functools.partial(_JsonAwareParser, want_json=want_json),
     )
 
-    s_status = sub.add_parser('status', help='只读推算当前作品阶段、前置缺口、必读/禁读路由与唯一推荐下一步命令')
+    s_status = sub.add_parser('status', help='按任务查看作品阶段、前置缺口、必读材料和停止点')
     s_status.set_defaults(func=cmd_status, _allow_uninitialized=True)
     s_status.add_argument('--target', type=_chapter_index, default=None, help='可选指定评估目标章号（如 C004）')
     s_status.add_argument('--dir', '--chapters-dir', dest='dir', default=None, help='书内稿件目录（默认读 book.yaml 或 正文）')
@@ -143,6 +144,10 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
 
     s_pack = sub.add_parser('pack', help='编译写前上下文（严格单调 5 层 L0–L4 前缀 + 声线基准卡/L0 体检 + 逾期伏笔与悬空引用 Lint）')
     s_pack.set_defaults(func=cmd_pack)
+    for parser in (s_status, s_pack):
+        parser.add_argument('--cross-act', action='store_true', help='本次请求已明确授权跨幕，仍须完成前幕结算')
+        parser.add_argument('--intent', choices=INTENTS, default='write',
+                            help='续写准备 write、试读 draft、获准采用 adopt、诊断 review、排纲 plan、管理 library、结算 settle。只影响建议，不写正文')
     s_pack.add_argument('chapter', type=_chapter_index, help='目标章号（如 C037）')
     s_pack.add_argument('--act-start', type=_chapter_index, default=None, help='本幕起始章号（默认从大纲精确解析）')
     s_pack.add_argument('--outline', default=None, help='指定大纲相对路径（默认自动扫描 大纲/*.md）')
@@ -152,7 +157,7 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     s_pack.add_argument('--include-act-contract', action='store_true', help='显式保留幕初→幕末状态变更合同（默认仅在幕末 2 章放行，防早期写手剧透）')
     s_pack.add_argument('--budget-tokens', type=_positive_int, default=None, help='可选总 token 预算上限（按字符估算，超限从幕首逐章渐进降级）')
     s_pack.add_argument('--no-prose', action='store_true', help='仅输出结构切片包与正文路径清单（永不截断 stdout）')
-    s_pack.add_argument('--delta', action='store_true', help='增量装包：对照前包折叠未变 L0/L1/L3 节与已读早章 L2，仅完整保留紧前 1 章（首章或跨幕自动回退全量）')
+    s_pack.add_argument('--delta', action='store_true', help='确认同一写手已读上包且上下文仍在，折叠未变材料。新会话、换人、审改后请省略此项。回写及跨幕自动全量')
     s_pack.add_argument('--against', default=None, help='配合 --delta：显式指定对照的上一版 pack 相对路径（默认自动查 草稿/pack_Cprev.md）')
     s_pack.add_argument('--out', default=None, help='将完整装包无损写入 草稿/ 下暂存文件，再由 read_file 读取（防终端截断）')
     s_pack.add_argument('--json', action='store_true', help='输出结构化 JSON')

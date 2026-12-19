@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from .routes import DOC_REGISTRY, resolve_writing_routing
+
 # Active book.yaml schema keys consumed by the CLI (10 orthogonal keys, zero zombie config)
 BOOK_CONFIG_KEYS = (
     'title',
@@ -376,16 +378,6 @@ def expects_warm_heat(rhythm_mode: str = 'fast', genre: str = '', register: str 
     return rm == 'fast' and norm_reg not in ('translated', 'archaic')
 
 
-# Lightweight static registries & pure deterministic routing helpers (zero I/O, Level-0 DAG)
-DOC_REGISTRY: dict[str, dict[str, object]] = {
-    'base': {'path': 'references/base.md', 'role': 'writer', 'budget': 3400},
-    'opening': {'path': 'references/opening.md', 'role': 'writer', 'budget': 4600},
-    'plan': {'path': 'references/plan.md', 'role': 'planner', 'budget': 7200},
-    'edit': {'path': 'references/edit.md', 'role': 'editor', 'budget': 4600},
-    'production': {'path': 'references/production.md', 'role': 'ops', 'budget': 4000},
-    'dispatch': {'path': 'references/dispatch.md', 'role': 'ops', 'budget': 2600},
-}
-
 EXAMPLE_CATALOG: tuple[dict[str, object], ...] = (
     {
         'name': 'suspense-game.md',
@@ -444,51 +436,16 @@ CODE_SURGERY_MAP: dict[str, str] = {
 }
 
 
-def resolve_writing_routing(stage: str, *, substage: str = '') -> dict[str, object]:
-    """Return deterministic role, required docs, and physical isolation boundaries for a stage."""
-    st = (stage or 'serial').strip().lower()
-    sub = (substage or '').strip().lower()
-    if st == 'seed':
-        return {
-            'role': 'planner',
-            'required_docs': [DOC_REGISTRY['plan']['path'], DOC_REGISTRY['production']['path']],
-            'forbidden_docs': [DOC_REGISTRY['edit']['path'], 'references/examples/'],
-        }
-    if st == 'debut' and sub == 'lock_pending':
-        return {
-            'role': 'ops',
-            'required_docs': [DOC_REGISTRY['production']['path'], DOC_REGISTRY['opening']['path']],
-            'forbidden_docs': [],
-        }
-    if st == 'debut':
-        return {
-            'role': 'writer',
-            'required_docs': [DOC_REGISTRY['base']['path'], DOC_REGISTRY['opening']['path']],
-            'forbidden_docs': [DOC_REGISTRY['edit']['path'], 'references/examples/'],
-        }
-    if st == 'act_end':
-        return {
-            'role': 'ops',
-            'required_docs': [DOC_REGISTRY['production']['path']],
-            'forbidden_docs': [],
-        }
-    return {
-        'role': 'writer',
-        'required_docs': [DOC_REGISTRY['base']['path']],
-        'forbidden_docs': [DOC_REGISTRY['edit']['path'], 'references/examples/'],
-    }
-
-
-def select_cross_genre_example(genre: str = '', carrier: str = 'mobile') -> dict[str, object]:
-    """Select one cross-genre editing example matching carrier when available, excluding same-genre tracks."""
+def select_cross_genre_example(genre: str = '', carrier: str = 'mobile') -> dict[str, object] | None:
+    """Suggest at most one example only when the genre can be distinguished."""
     g = (genre or '').strip()
     target_carrier = resolve_carrier_tier(carrier, genre=g)
     candidates = [
         ex for ex in EXAMPLE_CATALOG
         if not (g and any(tag in g for tag in ex['genres']))  # type: ignore[operator]
     ]
-    if not candidates:
-        candidates = list(EXAMPLE_CATALOG)
+    if not candidates or len(candidates) == len(EXAMPLE_CATALOG):
+        return None
     preferred = [ex for ex in candidates if ex['carrier'] == target_carrier]
     if not preferred and target_carrier == 'wide':
         preferred = [ex for ex in candidates if ex['carrier'] == 'standard']
@@ -507,7 +464,7 @@ def build_revision_guide(
     genre: str = '',
     carrier: str = 'mobile',
 ) -> dict[str, object]:
-    """Build a deterministic Track-1 revision guide with code surgeries and a cross-genre example."""
+    """Keep mechanical fixes local and reserve optional examples for prose revisions."""
     fallback_actions = {
         'heading_mismatch': '修正首行章题格式为「# 第N章 章题」',
         'empty': '补全本章有效正文内容后再采用',
@@ -524,10 +481,18 @@ def build_revision_guide(
         seen.add(code)
         action = CODE_SURGERY_MAP.get(code) or fallback_actions.get(code) or str(blk.get('message') or '按行号定位修正硬伤')
         surgeries.append({'code': code, 'action': action})
+    needs_editor = any(b.get('track') in ('hygiene', 'flavor') for b in blockers) or bool(seen & CODE_SURGERY_MAP.keys())
+    needs_example = bool(seen & {
+        'first_order_cliche', 'ai_tone_density', 'second_order_density', 'symmetric_cliche',
+        'colloq_dehydration', 'low_dialogue_share', 'cliche_cross_repeat',
+    })
+    example = select_cross_genre_example(genre, carrier) if needs_example else None
     return {
-        'role': 'editor',
-        'required_docs': [str(DOC_REGISTRY['edit']['path']), '设定/风味契约.md'],
-        'recommended_example': select_cross_genre_example(genre, carrier),
+        'role': 'editor' if needs_editor else 'ops',
+        'required_docs': [str(DOC_REGISTRY['edit']['path']), '设定/风味契约.md'] if needs_editor else [],
+        'recommended_example': example,
+        'example_note': '题材未识别或没有合格的异题材样章，跳过对照。' if needs_example and not example else '',
         'surgeries': surgeries,
-        'rule': '每章仅定点修一轮后复跑 adopt；下章写前重读 L0 风味契约与原生样段重置声线',
+        'rule': ('定点修一轮后复检，获准定稿才采用。下章写前重读 L0 风味契约与原生样段。'
+                 if needs_editor else '按定位修正机械错误后复检，获准定稿才采用。'),
     }

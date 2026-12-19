@@ -97,6 +97,9 @@ _CAST_TYPO_NON_NAMES = frozenset({
 })
 _CAST_TYPO_LEFT_CTX = frozenset('，。！？；：、“”「」『』（）()—… \t\n与和跟对向被把给将让从到是见望看盯找问叫喊骂冲了着后而但却可便就才刚又也再正仍已只连替帮')
 _CAST_TYPO_RIGHT_CTX = frozenset('，。！？；：、“”「」『』（）()—… \t\n的便就却又也还都只刚一说问笑看盯望走冲站坐抬低转摇点伸拔握抓推拉抱拍打挥拿摸皱冷沉淡轻怒开喊叫骂哭愣僵顿脸眼手心头身')
+_CAST_TYPO_CN_NUMS = frozenset('零〇一二两三四五六七八九十百千万半几')
+_CAST_TYPO_MEASURE_UNITS = frozenset('贯文两石斗升斤尺尺寸丈里亩步年岁日月天个位名张页条匹头辆')
+_CAST_TYPO_CURRENCY_VERBS = frozenset('罚花付掏凑挣赔抵值赏欠借收交铜碎银纹')
 _DIVIDER_KIND_LABELS = {
     'stars': '星号(***)',
     'dashes': '短横线(---)',
@@ -527,11 +530,18 @@ def inspect_cast_name_typos(
                 cand = m.group(0)
                 if cand in known_set or cand in _CAST_TYPO_NON_NAMES:
                     continue
+                left_ch = clean_ln[m.start() - 1] if m.start() > 0 else '\n'
+                right_ch = clean_ln[m.end()] if m.end() < ln_len else '\n'
+                # Skip currency / measure quantities such as "罚钱二十贯" vs "钱二狗"
+                if (
+                    cand[0] in '钱银铜米粮'
+                    and all(ch in _CAST_TYPO_CN_NUMS for ch in cand[1:])
+                    and (right_ch in _CAST_TYPO_MEASURE_UNITS or left_ch in _CAST_TYPO_CURRENCY_VERBS)
+                ):
+                    continue
                 if len(name) == 2:
                     if cand[0] not in _COMMON_SURNAME_CHARS:
                         continue
-                    left_ch = clean_ln[m.start() - 1] if m.start() > 0 else '\n'
-                    right_ch = clean_ln[m.end()] if m.end() < ln_len else '\n'
                     if left_ch not in _CAST_TYPO_LEFT_CTX or right_ch not in _CAST_TYPO_RIGHT_CTX:
                         continue
                     if cand[1] in '的了着过在是和与不没也又都就还很太更最只这那他她它我你':

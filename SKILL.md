@@ -1,50 +1,44 @@
 ---
 name: fanqie-workbench
 description: >-
-  中文长篇网文创作、审改与连载系统。用于脑洞、简介、拆书排纲、锻造风味契约、首章与前两万字、连载续写、旧稿接管、去 AI 腔与导出。以通用底盘、载体与风味解耦及百章清熵为骨架，不用于公文、论文、技术文档或单提外部量化文风指纹。
+  中文网络小说构思、试写、审改与长篇连载。用于脑洞、书名简介、拆书排纲、锻造单书风味、首章与黄金三章、前两万字、贴文续写、跨幕交接、去 AI 腔、掉追读复盘、旧稿接管和导出。不用于公文、论文、技术文档或单独提取外部作者量化指纹。
 license: MIT
-compatibility: "Optional deterministic CLI (scripts/workbench.py) requires Python 3.10+ stdlib only; status/check/stats/pack are read-only on prose; no network."
+compatibility: "Optional offline CLI, Python 3.10+ standard library."
 metadata:
   author: 番茄工作台
-  version: "7.2.0"
+  version: "8.0.0"
 ---
 
 # 番茄工作台
 
-## 一、裁决序与最小加载
+先确定作者要的交付物、截止位置和可操作范围。区分贴文、试读、在库工作和正式采用。能直接创作就直接交文，缺少关键事实只暂停受影响部分。下面选最贴近当前动作的一行，按页内条件增读。复合任务按依赖逐步切换。
 
-**裁决序**：不可逆底线 > 已采用正文事实 > 本书《风味契约》与 `L0` 原生样段 > 构盘设定与默认策略。
+## 任务入口
 
-| 用户请求 | 建档 | 最小加载入口 |
+<!-- routes -->
+| 请求 | 从这里读起 | 交付边界 |
 |---|---|---|
-| 脑洞 / 简介 / 拆书 / 排纲 | 按需 | 构盘态：读 [构盘与风味锻造](references/plan.md)，定首章加读开篇，建档加读 [作品管理](references/production.md) |
-| 首章起笔 / 第一段 / 试写 | 零建档 | 写手态：读 [写作基座](references/base.md) + [开头与前两万字](references/opening.md)；先锚定风味 |
-| 贴文续段 / 普通续章 | 按需 | 写手态：读 [写作基座](references/base.md) + 当章 `pack`；前两万字加读 [开头与前两万字](references/opening.md) |
-| 正式起新书（至首幕） | 建档 | 建档并锻造 `设定/风味契约.md` -> `base`+`opening`+`pack` -> `adopt` 定三章 -> 锁样交棒转 `serial` |
-| 去 AI 腔 / 救稿 / 精修 | 按需 | 审改态：读 [审改手术](references/edit.md)，救稿加读 [开头与前两万字](references/opening.md)；未授权只交诊断 |
-| 掉追读 / 旧稿接管 / 导出 | 已有库 | 掉追读先审改，改纲回构盘；接管、统计与导出读 [作品管理](references/production.md)，无工具不虚称 |
+| 脑洞、书名简介、拆书 | [premise](references/methods/premise.md) | 只交所求部分，拆书分开证据和推断 |
+| 定单书风味 | [flavor](references/methods/flavor.md) | 交契约或方向，未选方案不入正文 |
+| 排纲、推卷幕、伏笔 | [structure](references/methods/structure.md) | 止于指定层级，缺场面再选一法 |
+| 设计单场戏 | [scene](references/methods/scene.md) | 只给本场选择和撤出点 |
+| 首段、首章试写 | [prose](references/methods/prose.md) + [opening](references/methods/opening.md) | 按范围交文，零建档 |
+| 贴文续段 | [prose](references/methods/prose.md) | 接给定末尾，只交续段 |
+| 正式立项、三章交接 | [start](references/flows/start.md) | 按约定逐章推进，三章锁样建账 |
+| 在库续写、试读、收幕 | [serial](references/flows/serial.md) | 比较止于候选，采用后记账，跨幕须授权 |
+| 只诊断、去 AI 腔定位 | [surgery](references/methods/surgery.md) | 只交证据、首要问题和保留项 |
+| 精修、合章、回写、掉追读 | [revision](references/flows/revision.md) | 按授权交改稿或复盘，保留改动证据 |
+| 接管、统计、导出 | [library](references/flows/library.md) | 只做指定操作，接管后不自行续写 |
+| 多路、批量、断点恢复 | [collaboration](references/flows/collaboration.md) | 合并候选和证据，只留一条采用线 |
+<!-- /routes -->
 
-**三轴解耦与隔离铁律**：
-- **母机与风味分离**：[写作基座](references/base.md) 保持题材中立；目光、温度抓手与破味词写入 `设定/风味契约.md`，段长归 `book.yaml` 的 `carrier`，不让未选方向挤进写作。
-- **写前物理隔离**：主笔不读审改手册、样章库、远期谜底与旧卷正文；单会话触发轨 1 审改后，下章须重读 `L0` 风味契约与样段重置声线。
-- **跨态与并发**：写手可自补本世界毛边，涉因果缺口回构盘改账并重装 `pack`；多路并发读 [并发与交接](references/dispatch.md)。
+## 每次切换都要守住的边界
 
-## 二、唯一主干与双轨裁决
+- **授权**：原件和参考稿只读。候选不记账，诊断不擅改。正文不留工程章号、标记、写法说明和自检。重写或改超 30% 先备旧版，长程调整先归档。已发章禁合拆改号，锁稿段不动。未发重排同步更新引用和状态。
+- **事实**：采用正文为准，作者新决定按生效点执行，账与卡追溯出处，轻纲只表计划。涉及追溯先评估下游影响。区分人物亲见、转述与猜测，遵守当章揭示上限。
+- **表达**：明确要求、本书风味契约与原生样段优先。段落看载体，兑现看节奏，措辞看语域。缺契约先从给定材料定目光和体温，必要时构盘只提取匹配的风味提示。主笔不看整表、审改反例、样章和未来底牌。
+- **写作**：在库主笔读 prose 和当章包，前两万字加 opening 对应节。新会话、换人、审改切回或上文不确定时重装全包。五问过稿后按范围交候选。机械错误先修，轨一问题定点修一轮复检，轨二默认只提示。只有作者授权且实际采用后才能按该版记账。
 
-统一 CLI：`python3 <技能目录>/scripts/workbench.py -C <作品目录> <子命令>`（Windows 用 `uv run python` 或 `py -3`；作品放技能外；支持 `--json`）。
+## 工具可用时
 
-1. **连载主干**：有书库先 `status` 定阶段与必读/禁读 -> `init --stage seed` 填实 `book.yaml` 与 `设定/风味契约.md` -> `pack Cxxx --out 草稿/pack_Cxxx.md --delta` -> 过 5 项快核 -> `adopt Cxxx --from 草稿/...`（过轨 1、扫破味并落盘；无库跑 `check Cxxx --hygiene --dir 草稿/候选`）-> 记账。
-2. **双轨裁决与一轮止损**：机械硬伤当场修；**仅轨 1 卫生码（`[卫生/...]`）强制修一轮复检**（硬破味加 `--strict-flavor` 阻断，`语境复核词`仅提示）；**轨 2 生命力、漂移与熵值默认非阻断，入扫尾或幕末复盘**，防修僵。
-3. **双速记账与清熵**：资源与伏笔幕内刷热态；幕末跑 `check <章区> --brief --seams --hygiene` -> 结算总账快照、清微尘态并归档退场人物 -> 授权跨幕才排下幕轻纲，见 [作品管理](references/production.md)。
-
-## 三、四条不可逆底线
-
-1. **原件只读**：生肉 TXT 与参考稿绝不修改。
-2. **正文纯净**：禁留粗斜体、反引号、写法说明、工程章号 `Cxxx` 或自检注释。
-3. **改前留版**：重写或改超 30% 备至 `正文/旧版/`，长程重构备至 `记忆/归档/`，禁正则盲替。
-4. **已发不可逆**：`published_chapter` 以内禁合拆改号，锁稿段不动；未发合章须同步重映射大纲与状态账。
-
-## 四、工具与审改样本
-
-- **确定性工具箱**：[scripts/workbench.py](scripts/workbench.py)（`status` / `init` / `pack` / `stats` / `check` / `adopt` / `split` / `export`）
-- **异题材审改对照**（仅审改态抽 1 篇异题材，禁同题材，只借方法）：[证据反转](references/examples/suspense-game.md)｜[职业错位](references/examples/wild-comedy.md)｜[旧物载情](references/examples/epic-spark.md)｜[利益转向](references/examples/history-intrigue.md)｜[冷峻推演](references/examples/cool-mystery.md)
+作品放在技能外。用 `python -B <技能目录>/scripts/workbench.py -C <作品目录> <命令> --json`。依赖书况时先 `status --intent <意图>`，再读当前动作与缺口。`draft` 试读、`write` 续写准备、`adopt` 已获准定稿、`plan` 排纲、`review` 诊断、`settle` 结算、`library` 管理。命令建议不授予写入权。无工具按贴文处理，说明未核实项，不声称已保存或检查。
