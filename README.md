@@ -1,6 +1,6 @@
 # 番茄工作台（Fanqie Workbench）
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.txt)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib%20only-3776AB.svg)](scripts/workbench.py)
 [![Skill V8.1 Pro](https://img.shields.io/badge/Skill-V8.1%20Pro-orange.svg)](SKILL.md)
 [![Zero Network](https://img.shields.io/badge/Dependencies-Zero%20Network-2ea44f.svg)](scripts/_wb/engine.py)
@@ -125,7 +125,8 @@ fanqie-workbench/
 ├── SKILL.md                  # Agent 入口总控：交付边界、任务路由短表、授权/事实/表达三守则
 ├── DESIGN.md                 # 维护者架构说明：执行链路、经验迁移表、兼容契约与评测方法
 ├── README.md                 # GitHub 项目主页与使用指引（即本文件）
-├── LICENSE.txt               # MIT 开源协议与声明
+├── LICENSE                   # MITNC-1.0 源代码可用协议
+├── NOTICE.md                 # 内容与引用来源说明
 ├── agents/openai.yaml        # 跨宿主技能元数据
 ├── assets/
 │   ├── icon.svg              # 技能图标
@@ -146,7 +147,7 @@ fanqie-workbench/
 
 ---
 
-## 测试与协议
+## 测试与许可
 
 运行入口路由一致性检查与全量单元测试（纯 Python 标准库，无任何外部依赖）：
 
@@ -155,4 +156,4 @@ python3 -B scripts/sync_entry.py --check
 python3 -B -W error::SyntaxWarning -m unittest discover -s tests -v
 ```
 
-本项目基于 [MIT License](LICENSE.txt) 开源。
+本项目自 2026-12-20 起按 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE) 提供。该许可证属于 **source-available（源代码可用）** 许可证，而非 OSI 认可的开源许可证；此前已发布的版本仍按其发布时随附的许可证提供。相关内容与引用来源见 [NOTICE.md](NOTICE.md)。

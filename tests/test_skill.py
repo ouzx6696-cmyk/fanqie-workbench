@@ -58,7 +58,7 @@ class SkillContractTest(unittest.TestCase):
         entry = (ROOT / 'SKILL.md').read_text('utf8')
         top, meta, body = _parse_frontmatter(entry)
         self.assertEqual(top['name'], 'fanqie-workbench')
-        self.assertEqual(top['license'], 'MIT')
+        self.assertEqual(top['license'], 'LicenseRef-MITNC-1.0')
         self.assertIn('不用于', top['description'])
         self.assertEqual(meta['version'], workbench.VERSION)
         self.assertEqual(entry_table(), body.split('<!-- routes -->')[1].split('<!-- /routes -->')[0].strip())

@@ -2,7 +2,7 @@
 name: fanqie-workbench
 description: >-
   中文网络小说构思、试写、审改与长篇连载。用于脑洞、书名简介、拆书排纲、锻造单书风味、首章与黄金三章、前两万字、贴文续写、跨幕交接、去 AI 腔、掉追读复盘、旧稿接管和导出。不用于公文、论文、技术文档或单独提取外部作者量化指纹。
-license: MIT
+license: LicenseRef-MITNC-1.0
 compatibility: "Optional offline CLI, Python 3.10+ standard library."
 metadata:
   author: 番茄工作台
