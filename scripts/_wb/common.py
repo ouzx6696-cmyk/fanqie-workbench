@@ -371,6 +371,14 @@ def short_ranges(nums) -> str:
     return '、'.join(range_list(nums))
 
 
+def chapter_number_from_stem(stem: str) -> int | None:
+    stem = normalize_digits(stem)
+    if _DATE_OR_DECIMAL_STEM_RE.match(stem) or _BACKUP_STEM_RE.search(stem):
+        return None
+    m = CHAPTER.fullmatch(stem)
+    return parse_cn_int(m[1] or m[2] or m[3] or m[4]) if m else None
+
+
 def scan_chapters(
     book: Path,
     directory: str,
@@ -405,12 +413,7 @@ def scan_chapters(
                 continue
             p = Path(entry.path)
 
-        stem = normalize_digits(name[:dot])
-        if _DATE_OR_DECIMAL_STEM_RE.match(stem) or _BACKUP_STEM_RE.search(stem):
-            ignored.append(name)
-            continue
-        m = CHAPTER.fullmatch(stem)
-        n = parse_cn_int(m[1] or m[2] or m[3] or m[4]) if m else None
+        n = chapter_number_from_stem(name[:dot])
         if n is None:
             ignored.append(name)
             continue

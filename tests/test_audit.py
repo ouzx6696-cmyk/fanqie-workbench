@@ -561,5 +561,101 @@ class AuditAndMetricsTest(unittest.TestCase):
         self.assertIn('火塘夜谈', brief)
 
 
+    def test_title_audit_is_opt_in(self):
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from _wb.engine import WorkbenchEngine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp)
+            (book / '正文').mkdir()
+            for n in (1, 2):
+                (book / f'正文/C{n:03}.md').write_text(f'# 第{n}章 旧账\n\n门关了。\n', encoding='utf-8')
+            output = StringIO()
+            with patch('_wb.metrics._read_title_fast') as reader, patch('_wb.metrics._audit_chapter_titles') as audit, redirect_stdout(output):
+                self.assertEqual(WorkbenchEngine(book).check('C001', as_json=True), 0)
+                reader.assert_not_called()
+                audit.assert_not_called()
+            summary = json.loads(output.getvalue())['summary']
+            self.assertNotIn('duplicate_titles', summary)
+            self.assertNotIn('similar_titles', summary)
+
+    def test_title_ref_filename_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '本卷'
+            (book / '正文').mkdir(parents=True)
+            (book / '正文/C001.md').write_text('# 第1章 旧账\n\n门关了。\n', encoding='utf-8')
+            ref = Path(tmp) / '前卷'
+            ref.mkdir()
+            names = ['C001 旧账.md', '002.txt', '第一卷 第3章 旧账.txt', '第4章 旧账 备份.txt', 'C００５.md']
+            for n, name in enumerate(names, 1):
+                (ref / name).write_text(f'# 第{n}章 旧账\n\n旧事。\n', encoding='utf-8')
+            result = run_cli('-C', str(book), 'check', '--title-ref', str(ref), '--json')
+            self.assertEqual(result.returncode, 0, result.stdout)
+            group = json.loads(result.stdout)['summary']['duplicate_titles'][0]
+            self.assertEqual([c['chapter'] for c in group['chapters'] if not c['in_target']], [1, 2, 3, 5])
+
+    def test_title_ref_restarted_numbering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp)
+            (book / '正文').mkdir()
+            (book / '正文/C001.md').write_text('# 第1章 旧账\n\n门关了。\n', encoding='utf-8')
+            ref = book / '合集.txt'
+            text = '第一章 远山\n第二卷\n第一章旧账\n'
+            ref.write_text(text, encoding='utf-8-sig')
+            result = run_cli('-C', str(book), 'check', '--title-ref', str(ref), str(ref), '--json')
+            self.assertEqual(result.returncode, 0, result.stdout)
+            group = json.loads(result.stdout)['summary']['duplicate_titles'][0]
+            self.assertEqual([c['source'] for c in group['chapters']], ['C001', '合集/C001@L3'])
+            self.assertEqual(ref.read_text(encoding='utf-8-sig'), text)
+
+    def test_cross_volume_title_audit_and_title_ref(self):
+        from _wb.engine import WorkbenchEngine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            book = tmp_path / '跨卷章题测试'
+            (book / '正文').mkdir(parents=True)
+            (book / '正文/C001.md').write_text('# 第1章 自证违约\n\n他把纸页压平在桌上。\n', encoding='utf-8')
+            (book / '正文/C002.md').write_text('# 第2章 窗台上的白纸\n\n清晨的风吹过旧窗。\n', encoding='utf-8')
+            (book / '正文/C003.md').write_text('# 第3章 第四层骑缝封条\n\n棉线在灯下发暗。\n', encoding='utf-8')
+            (book / '正文/C004.md').write_text('# 第4章 自证违约！\n\n倒计时停在了最后三分钟。\n', encoding='utf-8')
+
+            r1 = run_cli('-C', str(book), 'check', 'C003-C004', '--titles', '--brief', '--json')
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            d1 = json.loads(r1.stdout)
+            dups1 = d1['summary']['duplicate_titles']
+            self.assertEqual(len(dups1), 1)
+            self.assertEqual(dups1[0]['norm_title'], '自证违约')
+            self.assertEqual([c['cid'] for c in dups1[0]['chapters']], ['C001', 'C004'])
+            c4_hints = d1['chapters'][0]['hints']
+            self.assertTrue(any(h['type'] == 'title_duplicate' for h in c4_hints))
+
+            ext_dir = tmp_path / '第二卷分章'
+            ext_dir.mkdir()
+            (ext_dir / '第129章 蓝布副册.txt').write_text('第129章 蓝布副册\n\n旧册子放在桌上。\n', encoding='utf-8')
+            ext_txt = tmp_path / '第三卷合集.txt'
+            ext_txt.write_text('第205章 四层骑缝\n\n封条还没干。\n\n第265章 窗台上的白纸\n\n风声停了。\n', encoding='utf-8')
+
+            r2 = run_cli(
+                '-C', str(book), 'check', 'C002-C003',
+                '--titles', '--title-ref', str(ext_dir), str(ext_txt), '--json',
+            )
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            d2 = json.loads(r2.stdout)
+            dup_norms = {g['norm_title'] for g in d2['summary']['duplicate_titles']}
+            self.assertIn('窗台上的白纸', dup_norms)
+            sim_msgs = [s['message'] for s in d2['summary']['similar_titles']]
+            self.assertTrue(any('四层骑缝' in msg and '第四层骑缝封条' in msg for msg in sim_msgs), sim_msgs)
+
+            rc_eng = WorkbenchEngine(book).check('C003-C004', titles=True, title_refs=[str(ext_txt)], as_json=True)
+            self.assertEqual(rc_eng, 0)
+
+            r_miss = run_cli('-C', str(book), 'check', '--title-ref', str(tmp_path / '不存在的卷'), '--json')
+            self.assertEqual(r_miss.returncode, 2)
+            self.assertEqual(json.loads(r_miss.stdout)['error']['code'], 'title_ref_not_found')
+
+
 if __name__ == '__main__':
     unittest.main()

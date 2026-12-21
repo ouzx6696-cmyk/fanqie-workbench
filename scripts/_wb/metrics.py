@@ -12,6 +12,7 @@ from .audit import calc_para_cv, inspect_cast_name_typos, inspect_chapter, inspe
 from .common import (
     SCHEMA_VERSION,
     WorkbenchError,
+    chapter_number_from_stem,
     cid,
     count_han_and_fanqie,
     extract_h2_section,
@@ -20,6 +21,7 @@ from .common import (
     is_default_chapters_dir,
     load_book_config,
     parse_chapter_words_band,
+    parse_cn_int,
     parse_ignore_names,
     range_list,
     read,
@@ -468,6 +470,192 @@ def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[s
     return hints
 
 
+
+_TITLE_NORM_RE = re.compile(r'[\s，。、：:；;！？!?\-—·《》“”\"\'（）()【】\[\]]+')
+_TITLE_FILE_NUM_RE = re.compile(r'^(?:\d+\s+)?第\s*(\d+|[一二三四五六七八九十百千万零〇两]+)\s*章[\s：:．.、_-]*(.+)$')
+_TITLE_HEADING_RE = re.compile(r'^(?:#+\s*)?第\s*(\d+|[一二三四五六七八九十百千万零〇两]+)\s*章(?![程节宗案法礼规的了着过])[\s：:．.、_-]*(.+)$')
+
+
+def _norm_title(title: str) -> str:
+    return _TITLE_NORM_RE.sub('', (title or '').strip())
+
+
+def _read_title_fast(path: Path, expected_n: int | None = None) -> str:
+    try:
+        with path.open('rb') as fb:
+            raw = fb.read(2048)
+        if raw.startswith(b'\xef\xbb\xbf'):
+            raw = raw[3:]
+        head = raw.decode('utf-8', errors='ignore').replace('\r\n', '\n').replace('\r', '\n')
+        head = '\n'.join(head.splitlines()[:16])
+    except OSError:
+        head = ''
+    title, _, _ = split_title(head, expected_n=expected_n)
+    if title:
+        return title.strip()
+    m_fn = _TITLE_FILE_NUM_RE.match(path.stem.strip())
+    if m_fn:
+        return m_fn.group(2).strip()
+    return ''
+
+
+def _scan_title_ref_entries(book: Path, ref_raw: str) -> list[dict[str, Any]]:
+    raw_path = Path(ref_raw).expanduser()
+    if raw_path.is_absolute():
+        target = raw_path.resolve()
+    else:
+        cand_book = (book / raw_path).resolve()
+        cand_cwd = raw_path.resolve()
+        target = cand_book if cand_book.exists() else cand_cwd
+    if not target.exists():
+        raise WorkbenchError(f'章题参照路径不存在：{ref_raw}', code='title_ref_not_found', exit_code=2)
+
+    out: list[dict[str, Any]] = []
+    if target.is_dir():
+        dir_label = target.name
+        files = sorted(p for p in target.iterdir() if p.is_file() and p.suffix.lower() in ('.md', '.txt'))
+        for p in files:
+            n = chapter_number_from_stem(p.stem)
+            if not n:
+                continue
+            t = _read_title_fast(p, expected_n=n)
+            nm = _norm_title(t)
+            if not nm:
+                continue
+            out.append({
+                'chapter': n,
+                'cid': cid(n),
+                'title': t,
+                'norm': nm,
+                'source': f'{dir_label}/{cid(n)}',
+                'key': (str(p.resolve()), n),
+            })
+        out.sort(key=lambda x: x['chapter'])
+        return out
+
+    # Single merged volume TXT/MD file
+    file_label = target.stem
+    try:
+        text = target.read_text('utf-8-sig', errors='ignore')
+    except OSError as exc:
+        raise WorkbenchError(f'读取章题参照文件失败：{ref_raw}（{exc}）', code='title_ref_read_error', exit_code=2) from exc
+    resolved = str(target.resolve())
+    seen_numbers: set[int] = set()
+    for line_no, raw_ln in enumerate(text.splitlines(), 1):
+        s = raw_ln.strip()
+        if not s or len(s) > 80:
+            continue
+        m_h = _TITLE_HEADING_RE.match(s)
+        if not m_h:
+            continue
+        n = parse_cn_int(m_h.group(1))
+        if n is None or n <= 0:
+            continue
+        t = m_h.group(2).strip().strip('#').strip()
+        nm = _norm_title(t)
+        if not nm:
+            continue
+        # Preserve file identity for single chapters, distinguish restarted volumes by line.
+        repeated = n in seen_numbers
+        seen_numbers.add(n)
+        out.append({
+            'chapter': n,
+            'cid': cid(n),
+            'title': t,
+            'norm': nm,
+            'source': f'{file_label}/{cid(n)}' + (f'@L{line_no}' if repeated else ''),
+            'key': (resolved, -line_no if repeated else n),
+        })
+    return out
+
+
+def _audit_chapter_titles(
+    target_entries: list[dict[str, Any]],
+    extra_entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[int, list[dict[str, Any]]]]:
+    seen_keys: set[tuple[str, int]] = set()
+    pool: list[dict[str, Any]] = []
+    for item in target_entries:
+        seen_keys.add(item['key'])
+        pool.append({**item, 'in_target': True})
+    for item in extra_entries:
+        if item['key'] in seen_keys:
+            continue
+        seen_keys.add(item['key'])
+        pool.append({**item, 'in_target': False})
+
+    groups: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    for item in pool:
+        if item['norm']:
+            groups[item['norm']].append(item)
+
+    dup_groups: list[dict[str, Any]] = []
+    per_ch_hints: dict[int, list[dict[str, Any]]] = collections.defaultdict(list)
+    for nm, items in groups.items():
+        if len(items) < 2 or not any(x['in_target'] for x in items):
+            continue
+        items_sorted = sorted(items, key=lambda x: (x['chapter'], x['source']))
+        sources = {x['source'].split('/')[0] if '/' in x['source'] else '__local__' for x in items_sorted}
+        dup_groups.append({
+            'title': items_sorted[0]['title'],
+            'norm_title': nm,
+            'cross_source': len(sources) > 1 or any(not x['in_target'] for x in items_sorted),
+            'chapters': [
+                {
+                    'cid': x['cid'],
+                    'chapter': x['chapter'],
+                    'title': x['title'],
+                    'source': x['source'],
+                    'in_target': x['in_target'],
+                }
+                for x in items_sorted
+            ],
+        })
+        for x in items_sorted:
+            if not x['in_target']:
+                continue
+            others = [y['source'] for y in items_sorted if y['key'] != x['key']]
+            per_ch_hints[x['chapter']].append({
+                'line': 1,
+                'type': 'title_duplicate',
+                'title': x['title'],
+                'conflicts': others,
+                'message': f'章题「{x["title"]}」与 {"、".join(others)} 重复（跨卷/全书撞名）',
+            })
+    dup_groups.sort(key=lambda g: g['chapters'][0]['chapter'])
+
+    similar_pairs: list[dict[str, Any]] = []
+    han_entries = []
+    for x in pool:
+        han = _han_only(x['norm'])
+        if len(han) >= 3:
+            han_entries.append((x, han, set(han)))
+    for i, (a, ha, sa) in enumerate(han_entries):
+        # Targets precede all references in the deduplicated pool.
+        if not a['in_target']:
+            break
+        for j in range(i + 1, len(han_entries)):
+            b, hb, sb = han_entries[j]
+            if a['norm'] == b['norm']:
+                continue
+            ov = len(sa & sb)
+            jac = ov / (len(sa) + len(sb) - ov)
+            contained = ha in hb or hb in ha
+            if contained or (ov >= 3 and jac >= 0.65):
+                similar_pairs.append({
+                    'chapters': [
+                        {'cid': a['cid'], 'title': a['title'], 'source': a['source']},
+                        {'cid': b['cid'], 'title': b['title'], 'source': b['source']},
+                    ],
+                    'overlap': ov,
+                    'jaccard': round(jac, 2),
+                    'contained': contained,
+                    'message': f'{a["source"]}「{a["title"]}」与 {b["source"]}「{b["title"]}」高度撞词',
+                })
+    similar_pairs.sort(key=lambda x: (-int(x['contained']), -x['jaccard'], x['chapters'][0]['cid']))
+    return dup_groups, similar_pairs[:50], dict(per_ch_hints)
+
+
 def _parse_code_filter(args) -> set[str]:
     raw = getattr(args, 'codes', None) or ''
     tokens = {tok.strip() for tok in re.split(r'[、,，;\s]+', raw) if tok.strip()}
@@ -689,6 +877,8 @@ def cmd_check(book: Path, args) -> int:
     want_strict = bool(getattr(args, 'strict', False))
     want_strict_flavor = bool(getattr(args, 'strict_flavor', False))
     want_strict_single = bool(getattr(args, 'strict_single', False))
+    title_refs = getattr(args, 'title_ref', None) or []
+    want_titles = bool(getattr(args, 'titles', False)) or bool(title_refs)
     if want_strict_single and not want_hygiene:
         raise WorkbenchError('--strict-single 必须配合 --hygiene 使用', code='invalid_args', exit_code=2)
     if want_strict_flavor and not want_hygiene:
@@ -774,6 +964,51 @@ def cmd_check(book: Path, args) -> int:
         if want_seams:
             seam_records.append((n, rec))
 
+    duplicate_titles = []
+    similar_titles = []
+    if want_titles:
+        target_title_entries: list[dict[str, Any]] = []
+        extra_title_entries: list[dict[str, Any]] = []
+        for r in rows:
+            n_r = r['chapter']
+            p_r = entries[n_r][0]
+            t_r = (r.get('title') or '').strip()
+            if not t_r:
+                t_r = _read_title_fast(p_r, expected_n=n_r)
+            nm_r = _norm_title(t_r)
+            if nm_r:
+                target_title_entries.append({
+                    'chapter': n_r,
+                    'cid': r['cid'],
+                    'title': t_r,
+                    'norm': nm_r,
+                    'source': r['cid'],
+                    'key': (str(p_r.resolve()), n_r),
+                })
+        if not merge_dirs and args.chapters:
+            all_dir_map, _, _ = scan_chapters(book, directory, None, start_from_one=False, quiet_ignored=True)
+            for n_x, p_x in all_dir_map.items():
+                if n_x in entries:
+                    continue
+                t_x = _read_title_fast(p_x, expected_n=n_x)
+                nm_x = _norm_title(t_x)
+                if nm_x:
+                    extra_title_entries.append({
+                        'chapter': n_x,
+                        'cid': cid(n_x),
+                        'title': t_x,
+                        'norm': nm_x,
+                        'source': cid(n_x),
+                        'key': (str(p_x.resolve()), n_x),
+                    })
+        for ref_arg in title_refs:
+            extra_title_entries.extend(_scan_title_ref_entries(book, ref_arg))
+        duplicate_titles, similar_titles, title_dup_hints = _audit_chapter_titles(target_title_entries, extra_title_entries)
+        for r in rows:
+            t_hints = title_dup_hints.get(r['chapter'])
+            if t_hints:
+                r['hints'].extend(t_hints)
+
     if want_strict and want_hygiene and hygiene_flagged > 0:
         hard_found = True
     if want_strict_flavor and want_hygiene and flavor_hard_flagged > 0:
@@ -847,6 +1082,9 @@ def cmd_check(book: Path, args) -> int:
         }
         if library_health is not None:
             summary['library_health'] = library_health
+        if want_titles:
+            summary['duplicate_titles'] = duplicate_titles
+            summary['similar_titles'] = similar_titles
         if want_hygiene:
             summary['hygiene_flagged'] = hygiene_flagged
             summary['vitality_flagged'] = vitality_flagged
@@ -905,6 +1143,15 @@ def cmd_check(book: Path, args) -> int:
                 print(f'  - [{lbl}/{vh["code"]}] {vh["message"]}')
             for sh in r['hygiene'].get('strict_single_hits', []):
                 print(f'  - [终审单处/{sh["kind"]}] {sh["message"]}')
+    if duplicate_titles:
+        print(f'跨卷/全书重名章题（共 {len(duplicate_titles)} 组）：')
+        for dg in duplicate_titles:
+            locs = '、'.join(c['source'] for c in dg['chapters'])
+            print(f'  - 「{dg["title"]}」：{locs}')
+    if want_titles and similar_titles:
+        print(f'高度相似章题提示（共 {len(similar_titles)} 组）：')
+        for sg in similar_titles[:20]:
+            print(f'  - {sg["message"]}')
     if cross_cliches:
         desc = '；'.join(f'{c["term"]}（{"、".join(c["chapters"])}）' for c in cross_cliches)
         print(f'跨章套话复读预警：[生命力/cliche_cross_repeat] {desc}')

@@ -190,6 +190,8 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
             s.add_argument('--strict-single', action='store_true', help='必须配合 --hygiene：逐行列出单处一阶套话、纯 AI 腔与章中 *** 分隔符（不改变默认拦截门槛）')
             s.add_argument('--ignore-names', default=None, help='逗号分隔的允许姓名白名单（与 book.yaml ignore_names 合并）')
             s.add_argument('--merge-dirs', nargs='+', default=None, help='多幕并行合库前跨目录联合预检')
+            s.add_argument('--titles', action='store_true', help='专项审核卷内与跨卷章题重名及高度撞词（单卷范围会自动比对全书同库其余章）')
+            s.add_argument('--title-ref', nargs='+', default=None, metavar='目录或TXT', help='额外指定前卷分章目录或合集 TXT（只读），用于分卷分目录写作时的跨卷章题查重')
             s.add_argument('--json', action='store_true', help='输出结构化 JSON')
         elif name == 'export':
             s.add_argument('--out', default='导出/成稿.txt')

@@ -175,6 +175,8 @@ class WorkbenchEngine:
         strict_single: bool = False,
         ignore_names: str | None = None,
         merge_dirs: list[str] | None = None,
+        titles: bool = False,
+        title_refs: list[str] | None = None,
         as_json: bool = False,
     ) -> int:
         return cmd_check(
@@ -193,6 +195,8 @@ class WorkbenchEngine:
                 strict_single=strict_single,
                 ignore_names=ignore_names,
                 merge_dirs=merge_dirs,
+                titles=titles,
+                title_ref=title_refs,
                 json=as_json,
             ),
         )
