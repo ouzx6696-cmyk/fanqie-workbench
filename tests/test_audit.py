@@ -561,6 +561,55 @@ class AuditAndMetricsTest(unittest.TestCase):
         self.assertIn('火塘夜谈', brief)
 
 
+    def test_title_audit_is_opt_in(self):
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from _wb.engine import WorkbenchEngine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp)
+            (book / '正文').mkdir()
+            for n in (1, 2):
+                (book / f'正文/C{n:03}.md').write_text(f'# 第{n}章 旧账\n\n门关了。\n', encoding='utf-8')
+            output = StringIO()
+            with patch('_wb.metrics._read_title_fast') as reader, patch('_wb.metrics._audit_chapter_titles') as audit, redirect_stdout(output):
+                self.assertEqual(WorkbenchEngine(book).check('C001', as_json=True), 0)
+                reader.assert_not_called()
+                audit.assert_not_called()
+            summary = json.loads(output.getvalue())['summary']
+            self.assertNotIn('duplicate_titles', summary)
+            self.assertNotIn('similar_titles', summary)
+
+    def test_title_ref_filename_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / '本卷'
+            (book / '正文').mkdir(parents=True)
+            (book / '正文/C001.md').write_text('# 第1章 旧账\n\n门关了。\n', encoding='utf-8')
+            ref = Path(tmp) / '前卷'
+            ref.mkdir()
+            names = ['C001 旧账.md', '002.txt', '第一卷 第3章 旧账.txt', '第4章 旧账 备份.txt', 'C００５.md']
+            for n, name in enumerate(names, 1):
+                (ref / name).write_text(f'# 第{n}章 旧账\n\n旧事。\n', encoding='utf-8')
+            result = run_cli('-C', str(book), 'check', '--title-ref', str(ref), '--json')
+            self.assertEqual(result.returncode, 0, result.stdout)
+            group = json.loads(result.stdout)['summary']['duplicate_titles'][0]
+            self.assertEqual([c['chapter'] for c in group['chapters'] if not c['in_target']], [1, 2, 3, 5])
+
+    def test_title_ref_restarted_numbering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp)
+            (book / '正文').mkdir()
+            (book / '正文/C001.md').write_text('# 第1章 旧账\n\n门关了。\n', encoding='utf-8')
+            ref = book / '合集.txt'
+            text = '第一章 远山\n第二卷\n第一章旧账\n'
+            ref.write_text(text, encoding='utf-8-sig')
+            result = run_cli('-C', str(book), 'check', '--title-ref', str(ref), str(ref), '--json')
+            self.assertEqual(result.returncode, 0, result.stdout)
+            group = json.loads(result.stdout)['summary']['duplicate_titles'][0]
+            self.assertEqual([c['source'] for c in group['chapters']], ['C001', '合集/C001@L3'])
+            self.assertEqual(ref.read_text(encoding='utf-8-sig'), text)
+
     def test_cross_volume_title_audit_and_title_ref(self):
         from _wb.engine import WorkbenchEngine
 

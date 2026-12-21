@@ -12,6 +12,7 @@ from .audit import calc_para_cv, inspect_cast_name_typos, inspect_chapter, inspe
 from .common import (
     SCHEMA_VERSION,
     WorkbenchError,
+    chapter_number_from_stem,
     cid,
     count_han_and_fanqie,
     extract_h2_section,
@@ -472,9 +473,7 @@ def _detect_seam_hints(ordered: list[tuple[int, dict[str, Any]]]) -> list[dict[s
 
 _TITLE_NORM_RE = re.compile(r'[\s，。、：:；;！？!?\-—·《》“”\"\'（）()【】\[\]]+')
 _TITLE_FILE_NUM_RE = re.compile(r'^(?:\d+\s+)?第\s*(\d+|[一二三四五六七八九十百千万零〇两]+)\s*章[\s：:．.、_-]*(.+)$')
-_TITLE_CID_FILE_RE = re.compile(r'^C(\d+)$', re.I)
-_TITLE_HEADING_RE = re.compile(r'^(?:#+\s*)?第\s*(\d+|[一二三四五六七八九十百千万零〇两]+)\s*章[\s：:．.、_-]+(.+)$')
-_TITLE_NON_CH_RE = re.compile(r'(?:大纲|细纲|设定|人物|日志|说明|目录|状态|规划|风味|readme|notes?)', re.I)
+_TITLE_HEADING_RE = re.compile(r'^(?:#+\s*)?第\s*(\d+|[一二三四五六七八九十百千万零〇两]+)\s*章(?![程节宗案法礼规的了着过])[\s：:．.、_-]*(.+)$')
 
 
 def _norm_title(title: str) -> str:
@@ -516,19 +515,8 @@ def _scan_title_ref_entries(book: Path, ref_raw: str) -> list[dict[str, Any]]:
         dir_label = target.name
         files = sorted(p for p in target.iterdir() if p.is_file() and p.suffix.lower() in ('.md', '.txt'))
         for p in files:
-            stem = p.stem.strip()
-            m_c = _TITLE_CID_FILE_RE.match(stem)
-            m_f = _TITLE_FILE_NUM_RE.match(stem) if not m_c else None
-            if m_c:
-                n = int(m_c.group(1))
-            elif m_f:
-                parsed = parse_cn_int(m_f.group(1))
-                if parsed is None or parsed <= 0:
-                    continue
-                n = parsed
-            else:
-                if _TITLE_NON_CH_RE.search(stem):
-                    continue
+            n = chapter_number_from_stem(p.stem)
+            if not n:
                 continue
             t = _read_title_fast(p, expected_n=n)
             nm = _norm_title(t)
@@ -552,7 +540,8 @@ def _scan_title_ref_entries(book: Path, ref_raw: str) -> list[dict[str, Any]]:
     except OSError as exc:
         raise WorkbenchError(f'读取章题参照文件失败：{ref_raw}（{exc}）', code='title_ref_read_error', exit_code=2) from exc
     resolved = str(target.resolve())
-    for raw_ln in text.splitlines():
+    seen_numbers: set[int] = set()
+    for line_no, raw_ln in enumerate(text.splitlines(), 1):
         s = raw_ln.strip()
         if not s or len(s) > 80:
             continue
@@ -566,13 +555,16 @@ def _scan_title_ref_entries(book: Path, ref_raw: str) -> list[dict[str, Any]]:
         nm = _norm_title(t)
         if not nm:
             continue
+        # Preserve file identity for single chapters, distinguish restarted volumes by line.
+        repeated = n in seen_numbers
+        seen_numbers.add(n)
         out.append({
             'chapter': n,
             'cid': cid(n),
             'title': t,
             'norm': nm,
-            'source': f'{file_label}/{cid(n)}',
-            'key': (resolved, n),
+            'source': f'{file_label}/{cid(n)}' + (f'@L{line_no}' if repeated else ''),
+            'key': (resolved, -line_no if repeated else n),
         })
     return out
 
@@ -633,26 +625,23 @@ def _audit_chapter_titles(
     dup_groups.sort(key=lambda g: g['chapters'][0]['chapter'])
 
     similar_pairs: list[dict[str, Any]] = []
-    seen_pairs: set[tuple[tuple[str, int], tuple[str, int]]] = set()
-    han_entries = [(x, _han_only(x['norm'])) for x in pool if len(_han_only(x['norm'])) >= 3]
-    for i in range(len(han_entries)):
-        a, ha = han_entries[i]
-        sa = set(ha)
+    han_entries = []
+    for x in pool:
+        han = _han_only(x['norm'])
+        if len(han) >= 3:
+            han_entries.append((x, han, set(han)))
+    for i, (a, ha, sa) in enumerate(han_entries):
+        # Targets precede all references in the deduplicated pool.
+        if not a['in_target']:
+            break
         for j in range(i + 1, len(han_entries)):
-            b, hb = han_entries[j]
+            b, hb, sb = han_entries[j]
             if a['norm'] == b['norm']:
                 continue
-            if not (a['in_target'] or b['in_target']):
-                continue
-            pk = (a['key'], b['key']) if a['key'] <= b['key'] else (b['key'], a['key'])
-            if pk in seen_pairs:
-                continue
-            sb = set(hb)
             ov = len(sa & sb)
-            jac = ov / len(sa | sb) if (sa | sb) else 0.0
+            jac = ov / (len(sa) + len(sb) - ov)
             contained = ha in hb or hb in ha
             if contained or (ov >= 3 and jac >= 0.65):
-                seen_pairs.add(pk)
                 similar_pairs.append({
                     'chapters': [
                         {'cid': a['cid'], 'title': a['title'], 'source': a['source']},
@@ -975,44 +964,46 @@ def cmd_check(book: Path, args) -> int:
         if want_seams:
             seam_records.append((n, rec))
 
-    target_title_entries: list[dict[str, Any]] = []
-    extra_title_entries: list[dict[str, Any]] = []
-    for r in rows:
-        n_r = r['chapter']
-        p_r = entries[n_r][0]
-        t_r = (r.get('title') or '').strip()
-        if not t_r:
-            t_r = _read_title_fast(p_r, expected_n=n_r)
-        nm_r = _norm_title(t_r)
-        if nm_r:
-            target_title_entries.append({
-                'chapter': n_r,
-                'cid': r['cid'],
-                'title': t_r,
-                'norm': nm_r,
-                'source': r['cid'],
-                'key': (str(p_r.resolve()), n_r),
-            })
-    if not merge_dirs and args.chapters:
-        all_dir_map, _, _ = scan_chapters(book, directory, None, start_from_one=False, quiet_ignored=True)
-        for n_x, p_x in all_dir_map.items():
-            if n_x in entries:
-                continue
-            t_x = _read_title_fast(p_x, expected_n=n_x)
-            nm_x = _norm_title(t_x)
-            if nm_x:
-                extra_title_entries.append({
-                    'chapter': n_x,
-                    'cid': cid(n_x),
-                    'title': t_x,
-                    'norm': nm_x,
-                    'source': cid(n_x),
-                    'key': (str(p_x.resolve()), n_x),
-                })
-    for ref_arg in title_refs:
-        extra_title_entries.extend(_scan_title_ref_entries(book, ref_arg))
-    duplicate_titles, similar_titles, title_dup_hints = _audit_chapter_titles(target_title_entries, extra_title_entries)
+    duplicate_titles = []
+    similar_titles = []
     if want_titles:
+        target_title_entries: list[dict[str, Any]] = []
+        extra_title_entries: list[dict[str, Any]] = []
+        for r in rows:
+            n_r = r['chapter']
+            p_r = entries[n_r][0]
+            t_r = (r.get('title') or '').strip()
+            if not t_r:
+                t_r = _read_title_fast(p_r, expected_n=n_r)
+            nm_r = _norm_title(t_r)
+            if nm_r:
+                target_title_entries.append({
+                    'chapter': n_r,
+                    'cid': r['cid'],
+                    'title': t_r,
+                    'norm': nm_r,
+                    'source': r['cid'],
+                    'key': (str(p_r.resolve()), n_r),
+                })
+        if not merge_dirs and args.chapters:
+            all_dir_map, _, _ = scan_chapters(book, directory, None, start_from_one=False, quiet_ignored=True)
+            for n_x, p_x in all_dir_map.items():
+                if n_x in entries:
+                    continue
+                t_x = _read_title_fast(p_x, expected_n=n_x)
+                nm_x = _norm_title(t_x)
+                if nm_x:
+                    extra_title_entries.append({
+                        'chapter': n_x,
+                        'cid': cid(n_x),
+                        'title': t_x,
+                        'norm': nm_x,
+                        'source': cid(n_x),
+                        'key': (str(p_x.resolve()), n_x),
+                    })
+        for ref_arg in title_refs:
+            extra_title_entries.extend(_scan_title_ref_entries(book, ref_arg))
+        duplicate_titles, similar_titles, title_dup_hints = _audit_chapter_titles(target_title_entries, extra_title_entries)
         for r in rows:
             t_hints = title_dup_hints.get(r['chapter'])
             if t_hints:
@@ -1091,9 +1082,8 @@ def cmd_check(book: Path, args) -> int:
         }
         if library_health is not None:
             summary['library_health'] = library_health
-        if want_titles or duplicate_titles:
-            summary['duplicate_titles'] = duplicate_titles
         if want_titles:
+            summary['duplicate_titles'] = duplicate_titles
             summary['similar_titles'] = similar_titles
         if want_hygiene:
             summary['hygiene_flagged'] = hygiene_flagged
