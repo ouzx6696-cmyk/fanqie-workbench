@@ -1,4 +1,4 @@
-"""Hygiene rules, carrier/register scales, 16 diagnostic codes, and flavor contract matching."""
+"""Hygiene rules, carrier/register scales, 20 diagnostic codes, and flavor contract matching."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -94,6 +94,40 @@ HYGIENE_CODES = (
 VITALITY_CODES = (
     'para_thick', 'colloq_dehydration', 'semi_classical_hardening', 'low_dialogue_share',
     'dash_overuse', 'cliche_cross_repeat', 'excl_overuse', 'flavor_clash',
+    'telegraph_staccato', 'report_list_style', 'mech_swap_repeat', 'ledger_in_prose',
+)
+
+# Track 2 structural probes: telegraph staccato, report/list style, mechanical swaps, in-prose bookkeeping
+ONOMATOPOEIA_RE = re.compile(
+    r'^(?:[咔喀啪砰哐咣轰嗡咚当叮哧滋哒嗒咯吱刷唰哗呼咻嗖蹭嘭嚓]+(?:的一声)?[、，。！？\s]*)+$'
+)
+COUNT_BEAT_RE = re.compile(r'^(?:一秒|两秒|三秒|第一秒|第二秒|第三秒|一下|两下|三下)$')
+REPORT_SEQ_RE = re.compile(
+    r'(?:^|[。！？；\n])\s*(?:第[一二三四五六七八九十][，,、：:]|其[一二三四五][，,、：:]|'
+    r'(?:一是|二是|三是)[，,、：:]?|(?:首先|其次|再次)[，,、：:])'
+)
+REPORT_SUM_RE = re.compile(
+    r'综上所述|总而言之|简而言之|换言之|情况如下|疑点如下|结果如下|原因如下|分门别类|如下所列'
+)
+MECH_SWAP_GROUPS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ('一下X了', re.compile(r'一下[子]?[\u4e00-\u9fff]{1,3}(?:了|透|住|紧|沉|白|黑|静|冷|僵|暗|亮|湿|干|重)')),
+    ('顿了顿/沉默一瞬', re.compile(r'顿了顿|沉默了(?:一瞬|片刻|半晌|两秒|一秒)|僵了(?:一瞬|片刻|半拍)|停了(?:一瞬|片刻|半拍)')),
+    ('微微/轻轻一X', re.compile(r'(?:微微|轻轻|略微)一[\u4e00-\u9fff]')),
+    ('机械小动作口癖', re.compile(r'没吭声|没说话|摇了摇头|点了点头|皱了皱眉|叹了口气|眯了眯眼')),
+)
+INLINE_QUOTE_RE = re.compile(r'“[^”\n]*”|「[^」\n]*」|『[^』\n]*』|"[^"\n]*"|【[^】\n]*】')
+LEDGER_ACTION_RE = re.compile(
+    r'(?:拿出|掏出|摸出|翻开|翻出)[^。！？\n]{0,8}(?:小本[子]?|账本|笔记本)[^。！？\n]{0,12}(?:记|算|核|写)'
+    r'|(?:开始|认真|仔细|逐笔|一一)(?:记账|核账|算账|对账|记下|入账)'
+    r'|(?:在心里|心里|暗暗|默默)(?:算了|记了|核了|盘算了)(?:一笔|一下|一遍)?(?:账|明细|收支)'
+    r'|(?:盘点|清点|核对|算了算)(?:了一[下遍]|了)?(?:手里|手头|兜里|目前|现有|全部)?(?:的)?(?:现金|库存|物资|余额|账目|收支|明细|存货|余钱|存款)'
+    r'|(?:记下|记了|记进|记在|添了)[^。！？\n]{0,6}(?:一笔|账本|小本|明细)'
+)
+LEDGER_ACCOUNTING_RE = re.compile(
+    r'收支明细|账面余额|账目明细|库存清单|现金结余|今日净[入赚余]|净入[一二三四五六七八九十百千万0-9]|净赚[一二三四五六七八九十百千万0-9]'
+    r'|扣除[^。！？\n]{2,30}(?:还剩|剩下|结余|净剩|净入|净赚|余下)'
+    r'|加上[^。！？\n]{2,24}(?:结余|余额|共计|合计|一共还剩|总共还剩)'
+    r'|收入[^。！？\n]{1,20}支出|入账[^。！？\n]{1,20}(?:扣除|支出|花掉)'
 )
 
 CARRIER_THRESHOLDS = {

@@ -1,4 +1,4 @@
-"""Mechanical check, 16-code dual-track hygiene, rhythm & stockpile stats, seams, and title audit."""
+"""Mechanical check, 20-code dual-track hygiene, rhythm & stockpile stats, seams, and title audit."""
 from __future__ import annotations
 
 import collections
@@ -14,11 +14,13 @@ from .common import (
     scan_chapters, split_title,
 )
 from .rules import (
-    AI_NAME_RE, AI_TONE_RE, AUTHOR_NOTE_RE, CARRIER_THRESHOLDS, DASH_RE, EXCL_RE, FIRST_ORDER_RE,
-    FOURTH_WALL_RE, HAN_RUN, JIANGUO_PLACE_RE, LUCHEN_IDIOM_RE, PAIRED_DASH_RE, RESIDUE_PATTERNS,
-    SECOND_ORDER_RE, SECOND_ORDER_WEIGHTS, SEMI_CLASSICAL_RE, STRUCT_COLLOQ_RE,
-    SYMMETRIC_CLICHE_RE, inspect_flavor_clashes, load_flavor_contract, normalize_register,
-    resolve_carrier_tier, semi_classical_ceiling,
+    AI_NAME_RE, AI_TONE_RE, AUTHOR_NOTE_RE, CARRIER_THRESHOLDS, COUNT_BEAT_RE, DASH_RE, EXCL_RE,
+    FIRST_ORDER_RE, FOURTH_WALL_RE, HAN_RUN, INLINE_QUOTE_RE, JIANGUO_PLACE_RE,
+    LEDGER_ACCOUNTING_RE, LEDGER_ACTION_RE, LUCHEN_IDIOM_RE, MECH_SWAP_GROUPS, ONOMATOPOEIA_RE,
+    PAIRED_DASH_RE, REPORT_SEQ_RE, REPORT_SUM_RE, RESIDUE_PATTERNS, SECOND_ORDER_RE,
+    SECOND_ORDER_WEIGHTS, SEMI_CLASSICAL_RE, STRUCT_COLLOQ_RE, SYMMETRIC_CLICHE_RE,
+    inspect_flavor_clashes, load_flavor_contract, normalize_register, resolve_carrier_tier,
+    semi_classical_ceiling,
 )
 
 _TITLE_NORM_RE = re.compile(r'[\s，。、：:；;！？!?\-—·《》“”\"\'（）()【】\[\]]+')
@@ -54,6 +56,165 @@ def _chapter_word_bounds(raw: Any) -> tuple[int, int] | None:
             return lo, hi
     n = parse_cn_int(s)
     return (int(n * 0.7), int(n * 1.3)) if n and n > 0 else None
+
+
+def _inspect_syntax_and_ledger(
+    paras: list[str], body: str, *, k: float, register: str,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Track-2 probes for telegraph staccato, report lists, mechanical swaps, and in-prose bookkeeping."""
+    hints: list[dict[str, Any]] = []
+    narr_sents: list[tuple[str, int]] = []
+    narr_clauses: list[int] = []
+    colon_non_dlg = 0
+    colon_inline = 0
+    dash_chop = 0
+    dun3 = 0
+    consec_frag_p = frag_p_runs = 0
+    consec_short_s = short_s_runs = 0
+    short_clause_runs4 = 0
+    ledger_act: list[str] = []
+    ledger_acc: list[str] = []
+    narr_text_parts: list[str] = []
+
+    for i, p in enumerate(paras):
+        # Ledger probe strips inline dialogue/UI quotes so mixed paragraphs still catch narration bookkeeping
+        stripped_narr = INLINE_QUOTE_RE.sub('', p).strip()
+        if stripped_narr:
+            narr_text_parts.append(stripped_narr)
+            ledger_act.extend(m.group(0) for m in LEDGER_ACTION_RE.finditer(stripped_narr))
+            ledger_acc.extend(m.group(0) for m in LEDGER_ACCOUNTING_RE.finditer(stripped_narr))
+
+        is_dlg = _is_interactive_para(p)
+        next_p = paras[i + 1] if i + 1 < len(paras) else ''
+        next_is_dlg = bool(next_p) and (
+            next_p.startswith(('“', '「', '『', '"', '【'))
+            or ('“' in next_p and '”' in next_p and next_p.index('“') < 12)
+        )
+        if is_dlg:
+            consec_frag_p = 0
+            consec_short_s = 0
+            continue
+        ph = count_han(p)
+        if ph == 0:
+            continue
+
+        if p.endswith(('：', ':')) and not next_is_dlg:
+            colon_non_dlg += 1
+        p_no_time = re.sub(r'\d+\s*[:：]\s*\d+', '', p)
+        if not p.endswith(('：', ':')) and ('：' in p_no_time or ':' in p_no_time):
+            colon_inline += p_no_time.count('：') + p_no_time.count(':')
+
+        p_no_paired = PAIRED_DASH_RE.sub('', p)
+        for m in re.finditer(r'([^\s——])——([^——。！？\n]+)(?:[。！？]|$)', p_no_paired):
+            tail = m.group(2).strip()
+            th = count_han(tail)
+            if 1 <= th <= 10 and not ONOMATOPOEIA_RE.match(tail):
+                dash_chop += 1
+
+        if ph <= 10 and not next_is_dlg and not ONOMATOPOEIA_RE.match(p):
+            consec_frag_p += 1
+            if consec_frag_p == 2:
+                frag_p_runs += 1
+        else:
+            consec_frag_p = 0
+
+        sents = [s.strip() for s in re.split(r'[。！？]+', p) if count_han(s) > 0]
+        for idx_s, s in enumerate(sents):
+            sh = count_han(s)
+            is_lead = (idx_s == len(sents) - 1) and next_is_dlg and sh <= 10
+            if ONOMATOPOEIA_RE.match(s) or COUNT_BEAT_RE.match(s) or is_lead:
+                consec_short_s = 0
+                continue
+            narr_sents.append((s, sh))
+            if s.count('、') >= 3:
+                dun3 += 1
+            if sh <= 8 and '，' not in s:
+                consec_short_s += 1
+                if consec_short_s == 3:
+                    short_s_runs += 1
+            else:
+                consec_short_s = 0
+
+            clauses = [c.strip() for c in re.split(r'[，,；;]+', s) if count_han(c) > 0]
+            c_run = 0
+            for c in clauses:
+                ch = count_han(c)
+                narr_clauses.append(ch)
+                if ch <= 4:
+                    c_run += 1
+                    if c_run == 4:
+                        short_clause_runs4 += 1
+                else:
+                    c_run = 0
+
+    n_ns = len(narr_sents)
+    avg_ns = round(sum(h for _, h in narr_sents) / n_ns, 1) if n_ns else 0.0
+    bare8_pct = round(100.0 * sum(1 for s, h in narr_sents if h <= 8 and '，' not in s) / n_ns, 1) if n_ns else 0.0
+    avg_cl = round(sum(narr_clauses) / len(narr_clauses), 1) if narr_clauses else 0.0
+    le4_cl_pct = round(100.0 * sum(1 for x in narr_clauses if x <= 4) / len(narr_clauses), 1) if narr_clauses else 0.0
+
+    # 1. telegraph_staccato
+    tel_parts: list[str] = []
+    if n_ns >= 12 and (
+        (avg_ns < 13.0 and bare8_pct >= 30.0)
+        or (bare8_pct >= 38.0 and short_s_runs >= 2)
+        or short_s_runs >= 3
+        or frag_p_runs >= 3
+    ):
+        tel_parts.append(f'碎句/残段密集（叙句均 {avg_ns} 字、裸短句 {bare8_pct}%）')
+    if short_clause_runs4 >= 2 or (len(narr_clauses) >= 20 and avg_cl < 5.5 and le4_cl_pct >= 40.0):
+        tel_parts.append(f'逗号电报流（分句均 {avg_cl} 字、连碎 {short_clause_runs4} 处）')
+    dash_chop_lim = 4.0 if register == 'translated' else 2.0
+    if dash_chop >= 3 and dash_chop / k >= dash_chop_lim:
+        tel_parts.append(f'单破折号砸半句 {dash_chop} 处（{dash_chop/k:.1f}/千字）')
+    if tel_parts:
+        hints.append({'code': 'telegraph_staccato', 'message': '电报碎句/硬断句：' + '；'.join(tel_parts)})
+
+    # 2. report_list_style
+    narr_joined = '\n'.join(narr_text_parts)
+    seq_hits = len(REPORT_SEQ_RE.findall(narr_joined))
+    sum_hits = len(REPORT_SUM_RE.findall(narr_joined))
+    rep_score = colon_non_dlg * 2 + (colon_inline if colon_inline >= 3 else 0) + dun3 * 2 + seq_hits * 2 + sum_hits * 2
+    if rep_score >= 4 or colon_non_dlg >= 2 or dun3 >= 3 or (seq_hits + sum_hits >= 2):
+        rep_parts: list[str] = []
+        if colon_non_dlg:
+            rep_parts.append(f'非对话段末冒号 {colon_non_dlg} 处')
+        if colon_inline >= 3:
+            rep_parts.append(f'叙述句内冒号 {colon_inline} 处')
+        if dun3 >= 2:
+            rep_parts.append(f'顿号履历串 {dun3} 句')
+        if seq_hits:
+            rep_parts.append(f'公文分点 {seq_hits} 处')
+        if sum_hits:
+            rep_parts.append(f'汇报总结词 {sum_hits} 处')
+        if rep_parts:
+            hints.append({'code': 'report_list_style', 'message': '汇报腔/清单骨架：' + '、'.join(rep_parts)})
+
+    # 3. mech_swap_repeat
+    swap_parts: list[str] = []
+    for label, pat in MECH_SWAP_GROUPS:
+        cnt = len(pat.findall(narr_joined))
+        if cnt >= 5 and cnt / k >= 3.0:
+            swap_parts.append(f'{label} {cnt} 处（{cnt/k:.1f}/千字）')
+    if swap_parts:
+        hints.append({'code': 'mech_swap_repeat', 'message': '机械替词/构式单章高频复读：' + '、'.join(swap_parts)})
+
+    # 4. ledger_in_prose
+    if len(ledger_act) >= 2 or len(ledger_acc) >= 2 or (ledger_act and ledger_acc):
+        samples = list(dict.fromkeys(ledger_act + ledger_acc))[:3]
+        hints.append({
+            'code': 'ledger_in_prose',
+            'count': len(ledger_act) + len(ledger_acc),
+            'samples': samples,
+            'message': f'正文出现记账/流水盘点桥段 {len(ledger_act) + len(ledger_acc)} 处（如「{"」「".join(samples)}」），账目应留后台维护',
+        })
+
+    metrics = {
+        'narr_avg_sent_han': avg_ns,
+        'narr_bare_short_pct': bare8_pct,
+        'narr_avg_clause_han': avg_cl,
+    }
+    return hints, metrics
 
 
 def inspect_chapter(
@@ -177,11 +338,15 @@ def inspect_chapter(
                 'message': '破味词命中：' + '、'.join(x['term'] for x in hard_clash + watch_clash),
             })
 
+        syntax_hints, syntax_metrics = _inspect_syntax_and_ledger(paras, body, k=k, register=register)
+        hygiene['vitality'].extend(syntax_hints)
+
         hygiene['rhythm'] = {
             'carrier': carrier, 'register': register, 'para_count': p_cnt,
             'avg_para_han': round(avg_p, 1), 'para_cv': cv, 'dialogue_pct': dlg_pct,
             'colloq_per_1k': round(colloq, 1), 'semi_per_10k': round(semi_per_10k, 1),
             'excl_per_1k': round(excl_cnt / k, 2),
+            **syntax_metrics,
         }
 
     return {

@@ -1,4 +1,4 @@
-"""Lean 6-test contract & smoke suite for 番茄工作台 V8.5."""
+"""Lean 7-test contract & smoke suite for 番茄工作台 V8.5."""
 from __future__ import annotations
 
 import ast
@@ -16,6 +16,8 @@ SYNC = ROOT / 'scripts' / 'sync_entry.py'
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 from _wb import DOCS, SCHEMA_VERSION, TASKS, VERSION, route
+from _wb.audit import inspect_chapter
+from _wb.rules import FlavorContract, HYGIENE_CODES, VITALITY_CODES
 
 
 def run_py(script: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -154,6 +156,8 @@ class SmokeTest(unittest.TestCase):
             self.assertNotIn('前朝司库', layers['L3_SUMMONED'])
             self.assertNotIn('远期幕末真相', layers['L1_ACT_STATE'])
             self.assertIn('稳推节奏', p1['meta']['briefing'])
+            self.assertIn('主谓完整', p1['meta']['briefing'])
+            self.assertIn('后台留底', p1['meta']['briefing'])
             self.assertIn('已发范围', p1['meta']['briefing'])
             self.assertIn('目标字数：2200', p1['meta']['briefing'])
 
@@ -256,6 +260,88 @@ class SmokeTest(unittest.TestCase):
         code = '\n'.join(p.read_text('utf-8') for p in (ROOT / 'scripts/_wb').glob('*.py'))
         for key in keys:
             self.assertIn(f"'{key}'", code, f'zombie book.yaml key: {key}')
+
+    def test_examples_zero_fp_and_syntax_ledger_probes(self):
+        """5 official examples stay 0-FP while telegraph, report, mech-swap, and in-prose ledger cases are caught."""
+        self.assertEqual((len(HYGIENE_CODES), len(VITALITY_CODES)), (8, 12))
+        fc = FlavorContract()
+        example_cfgs = [
+            ('suspense-game.md', {'carrier': 'mobile', 'rhythm': 'fast', 'register': 'plain'}),
+            ('wild-comedy.md', {'carrier': 'mobile', 'rhythm': 'fast', 'register': 'plain'}),
+            ('epic-spark.md', {'carrier': 'mobile', 'rhythm': 'steady', 'register': 'plain'}),
+            ('history-intrigue.md', {'carrier': 'mobile', 'rhythm': 'steady', 'register': 'balanced'}),
+            ('cool-mystery.md', {'carrier': 'standard', 'rhythm': 'steady', 'register': 'translated'}),
+        ]
+        for fn, cfg in example_cfgs:
+            txt = (ROOT / 'references/examples' / fn).read_text('utf-8')
+            res = inspect_chapter(1, txt, cfg=cfg, fc=fc, want_hygiene=True)
+            self.assertEqual(res['hygiene']['hard'], [], f'hard FP in {fn}')
+            self.assertEqual(res['hygiene']['vitality'], [], f'vitality FP in {fn}')
+            self.assertIn('narr_avg_sent_han', res['hygiene']['rhythm'])
+            self.assertIn('narr_avg_clause_han', res['hygiene']['rhythm'])
+
+        # Crisp action with short dialogue lead-ins ("马进急了。") stays 0-FP
+        good_crisp = '# 第1章 急转\n\n' + '\n\n'.join([
+            '马进急了。',
+            '“老陈，这批货今晚过不了关，明天早上全得烂在码头！”',
+            '老陈没抬头，拿指甲刮着茶碗沿上的茶叶末子：“急有什么用？老路子走不通了。”',
+            '马进把公文包往桌上一摔，几张盖着红章的提单滑了出来。',
+            '砰！前门门锁被一脚踹飞，木屑砸在茶几上。',
+            '老陈抓起提单塞进灶膛，划根火柴丢了进去，黄火苗蹿起来把纸角瞬间吞没。',
+        ]) * 3
+        res_good = inspect_chapter(1, good_crisp, cfg={'carrier': 'mobile', 'rhythm': 'fast', 'register': 'plain'}, fc=fc, want_hygiene=True)
+        self.assertEqual([x['code'] for x in res_good['hygiene']['vitality']], [])
+
+        # 1. Pseudo-healthy hybrid telegraph + single-dash chop
+        bad_tel = '# 第1章 伪健康电报\n\n' + '\n\n'.join([
+            '门开了。冷风灌进来。一盏坏灯。',
+            '“人呢？”老周站在门口问。',
+            '他没答。目光扫过柜台——空的。账本不见了。',
+            '墙角一口木箱。锁撬开了。盖子半掀。',
+            '“不对劲，昨天还锁着。”老周凑过来。',
+            '他弯腰捡起。展开。字迹潦草。三个人——带着家伙。',
+        ]) * 4
+        r_tel = inspect_chapter(1, bad_tel, cfg={'carrier': 'mobile', 'rhythm': 'fast', 'register': 'plain'}, fc=fc, want_hygiene=True)
+        self.assertIn('telegraph_staccato', [x['code'] for x in r_tel['hygiene']['vitality']])
+
+        # 2. Comma telegraph stream
+        bad_comma = '# 第1章 逗号碎\n\n' + '\n\n'.join([
+            '他起身，出门，下楼，拐弯，进巷，停步，回头，没人。',
+            '“谁在那儿？”巷口有人喊了一声。',
+            '灯暗，风冷，地湿，门掩，窗闭，屋空。',
+        ]) * 6
+        r_comma = inspect_chapter(1, bad_comma, cfg={'carrier': 'mobile', 'rhythm': 'fast', 'register': 'plain'}, fc=fc, want_hygiene=True)
+        self.assertIn('telegraph_staccato', [x['code'] for x in r_comma['hygiene']['vitality']])
+
+        # 3. Moderate report / list style
+        bad_rep = '# 第1章 汇报腔\n\n' + '\n\n'.join([
+            '“查清楚了吗？”陈大人问。',
+            '谢明远摊开卷宗，把线索理了出来，情况如下：',
+            '东库堆着细布、粗布、生丝、棉纱、靛蓝五类物料，账实不符。',
+            '第一，签单日期比船帮靠岸早了两天。第二，凭证的纸质、墨色、印泥、骑缝章均不合规制。',
+            '综上所述，此事绝非普通受潮，而是有人做局吃差价。',
+        ]) * 3
+        r_rep = inspect_chapter(1, bad_rep, cfg={'carrier': 'mobile', 'rhythm': 'steady', 'register': 'plain'}, fc=fc, want_hygiene=True)
+        self.assertIn('report_list_style', [x['code'] for x in r_rep['hygiene']['vitality']])
+
+        # 4. Mechanical swap repeat
+        bad_swp = '# 第1章 机械替词\n\n' + '\n\n'.join([
+            '门外脚步声响起，屋里一下静了，老王脸色一下白了，手指在桌沿顿了顿。',
+            '“货呢？”来人问。',
+            '屋里一下冷透，他后背一下湿了，眉头一下皱紧，沉默了一瞬才抬头。',
+            '那人声音一下沉了，力道一下重了三分，老王嘴唇一下发干，顿了顿没敢出声。',
+        ]) * 3
+        r_swp = inspect_chapter(1, bad_swp, cfg={'carrier': 'mobile', 'rhythm': 'fast', 'register': 'plain'}, fc=fc, want_hygiene=True)
+        self.assertIn('mech_swap_repeat', [x['code'] for x in r_swp['hygiene']['vitality']])
+
+        # 5. In-prose bookkeeping / ledger narration (including mixed paragraph with short inline quote)
+        bad_led = '# 第1章 记账流水\n\n' + '\n\n'.join([
+            '“明天早上八点交货。”手机里老周发来语音。',
+            '他回了个“明白”，转身拿出小本子开始记账：卖废铜入账四百块，扣除材料费八十块和车费二十块，今日净入三百块，加上原来的存款，账面余额还剩一千二百五十块。',
+            '他又盘点了一下手里的物资，确认胶带和铜线还够用三天，在心里算了一笔收支明细，这才关灯睡觉。',
+        ]) * 2
+        r_led = inspect_chapter(1, bad_led, cfg={'carrier': 'mobile', 'rhythm': 'steady', 'register': 'plain'}, fc=fc, want_hygiene=True)
+        self.assertIn('ledger_in_prose', [x['code'] for x in r_led['hygiene']['vitality']])
 
 
 if __name__ == '__main__':

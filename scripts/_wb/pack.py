@@ -191,7 +191,10 @@ def _render_l2(
 
 def _writing_focus(target: int, before_han: int, mode: str, rhythm: str) -> list[str]:
     if mode == 'review':
-        return ['- 诊断：找出最早落空的期待与未闭合条件，交付首要问题、原句证据与保留项。']
+        return [
+            '- 诊断：找出最早落空的期待与未闭合条件，交付首要问题、原句证据与保留项。',
+            '- 实读验顺：以通读原文为准，理顺电报碎句、汇报腔、机械替词与正文记账流水，再核机检红线。',
+        ]
     if target == 1:
         focus = '读开篇「首屏与四类入场」「黄金三章」首章部分。从他今天急着办的事入场，写出读者等的结果。'
     elif target == 2:
@@ -206,6 +209,8 @@ def _writing_focus(target: int, before_han: int, mode: str, rhythm: str) -> list
     return [
         f'- 主笔：{focus}',
         f'- 节奏控温：{valve}',
+        '- 句法与分段：段落随动作和视线自然落短，每句话都保持主谓完整、语序顺畅、读来有活人的呼吸。',
+        '- 后台留底：钱粮、库存、余额与时长留在后台保持自洽即可，正文只演牵动当下抉择的具体行动和结果。',
         '- 闭合检查：核清核心条件是否已在前文或现场成立、主冲突是否正面兑现并有人亲见代价、章末是否留下具体下一步。',
     ]
 

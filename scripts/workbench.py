@@ -65,10 +65,10 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     s_pack.add_argument('--out', help='写出到 草稿/ 下的指定路径')
     s_pack.add_argument('--json', action='store_true')
 
-    s_chk = sub.add_parser('check', help='机械检查、双轨 16 码卫生、接缝与跨卷章题查重')
+    s_chk = sub.add_parser('check', help='机械检查、双轨 20 码卫生、接缝与跨卷章题查重')
     s_chk.add_argument('range', nargs='?', help='章号范围（如 C001-C008 或 C004，省略为全部）')
     s_chk.add_argument('--dir', help='检查指定目录（如 草稿/候选）')
-    s_chk.add_argument('--hygiene', action='store_true', help='启用双轨 16 码卫生与风味检测')
+    s_chk.add_argument('--hygiene', action='store_true', help='启用双轨 20 码卫生与风味检测')
     s_chk.add_argument('--strict', action='store_true', help='轨 1 硬红线命中时返回退出码 1')
     s_chk.add_argument('--strict-flavor', action='store_true', help='硬破味词命中时返回退出码 1')
     s_chk.add_argument('--seams', action='store_true', help='输出相邻章节首尾接缝')
