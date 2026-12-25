@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 
-from _wb.fs import atomic_write_text
+from _wb.common import atomic_write
 from _wb.routes import DOCS, entry_table
 
 
@@ -27,7 +27,7 @@ def main() -> None:
     if current == expected:
         print('入口任务表与运行时资源一致')
     elif args.write:
-        atomic_write_text(path, expected)
+        atomic_write(path, expected)
         print('已同步入口任务表')
     else:
         parser.error('任务表有变更，运行 scripts/sync_entry.py --write 后检查差异')

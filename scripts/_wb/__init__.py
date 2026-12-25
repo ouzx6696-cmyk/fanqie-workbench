@@ -1,107 +1,11 @@
-"""Modular deterministic toolkit internals for fanqie-workbench (stdlib only)."""
-from .adopt import cmd_adopt
-from .audit import check_chapter, inspect_cast_name_typos, inspect_chapter, inspect_hygiene
-from .common import RESIDUE, ROOT, SCHEMA_VERSION, VERSION, WorkbenchError, load_book_config, parse_cn_int
-from .engine import WorkbenchEngine, cmd_status, inspect_book_status
-from .outline import extract_cast_names
-from .flavor import (
-    FLAVOR_REL_PATH,
-    FlavorContract,
-    inspect_flavor_clashes,
-    lint_flavor_contract,
-    load_flavor_contract,
-    render_flavor_for_pack,
-)
-from .metrics import (
-    cmd_check,
-    cmd_stats,
-    compute_drift_trend,
-    compute_library_health,
-    compute_voice_baseline,
-    format_library_health,
-    format_voice_baseline,
-)
+"""Minimal deterministic offline toolkit for fanqie-workbench (Python 3.10+ stdlib only)."""
+from .audit import cmd_check
+from .common import ROOT, SCHEMA_VERSION, VERSION, WorkbenchError
+from .io_ops import cmd_export, cmd_init, cmd_split
 from .pack import cmd_pack
-from .project import cmd_export, cmd_init
-from .rules import (
-    AI_COLLAPSED_NAMES,
-    AI_TONE_PATTERNS,
-    ALL_DIAGNOSTIC_CODES,
-    AUTHOR_NOTE_RE,
-    BOOK_CONFIG_KEYS,
-    CARRIER_THRESHOLDS,
-    CODE_SURGERY_MAP,
-    DOC_REGISTRY,
-    EXAMPLE_CATALOG,
-    FIRST_ORDER_CLICHES,
-    FIRST_ORDER_PATTERNS,
-    FOURTH_WALL_RE,
-    HYGIENE_CODES,
-    SECOND_ORDER_CLICHES,
-    SYMMETRIC_CLICHE_RE,
-    VITALITY_CODES,
-    build_revision_guide,
-    normalize_register,
-    resolve_carrier_tier,
-    resolve_writing_routing,
-    select_cross_genre_example,
-)
-from .split import cmd_split, parse_raw_txt_chapters
+from .routes import DOCS, TASKS, entry_table, route
 
 __all__ = [
-    'AI_COLLAPSED_NAMES',
-    'AI_TONE_PATTERNS',
-    'ALL_DIAGNOSTIC_CODES',
-    'AUTHOR_NOTE_RE',
-    'BOOK_CONFIG_KEYS',
-    'CARRIER_THRESHOLDS',
-    'CODE_SURGERY_MAP',
-    'DOC_REGISTRY',
-    'EXAMPLE_CATALOG',
-    'FIRST_ORDER_CLICHES',
-    'FIRST_ORDER_PATTERNS',
-    'FLAVOR_REL_PATH',
-    'FOURTH_WALL_RE',
-    'FlavorContract',
-    'HYGIENE_CODES',
-    'RESIDUE',
-    'ROOT',
-    'SCHEMA_VERSION',
-    'SECOND_ORDER_CLICHES',
-    'SYMMETRIC_CLICHE_RE',
-    'VERSION',
-    'VITALITY_CODES',
-    'WorkbenchEngine',
-    'WorkbenchError',
-    'build_revision_guide',
-    'check_chapter',
-    'cmd_adopt',
-    'cmd_check',
-    'cmd_export',
-    'cmd_init',
-    'cmd_pack',
-    'cmd_split',
-    'cmd_stats',
-    'cmd_status',
-    'compute_drift_trend',
-    'compute_library_health',
-    'compute_voice_baseline',
-    'extract_cast_names',
-    'format_library_health',
-    'format_voice_baseline',
-    'inspect_book_status',
-    'inspect_cast_name_typos',
-    'inspect_chapter',
-    'inspect_flavor_clashes',
-    'inspect_hygiene',
-    'lint_flavor_contract',
-    'load_book_config',
-    'load_flavor_contract',
-    'normalize_register',
-    'parse_cn_int',
-    'parse_raw_txt_chapters',
-    'render_flavor_for_pack',
-    'resolve_carrier_tier',
-    'resolve_writing_routing',
-    'select_cross_genre_example',
+    'DOCS', 'ROOT', 'SCHEMA_VERSION', 'TASKS', 'VERSION', 'WorkbenchError',
+    'cmd_check', 'cmd_export', 'cmd_init', 'cmd_pack', 'cmd_split', 'entry_table', 'route',
 ]

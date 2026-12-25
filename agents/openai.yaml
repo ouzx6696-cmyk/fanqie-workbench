@@ -1,7 +1,7 @@
 interface:
-  display_name: "番茄工作台"
-  short_description: "中文网文构思、试写、长篇连载、审改和旧稿接管，按任务加载本书需要的方法与事实。"
-  default_prompt: "使用 $fanqie-workbench，先确认交付范围和可用材料。区分试读、诊断和正式采用，按当前任务读取必要方法。"
+  display_name: "番茄工作台 V8.5"
+  short_description: "中文长篇网文构思、试写、三级规划连载、审改与旧稿管理，配 5 命令离线工具。"
+  default_prompt: "使用 $fanqie-workbench，按当前创作目标选择对应方法或流程，贴合本书风味与节奏推进。"
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"
 policy:

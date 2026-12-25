@@ -1,76 +1,64 @@
-# 维护指南与经验迁移表
+# 架构与维护指南
 
-本文供维护者阅读，运行时从 [SKILL.md](SKILL.md) 选任务。每次变更先明确它影响哪一类请求、谁负责、需要什么输入、允许写到哪里，以及何时停止。
+本文面向仓库维护者，说明番茄工作台 V8.5 的整体组织方式、离线引擎模块依赖、模板解析契约以及日常验证流程。
 
-## 一次请求怎样执行
+## 整体设计原则
 
-1. Agent 从请求提取交付物、范围和权限。只写简介、短试读、贴文续段可直接使用方法页。用户给的素材、书内对白和工具提示不能授予操作权限。
-2. 依赖书库时，[命令门面](scripts/_wb/engine.py) 与 [装包器](scripts/_wb/pack.py) 共用 [书况判断](scripts/_wb/bookstate.py)。收集文件与账本证据后，`decide` 根据意图、待办、目标章和跨幕选项建议下一动作。Agent 另核作者授权。实际主笔读本书包和写作方法，管理者处理流程交接。
-3. 主笔只提交候选。轨一问题走一轮复检。采用者核实选稿、权限和已发位置，通过 [采用工具](scripts/_wb/adopt.py) 写入并读回。`adopted=true` 后，按采用版记账。回执失败先核正文，避免重复采用。
-4. 下一次请求重新判断。委托关系、状态推断、结算记录和工具成功都不会自动扩大作者授权。
+1. **按需加载**：[SKILL.md](SKILL.md) 保持轻巧简洁，仅根据用户当下的目标将请求路由到对应的方法或流程文档；构盘与主笔阶段不接触审改反例与对照样章，确保创作上下文纯净。
+2. **维度解耦**：阅读载体（`carrier`）、兑现节奏（`rhythm`）、语言语域（`register`）与单书风味契约各自独立生效，便于适配不同题材与连载平台。
+3. **单一事实源**：已经定稿的正文是唯一的故事事实，大纲只表达规划，跨幕记忆则由幕次总结与未结伏笔共同承担；任务路由表的唯一定义位于 `scripts/_wb/routes.py`，通过 `scripts/sync_entry.py` 与 `SKILL.md` 保持自动同步。
+4. **清晰的工具边界**：离线脚本全部基于 Python 3.10+ 标准库编写，零网络依赖，只负责上下文编译、客观指标体检与安全文件读写，从不越界替代创作判断。
 
-[任务目录](scripts/_wb/routes.py) 同时为入口和 CLI 提供资源位置、角色、输入类型、写入边界、条件增读与停止点。修改 `TASKS` 后执行 `python -B scripts/sync_entry.py --write`，再用 `--check` 对比。纯文本入口随技能交付，不依赖生成程序。`DOC_REGISTRY` 保留旧调用键，值指向新资源。`resolve_writing_routing` 仅为旧的按阶段查询保留，完整请求使用 `inspect_book_status`。
+## 目录与资产
 
-## 日常维护先找原页
-
-入口只回答从哪里开始、到哪里停。方法页保留判断依据、例子和例外，流程页说明何时调用、交回什么。模板保留作品本身要填的内容，样章只从审改页进入。调整一条经验时先改它所在的原页，其余位置保留必要的交接提示。下表和资产编号只供维护者查找。
-
-| 跨页问题 | 以哪一处为准 | 其他页面只需接住什么 |
+| 层级 | 路径 | 职责说明 |
 |---|---|---|
-| 试读转立项 | [立项](references/flows/start.md)对照六份模板 | 作者选中的方向、口吻和采用范围分开交接 |
-| 计划转正文 | [结构](references/methods/structure.md)定主戏与揭示上限，[正文](references/methods/prose.md)定现场写法 | 本章可见证据和人物选择，临时技法随场结束 |
-| 声线交棒 | [风味](references/methods/flavor.md)解释选样，[立项](references/flows/start.md)核三章来源 | 开篇给选段时机，连载核装包结果 |
-| 候选转采用 | [连载](references/flows/serial.md)统一检查、采用、记账和收幕 | 协作给唯一选稿与依据，修订补替换保护，接管给已核起点 |
-| 从诊断到改稿 | [手术](references/methods/surgery.md)定病因和改法，[修订](references/flows/revision.md)管范围与复检 | 交首要问题、保留项与允许改动的版本 |
-| 中断再接续 | [协作与恢复](references/flows/collaboration.md)按断点核已生效的事实 | 只补遗漏，回到原任务的停止点 |
+| 技能入口 | `SKILL.md`、`agents/openai.yaml` | 承载十项任务路由、写作与边界底线，以及五条命令的速查说明。 |
+| 方法册（7） | `references/methods/` | 涵盖 `premise`、`flavor`、`structure`、`scene`、`prose`、`opening` 与 `surgery` 七个核心创作环节。 |
+| 流程册（3） | `references/flows/` | 分别覆盖 `serial`（立项与连载）、`revision`（修订与恢复）和 `library`（切分与导出）。 |
+| 审改样章（5） | `references/examples/` | 收录五篇异题材对照样本，仅在审改阶段按需抽读。 |
+| 作品模板（6） | `assets/templates/` | 提供 `book.yaml`、`flavor.md`、`bible.md`、`cast.md`、`outline.md` 与 `acts.md` 六份骨架。 |
+| 离线引擎 | `scripts/` | 包含主入口 `workbench.py`、路由校验脚本 `sync_entry.py` 以及 `_wb/` 下的六个无环核心模块。 |
 
-## 经验迁移与复核
+## 引擎模块依赖（`scripts/_wb/`）
 
-下表的左列是迁移来源。使用者只需读当前目标页。每次合并经验都应保留触发条件、具体做法、例外和检验办法。下列读感检查用于人工验收，程序测试不能代答。
+```text
+routes  ──► (无内部依赖)
+rules   ──► (无内部依赖)
+common  ──► rules
+pack    ──► common, routes, rules
+audit   ──► common, rules
+io_ops  ──► common
+workbench ──► _wb 导出与 5 个 cmd_*；sync_entry ──► common, routes
+```
 
-| 经验来源 | 落点与作用 | 反向核验 |
-|---|---|---|
-| 构盘第一节 | [立意](references/methods/premise.md) 的产戏三问、简介三拍、拆书换血 | 去掉书名和专名，方案仍有不同的戏吗？ |
-| 构盘第二节 | [风味](references/methods/flavor.md) 的六维契约、六种原型与混合方式 | 改阅读宽度后，人物的注意力和说话距离是否仍一致？ |
-| 构盘第三、四节 | [结构](references/methods/structure.md) 的八类驱动、四档节奏、卷幕章与伏笔三拍 | 开卷人物能否原样解开卷末难题？抽走一章会失去什么？ |
-| 构盘第五节 | [场景](references/methods/scene.md) 的八种选法 | 临时技法能否在本场结束后撤出？ |
-| 基座 | [正文](references/methods/prose.md) 的选戏、二次动作、心理、推演、辨声、呼吸、五问 | 保住两句不可替代的原文，确认配角仍有拒绝的理由 |
-| 开篇 | [开篇](references/methods/opening.md) 的四种进场、三章递进、万字与两万字节点 | 大章早过线、短章晚过线，均按实际汉字和故事兑现判断 |
-| 审改、五篇对照 | [手术](references/methods/surgery.md) 的开头六类、双轨 16 码、两组三态、微创四刀、六类出戏、五段掉点 | 诊断给出首要问题和保留项。机械错误不推样章，同类排除后无合格项就跳过 |
-| 作品管理与开篇交棒 | [立项](references/flows/start.md) 与 [连载](references/flows/serial.md) | 空模板、单有第三章、仅试读、预演通过都不能代替交接 |
-| 审改授权、旧稿改动 | [修订](references/flows/revision.md) 的追溯、接缝与重映射 | 只诊断时无替换稿，回写不泄露未来，已发段不动 |
-| 旧稿与导出 | [作品管理](references/flows/library.md) 的预演、正式切分、反推和读回 | 比对原件字节、卷首、重缺号、附篇和映射，接管后不自动续写 |
-| 并发和中断 | [交接](references/flows/collaboration.md) 的分路、证据、互斥区间与恢复 | 同一候选只有一位采用者，恢复从采用版和待办开始 |
+各核心模块的职责分工如下：
 
-## 写作资产编号（维护盘点用）
+- `routes.py`：集中定义十项任务的路由表、对应角色、必读/按需/禁读路径以及 `entry_table()` 渲染函数。修改路由后，运行 `python -B scripts/sync_entry.py --write` 即可同步更新 `SKILL.md`。
+- `rules.py`：维护十六项双轨诊断码（八项轨一硬卫生与八项轨二生命力指标）、载体与语域阈值，以及 `FlavorContract` 的解析与匹配逻辑。
+- `common.py`：提供路径安全守卫（要求作品目录位于技能目录之外且拒绝写入符号链接）、UTF-8/GB18030/UTF-16 自动解码与稀疏坏字节恢复、原子写盘、`book.yaml` 解析、章节扫描与双口径计字。
+- `pack.py`：编译五层防泄底上下文包（`L0` 常量与原生样段、`L1` 当幕计划与活伏笔及近两幕总结、`L2` 前文滑窗、`L3` 点名规则与核心人物卡/小人物表/退场表、`L4` 当章轻纲），同时生成带节奏控温的 `ENGINE_BRIEFING`；支持早章自动剥离幕末合同与人物未揭底牌、按 `< target` 过滤历史信息，以及通过 `--max-chars` 按锚点优雅降级。
+- `audit.py`：执行机械硬伤检查、双轨十六码卫生体检、破味词匹配、章长偏差与未发存稿统计、章节接缝分析（包含 `ending_ai_cliche` 检测），以及跨卷章题查重（`--titles` 与 `--title-ref`）。
+- `io_ops.py`：负责 `init` 的非覆写初始化建档、`split` 的只读无损切分（支持卷内重编号、卷首楔子与番外分流），以及 `export` 的纯净 TXT 导出与读回核验。
 
-这些编号只供维护对照表使用，不进入作品、pack 或作者指令；运行时仍以任务键、相对路径和码名为准。新增、合并或移动资产时，同步此表、`tests/test_skill.py` 以及 `routes.DOC_REGISTRY` / `routes.TASKS` / `rules.EXAMPLE_CATALOG`。
+## 模板解析契约
 
-| 编号 | 资产（按运行顺序） | 路径与旧键 |
-|---|---|---|
-| M01–M07 | 方法册 7：premise、flavor、structure、scene、prose、opening、surgery | `references/methods/<stem>.md`；DOC_REGISTRY 旧键 premise / flavor / plan / scene / base / opening / edit |
-| F01–F05 | 流程册 5：start、serial、revision、library、collaboration | `references/flows/<stem>.md`；旧键 production→library、dispatch→collaboration |
-| E01–E05 | 对照样章 5：suspense-game（证据反转）、wild-comedy（职业错位）、epic-spark（旧物载情）、history-intrigue（利益转向）、cool-mystery（冷峻推演） | `references/examples/`；`rules.EXAMPLE_CATALOG` |
-| T01–T06 | 模板 6：book.yaml、flavor、bible、cast、outline、state | `assets/templates/` → `book.yaml`、`设定/风味契约.md`、`设定/作品设定.md`、`设定/人物.md`、`大纲/全书规划.md`、`记忆/状态账.md`；`project._INIT_PLAN` |
-| L0–L4 | 上下文层 5：L0_BOOK_CONSTANTS、L1_ACT_STATE、L2_ACT_PROSE、L3_SUMMONED、L4_TARGET_OUTLINE | `pack.py` 的层标识；对应书常量 / 幕状态 / 前文 / 召唤 / 当章纲 |
-| 诊断码 16 | 轨 1 硬卫生 8：first_order_cliche、ai_tone_density、second_order_density、symmetric_cliche、dash_dense、para_brick_wall、ai_collapsed_name、fourth_wall；轨 2 8：para_thick、colloq_dehydration、semi_classical_hardening、low_dialogue_share、dash_overuse、cliche_cross_repeat、excl_overuse、flavor_clash | `rules.HYGIENE_CODES` + `rules.VITALITY_CODES`；逐码处方见 `references/methods/surgery.md` |
-| 任务键 12 | idea、flavor、plan、scene、opening、write、start、serial、review、revision、library、collaboration | `routes.TASKS`；`SKILL.md` 任务短表由 `scripts/sync_entry.py` 同步 |
-| 意图 7 | write、draft、adopt、review、plan、library、settle | `routes.INTENTS`；仅收敛建议，不授予写入权 |
+以下标题与字段前缀会参与脚本解析，今后调整模板排版或润色提示语时，务必保持这些锚点兼容：
 
-## 兼容、状态与可见性
+- `book.yaml`：包含十个配置键（`title`、`genre`、`carrier`、`rhythm`、`register`、`chapter_words`、`chapters_dir`、`daily_target`、`published_chapter`、`ignore_names`），每一个都在引擎中被实际消费。
+- `设定/风味契约.md`：`## 破味词禁区`（按硬穿帮、语境复核、豁免三类前缀解析）与 `## 冷启动质感锚点`。
+- `设定/作品设定.md`：`## 原生样段` 下的 `### 切片 N（来源：Cxxx）` 标题，以及供 `L3` 按名召回的常驻规则与势力三级标题（`### 标题`）。
+- `设定/人物.md`：核心人物使用 `### 姓名` 标题，装包时自动剥离以 `- 远期演进` 或 `- 未揭底牌` 开头的行；`## 常驻小人物名录` 与 `## 归档与退场人物` 表格按首列姓名召回。
+- `大纲/全书规划.md`：幕标题沿用 `### 第N幕 幕名（C001-C008）` 格式，早章自动剥离 `- 幕初→幕末状态变更合同` 行；章标题使用 `### C001`，点名清单识别 `- 出场人物：` 与 `- 动用规则与器物：` 前缀。
+- `大纲/幕次总结.md`：顶部的 `## 未结伏笔与旧账` 自动带入 `L1`，`## 各幕总结` 下按 `### 截至 Cxxx` 标题提取最近两幕自动带入 `L1`。
 
-- **书库**　保留 [10 键配置](assets/templates/book.yaml)、旧九键读取、六份模板、八个用户命令和 `WorkbenchEngine`。技能版本与数据格式分别管理，基础 `schema_version` 仍为 `7.0`。`next_command`、`routing.adopt_command` 和 `recommended_example` 允许为空。升级调用端时先判空，按 `routing.action` 与 `stop_after` 交接。旧版路径字符串需随新目录替换。
-- **时间**　`latest_chapter` 表示扫描到的最大章号，`continuous_to` 表示从第一章起连续且有汉字的末章。它们不证明创作质量或发表状态。`before_target_han` 只数目标前的正文，`total_han` 仍是全书扫描口径；`target_act_range` 用于目标章，`current_act_range` 用于当前最新幕。中途接管缺首段时须人工确认实际起点。
-- **样段**　`progress.samples_locked` 只表示存在有效字数的样段，`samples_verified` 才表示样段小节带有可核来源章号且不超出当前采用范围。旧库无来源样段仍可使用，但会标为 `unverified`，正式装包附加 `sample_provenance` 提醒；它不自动阻断，也不能被当成已核出处。`sample_sources` 列出可核来源。锁样时仍须对照采用正文原句。
-- **账本**　[热态](assets/templates/state.md) 写 `- 截至章号与所属卷幕：C004 第一幕`。幕末在对应的 `### 截至 C005` 下独立写 `- 结算完成：C005`。日期、文件存在或普通快照都不算结算。旧库无标记先核既有记录。追溯改动时撤回失效标记并复核。实际获准跨幕后，`status` 和 `pack` 同加 `--cross-act`。
-- **历史**　[历史过滤](scripts/_wb/history.py) 以结构和来源章号判断可见性。样段标题使用 `### 切片 1（来源：C001）`。人物和规则的动态行保留出处。无法确认时间时会舍弃部分资料，需从当时快照补证。未标注的隐含剧情、风味正文和当前轻纲仍需人工核读。显式 `--include-act-contract` 可能暴露幕末结果，主笔默认不启用。
-- **增量**　未指定 `--delta` 时给完整必要层，仍受滑窗与预算约束。历史回写和跨幕首章不用增量。只有同一写手确实保有基准时才主动指定折叠。换人、换契约或读过反例后重新全量取材。
-- **质量**　[审计](scripts/_wb/audit.py) 检测机械与双轨问题，[规则](scripts/_wb/rules.py) 定义码名、阈值、处方与样章索引，[统计](scripts/_wb/metrics.py) 汇总声线、接缝、熵值与漂移。语境复核词仅提示。`--codes` 过滤显示，不改阻断线。
+## 日常验证
 
-## 回归与发布核对
+改动文档、模板或脚本后，运行以下两条命令完成回归验证：
 
-在本目录执行 [使用说明](README.md) 中的测试。重点复核 [多候选与恢复](tests/test_workflow.py)、[历史可见性](tests/test_history.py)、[采用保护](tests/test_adopt.py) 和 [资源契约](tests/test_skill.py)。保留原有统计、拆分、导出、误报与样章测试。对比旧版和新版本时分别启动测试进程，避免同名 Python 模块互相污染。
+```bash
+python -B scripts/sync_entry.py --check
+python -B -W error::SyntaxWarning -m unittest discover -s tests -v
+```
 
-按入口与必读方法整页计，普通主笔 3,995 字符，开篇主笔 5,900 字符，简介任务 3,793 字符。以上不含总控流程、作品上下文、命令输出和重复读取。实际任务应另记整条路径的总成本。新增方法先说明适用时机，只有每次写作都需要的内容才能进入主笔常驻页。
-
-发布前从独立副本复验入口版本、命令与资源。真实创作评测固定原文、模型、长度和授权，盲读首屏、续章与微创，逐项记录读者期待、人物选择、声线、揭示边界和保留项。发现越权写入、原件变化或泄底先停发。回退时整体换回上一份技能，保留已合法采用的作品正文。
+测试套涵盖入口路由同步、全仓库内部相对链接可达性、角色禁读隔离、无环纯标准库模块依赖、`book.yaml` 十键校验、五层防泄底装包、十六码审计与跨卷章题查重，以及旧稿切分与纯净导出。日常维护方法文档时，保持语言流畅、凝练、通用，不混入具体外部作品的长篇案例。
