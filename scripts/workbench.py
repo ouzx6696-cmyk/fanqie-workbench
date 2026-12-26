@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal offline CLI for 番茄工作台 V8.5 (5 commands, Python 3.10+ stdlib only)."""
+"""Minimal offline CLI for 番茄工作台 V8.6 (5 commands, Python 3.10+ stdlib only)."""
 from __future__ import annotations
 
 import argparse
@@ -46,7 +46,7 @@ class _JsonParser(argparse.ArgumentParser):
 def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     p = _JsonParser(
         prog='workbench.py',
-        description=f'番茄工作台 V8.5（v{VERSION}）极简离线工具箱：init / pack / check / split / export',
+        description=f'番茄工作台 V8.6（v{VERSION}）极简离线工具箱：init / pack / check / split / export',
         want_json=want_json,
     )
     p.add_argument('-C', '--book', required=True, help='作品目录路径（必须在技能目录之外）')

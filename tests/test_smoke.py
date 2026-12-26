@@ -1,4 +1,4 @@
-"""Lean 7-test contract & smoke suite for 番茄工作台 V8.5."""
+"""Lean 7-test contract & smoke suite for 番茄工作台 V8.6."""
 from __future__ import annotations
 
 import ast
@@ -40,15 +40,15 @@ def cli_json(book: Path, *args: str, expect_code: int = 0) -> dict:
 
 class SmokeTest(unittest.TestCase):
     def test_entry_links_purity_and_dag(self):
-        """Entry synced, V8.5 metadata, all internal markdown links valid, zero fluff, acyclic stdlib _wb."""
+        """Entry synced, V8.6 metadata, all internal markdown links valid, zero fluff, acyclic stdlib _wb."""
         sync = run_py(SYNC, '--check')
         self.assertEqual(sync.returncode, 0, sync.stdout + sync.stderr)
-        self.assertEqual((VERSION, SCHEMA_VERSION), ('8.5.0', '7.0'))
+        self.assertEqual((VERSION, SCHEMA_VERSION), ('8.6.0', '7.0'))
         self.assertEqual(len(TASKS), 10)
         self.assertFalse((ROOT / 'docs').exists())
 
         skill_md = (ROOT / 'SKILL.md').read_text('utf-8')
-        self.assertIn('version: "8.5.0"', skill_md)
+        self.assertIn('version: "8.6.0"', skill_md)
 
         # Zero leftover concrete book / self-invented prose examples
         banned_fluff = re.compile(r'人在美利坚|柳枝|绣坊|绣娘|西瓜|热面|老板娘|老掌柜|渡船人|陈序|票号')
@@ -160,6 +160,12 @@ class SmokeTest(unittest.TestCase):
             self.assertIn('后台留底', p1['meta']['briefing'])
             self.assertIn('已发范围', p1['meta']['briefing'])
             self.assertIn('目标字数：2200', p1['meta']['briefing'])
+            self.assertNotIn('状态账.md', p1['meta']['briefing'])
+
+            (book / '设定/状态账.md').write_text('# 状态账\n- 银钱：十两。\n', 'utf-8')
+            p1_ledger = cli_json(book, 'pack', 'C001')
+            self.assertIn('状态账.md', p1_ledger['meta']['briefing'])
+            self.assertNotIn('银钱：十两', json.dumps(p1_ledger['layers'], ensure_ascii=False))
 
             for n, body in [(1, '首章' * 200), (2, '次章' * 200), (3, '第三章秘密' * 100), (4, '第四章开局' * 200)]:
                 (book / f'正文/C00{n}.md').write_text(f'# 第{n}章 节{n}\n\n{body}\n', 'utf-8')
@@ -280,14 +286,15 @@ class SmokeTest(unittest.TestCase):
             self.assertIn('narr_avg_sent_han', res['hygiene']['rhythm'])
             self.assertIn('narr_avg_clause_han', res['hygiene']['rhythm'])
 
-        # Crisp action with short dialogue lead-ins ("马进急了。") stays 0-FP
+        # Crisp action with short dialogue lead-ins & normal narrative colons stays 0-FP
         good_crisp = '# 第1章 急转\n\n' + '\n\n'.join([
             '马进急了。',
             '“老陈，这批货今晚过不了关，明天早上全得烂在码头！”',
             '老陈没抬头，拿指甲刮着茶碗沿上的茶叶末子：“急有什么用？老路子走不通了。”',
-            '马进把公文包往桌上一摔，几张盖着红章的提单滑了出来。',
-            '砰！前门门锁被一脚踹飞，木屑砸在茶几上。',
-            '老陈抓起提单塞进灶膛，划根火柴丢了进去，黄火苗蹿起来把纸角瞬间吞没。',
+            '马进把公文包往桌上一摔，心里顿时有了数：今晚若不改走水路，天亮前这批提单全成废纸。',
+            '砰！前门门锁被一脚踹飞，木屑砸在茶几上，门口布告板上赫然写着：亥时闭闸，违者扣船。',
+            '老陈抓起提单塞进灶膛，坏就坏在这儿：划根火柴丢进去的工夫，黄火苗蹿起来把纸角吞没了。',
+            '案头那几摞药材、麻绳、铁钉和账签早已被伙计分门别类码上了高架。',
         ]) * 3
         res_good = inspect_chapter(1, good_crisp, cfg={'carrier': 'mobile', 'rhythm': 'fast', 'register': 'plain'}, fc=fc, want_hygiene=True)
         self.assertEqual([x['code'] for x in res_good['hygiene']['vitality']], [])
@@ -323,6 +330,15 @@ class SmokeTest(unittest.TestCase):
         ]) * 3
         r_rep = inspect_chapter(1, bad_rep, cfg={'carrier': 'mobile', 'rhythm': 'steady', 'register': 'plain'}, fc=fc, want_hygiene=True)
         self.assertIn('report_list_style', [x['code'] for x in r_rep['hygiene']['vitality']])
+
+        # 3b. Structured inline label-colon checklist IS caught
+        bad_label_rep = '# 第1章 标签清单\n\n' + '\n\n'.join([
+            '“今夜布防如何？”值守问道。',
+            '巡夜小吏照本宣科报出一串条目，时间：亥时三刻；地点：西仓北角；人数：十二名壮丁。',
+            '下一批换防同样照单填写，器物：硬弓六张；口粮：干饼三十斤；口令：南风起。',
+        ]) * 3
+        r_lrep = inspect_chapter(1, bad_label_rep, cfg={'carrier': 'mobile', 'rhythm': 'steady', 'register': 'plain'}, fc=fc, want_hygiene=True)
+        self.assertIn('report_list_style', [x['code'] for x in r_lrep['hygiene']['vitality']])
 
         # 4. Mechanical swap repeat
         bad_swp = '# 第1章 机械替词\n\n' + '\n\n'.join([

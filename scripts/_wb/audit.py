@@ -17,8 +17,8 @@ from .rules import (
     AI_NAME_RE, AI_TONE_RE, AUTHOR_NOTE_RE, CARRIER_THRESHOLDS, COUNT_BEAT_RE, DASH_RE, EXCL_RE,
     FIRST_ORDER_RE, FOURTH_WALL_RE, HAN_RUN, INLINE_QUOTE_RE, JIANGUO_PLACE_RE,
     LEDGER_ACCOUNTING_RE, LEDGER_ACTION_RE, LUCHEN_IDIOM_RE, MECH_SWAP_GROUPS, ONOMATOPOEIA_RE,
-    PAIRED_DASH_RE, REPORT_SEQ_RE, REPORT_SUM_RE, RESIDUE_PATTERNS, SECOND_ORDER_RE,
-    SECOND_ORDER_WEIGHTS, SEMI_CLASSICAL_RE, STRUCT_COLLOQ_RE, SYMMETRIC_CLICHE_RE,
+    PAIRED_DASH_RE, REPORT_LABEL_COLON_RE, REPORT_SEQ_RE, REPORT_SUM_RE, RESIDUE_PATTERNS,
+    SECOND_ORDER_RE, SECOND_ORDER_WEIGHTS, SEMI_CLASSICAL_RE, STRUCT_COLLOQ_RE, SYMMETRIC_CLICHE_RE,
     inspect_flavor_clashes, load_flavor_contract, normalize_register, resolve_carrier_tier,
     semi_classical_ceiling,
 )
@@ -66,7 +66,7 @@ def _inspect_syntax_and_ledger(
     narr_sents: list[tuple[str, int]] = []
     narr_clauses: list[int] = []
     colon_non_dlg = 0
-    colon_inline = 0
+    label_colon = 0
     dash_chop = 0
     dun3 = 0
     consec_frag_p = frag_p_runs = 0
@@ -101,8 +101,8 @@ def _inspect_syntax_and_ledger(
         if p.endswith(('：', ':')) and not next_is_dlg:
             colon_non_dlg += 1
         p_no_time = re.sub(r'\d+\s*[:：]\s*\d+', '', p)
-        if not p.endswith(('：', ':')) and ('：' in p_no_time or ':' in p_no_time):
-            colon_inline += p_no_time.count('：') + p_no_time.count(':')
+        if not p.endswith(('：', ':')):
+            label_colon += len(REPORT_LABEL_COLON_RE.findall(p_no_time))
 
         p_no_paired = PAIRED_DASH_RE.sub('', p)
         for m in re.finditer(r'([^\s——])——([^——。！？\n]+)(?:[。！？]|$)', p_no_paired):
@@ -170,17 +170,23 @@ def _inspect_syntax_and_ledger(
     if tel_parts:
         hints.append({'code': 'telegraph_staccato', 'message': '电报碎句/硬断句：' + '；'.join(tel_parts)})
 
-    # 2. report_list_style
+    # 2. report_list_style (high-confidence report/checklist signals; ignore normal Chinese narrative colons)
     narr_joined = '\n'.join(narr_text_parts)
     seq_hits = len(REPORT_SEQ_RE.findall(narr_joined))
     sum_hits = len(REPORT_SUM_RE.findall(narr_joined))
-    rep_score = colon_non_dlg * 2 + (colon_inline if colon_inline >= 3 else 0) + dun3 * 2 + seq_hits * 2 + sum_hits * 2
-    if rep_score >= 4 or colon_non_dlg >= 2 or dun3 >= 3 or (seq_hits + sum_hits >= 2):
+    rep_score = colon_non_dlg * 2 + label_colon * 2 + dun3 * 2 + seq_hits * 2 + sum_hits * 2
+    if (
+        (seq_hits + sum_hits >= 2)
+        or label_colon >= 2
+        or (colon_non_dlg >= 3 and colon_non_dlg / k >= 0.6)
+        or (dun3 >= 3 and dun3 / k >= 0.8)
+        or (rep_score >= 6 and (seq_hits + sum_hits + label_colon >= 1 or colon_non_dlg >= 2))
+    ):
         rep_parts: list[str] = []
-        if colon_non_dlg:
+        if colon_non_dlg >= 2 or (colon_non_dlg and (seq_hits + sum_hits + label_colon)):
             rep_parts.append(f'非对话段末冒号 {colon_non_dlg} 处')
-        if colon_inline >= 3:
-            rep_parts.append(f'叙述句内冒号 {colon_inline} 处')
+        if label_colon:
+            rep_parts.append(f'句内标签清单 {label_colon} 处')
         if dun3 >= 2:
             rep_parts.append(f'顿号履历串 {dun3} 句')
         if seq_hits:
@@ -305,7 +311,7 @@ def inspect_chapter(
 
         # Track 2: Vitality & flavor hints
         thick_lim = scale['thick_fast'] if rhythm_mode == 'fast' else scale['thick_steady']
-        if p_cnt >= 4 and avg_p > thick_lim and not any(x['code'] == 'para_brick_wall' for x in hygiene['hard']):
+        if p_cnt >= 4 and round(avg_p, 1) > thick_lim and not any(x['code'] == 'para_brick_wall' for x in hygiene['hard']):
             hygiene['vitality'].append({'code': 'para_thick', 'message': f'段落偏厚（段均 {avg_p:.1f} > {thick_lim:.0f}）'})
 
         colloq = len(STRUCT_COLLOQ_RE.findall(body)) / k

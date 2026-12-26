@@ -192,8 +192,8 @@ def _render_l2(
 def _writing_focus(target: int, before_han: int, mode: str, rhythm: str) -> list[str]:
     if mode == 'review':
         return [
-            '- 诊断：找出最早落空的期待与未闭合条件，交付首要问题、原句证据与保留项。',
-            '- 实读验顺：以通读原文为准，理顺电报碎句、汇报腔、机械替词与正文记账流水，再核机检红线。',
+            '- 诊断：先找最早落空的期待与未闭合条件，交付首要问题、原句证据与保留项。',
+            '- 实读优先：机检只提供硬底线线索，通读原文按语境分清该改的病灶与应保留的好戏；轻度擦边的好章保持原貌。',
         ]
     if target == 1:
         focus = '读开篇「首屏与四类入场」「黄金三章」首章部分。从他今天急着办的事入场，写出读者等的结果。'
@@ -209,8 +209,8 @@ def _writing_focus(target: int, before_han: int, mode: str, rhythm: str) -> list
     return [
         f'- 主笔：{focus}',
         f'- 节奏控温：{valve}',
-        '- 句法与分段：段落随动作和视线自然落短，每句话都保持主谓完整、语序顺畅、读来有活人的呼吸。',
-        '- 后台留底：钱粮、库存、余额与时长留在后台保持自洽即可，正文只演牵动当下抉择的具体行动和结果。',
+        '- 活人气口：每句主谓完整，叙述带出视角人物的眼光与转念体温；日常对白顺着活人的气口说下去，把极短句号停顿留给情绪重锤、喘息、默契问答或包袱停顿。',
+        '- 后台留底：钱粮、库存、余额与时间差留在后台核对，正文只演牵动当下抉择的具体行动、冲突戏肉与可见结果。',
         '- 闭合检查：核清核心条件是否已在前文或现场成立、主冲突是否正面兑现并有人亲见代价、章末是否留下具体下一步。',
     ]
 
@@ -343,6 +343,8 @@ def cmd_pack(book: Path, args) -> int:
         briefing_lines.append(f'- 提示：未找到 {cid(target)} 轻纲，可先补章纲或明示临时假设试写。')
     if target > 3 and not samples_visible and mode == 'write':
         briefing_lines.append('- 声线提示：三章已过，可从定稿正文挑 2–3 段原生样段写入 设定/作品设定.md 稳住声线。')
+    if (book / '设定' / '状态账.md').is_file():
+        briefing_lines.append('- 后台账本：检测到 设定/状态账.md，核对精确硬账可按需查阅，正文只演冲突与结果。')
     briefing_lines.extend(_writing_focus(target, before_han, mode, rhythm))
     briefing = '\n'.join(briefing_lines) + '\n'
 

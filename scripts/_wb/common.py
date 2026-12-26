@@ -9,7 +9,7 @@ from typing import Any
 from .rules import HAN_RUN
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = '8.5.0'
+VERSION = '8.6.0'
 SCHEMA_VERSION = '7.0'
 MAX_FILE_BYTES = 200 * 1024 * 1024
 _INVISIBLE_RE = re.compile(r'[\ufeff\u200b\u200c\u200d\u2060]')

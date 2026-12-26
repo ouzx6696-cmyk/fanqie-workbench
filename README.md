@@ -1,8 +1,8 @@
-# 番茄工作台（Fanqie Workbench V8.5）
+# 番茄工作台（Fanqie Workbench V8.6）
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib%20only-3776AB.svg)](scripts/workbench.py)
-[![Skill V8.5](https://img.shields.io/badge/Skill-V8.5-orange.svg)](SKILL.md)
+[![Skill V8.6](https://img.shields.io/badge/Skill-V8.6-orange.svg)](SKILL.md)
 [![Zero Network](https://img.shields.io/badge/Dependencies-Zero%20Network-2ea44f.svg)](scripts/_wb/pack.py)
 
 **一套面向中文长篇网络小说的 Agent 创作技能，由七册精炼方法论、三册核心流程与五条离线辅助命令组成。**
@@ -41,7 +41,7 @@ git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git .agents/skills/f
 - **贯通全书的追读方法**：七册方法以“期待 → 阻力 → 选择 → 兑现 → 新问题”贯穿立意、定味、结构、场景、正文、开篇与审改；拆书结果沉淀为带有适用边界的条件提示词，落稿前则通过五问核对主戏闭合与人物活人感。
 - **全题材的风味解耦**：将阅读载体（`carrier`）、兑现节奏（`rhythm`）、语言语域（`register`）与单书风味契约彼此拆开，既能胜任快爽打脸，也能稳稳托住考据稳推、慢燃世情与叠档长篇。
 - **轻量的百章连载记忆**：仅用六份模板承载全书核心记忆。`pack` 自动组装五层防泄底上下文（风味与原生样段、当幕计划与活伏笔及近两幕总结、前文滑窗、点名人物含小人物与退场表、当章轻纲），并在早章自动剥离幕末合同与人物未揭底牌。
-- **客观机检与无损读写**：`check` 提供机械硬伤检查、双轨二十码卫生体检（含电报碎句、汇报腔、机械替词复读与正文记账流水质检）、破味词识别、章长与未发存稿统计、章节接缝分析以及跨卷章题查重；`split` 可以无损切分整本旧稿生肉，`export` 则能合并导出纯净 TXT 并自动读回核验。
+- **客观机检与实读分工**：`check` 负责检查机械错漏、双轨二十码卫生红线、破味词、章长与未发存稿统计、章节衔接以及跨卷章题查重；对白气口、叙述体温、礼法分寸与冲突戏肉等需要结合上下文判断的细节，则由七册方法论明确取舍尺度，交由 Agent 通读原文拿捏。`split` 无损切分旧稿生肉，`export` 合并导出纯净 TXT 并自动读回核验。
 
 ---
 
