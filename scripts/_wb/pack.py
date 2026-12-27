@@ -7,17 +7,16 @@ import re
 from typing import Any
 
 from .common import (
-    SCHEMA_VERSION, VERSION, WorkbenchError, assert_no_symlink, atomic_write, cid, count_han,
+    ACT_RE, SCHEMA_VERSION, VERSION, WorkbenchError, assert_no_symlink, atomic_write, cid, count_han,
     extract_h2, in_book, load_book_config, read_text, scan_chapters, split_sections, split_title,
 )
 from .routes import route
 from .rules import load_flavor_contract, normalize_register, resolve_carrier_tier
 
-_ACT_RE = re.compile(r'###\s*第[^\n（(]*[（(]\s*C?(\d+)\s*[-–~～]\s*C?(\d+)\s*[）)]', re.I)
-_FUTURE_CAST_RE = re.compile(r'(?m)^\s*-\s*(?:远期演进|未揭底牌|后续变化|未来动向).*$')
-_ACT_CONTRACT_RE = re.compile(r'(?m)^\s*-\s*幕初[→>-]+幕末状态变更合同.*$')
+_FUTURE_CAST_RE = re.compile(r'(?m)^[ \t]*-[ \t]*(?:远期演进|未揭底牌|后续变化|未来动向).*(?:\n[ \t]+[^\n]*)*')
+_ACT_CONTRACT_RE = re.compile(r'(?m)^[ \t]*-[ \t]*(?:幕初[→>-]+幕末状态变更合同|幕末变化).*(?:\n[ \t]+[^\n]*)*')
 _SOURCE_CH_RE = re.compile(r'来源[：:]\s*C0*(\d+)', re.I)
-_INLINE_CH_RE = re.compile(r'\bC0*(\d+)\b', re.I)
+_INLINE_CH_RE = re.compile(r'(?<![A-Za-z0-9])C0*(\d{1,5})(?![A-Za-z0-9])', re.I)
 
 _RHYTHM_GUIDANCE = {
     'fast': '快爽节奏：显性回报前置、动作轻快，靠已成立条件过关，对手按真实算盘应对。',
@@ -42,13 +41,35 @@ def _strip_empty_bullets(text: str) -> str:
 
 
 def _filter_historical_lines(text: str, max_ch: int) -> str:
-    kept = []
+    kept: list[str] = []
+    skip_indent: int | None = None
     for ln in text.splitlines():
+        if not ln.strip():
+            if skip_indent is None:
+                kept.append(ln)
+            continue
+        indent = len(ln) - len(ln.lstrip(' \t'))
+        if skip_indent is not None:
+            if indent > skip_indent:
+                continue
+            skip_indent = None
         nums = [int(m.group(1)) for m in _INLINE_CH_RE.finditer(ln)]
         if nums and any(n > max_ch for n in nums):
+            skip_indent = indent
             continue
         kept.append(ln)
     return '\n'.join(kept).strip()
+
+
+def _filter_section_body(section: str, max_ch: int) -> str:
+    """Keep the leading markdown heading intact while filtering future chapter references in its body."""
+    if not section:
+        return ''
+    head, sep, body = section.partition('\n')
+    if not sep:
+        return section
+    filtered = _filter_historical_lines(body, max_ch)
+    return f'{head}\n{filtered}'.strip() if filtered else head.strip()
 
 
 def _find_outline(book: Path, target: int) -> tuple[str, int, int, str, str]:
@@ -60,7 +81,8 @@ def _find_outline(book: Path, target: int) -> tuple[str, int, int, str, str]:
         if p.name != '幕次总结.md' and not p.name.startswith('.')
     )
     for path in files:
-        text = read_text(path)
+        assert_no_symlink(book, path.relative_to(book))
+        text = _strip_comments(read_text(path))
         ch_block = ''
         for title, body in split_sections(text, level=3):
             m = re.fullmatch(r'C0*(\d+)(?:\b.*)?', title, re.I)
@@ -71,7 +93,7 @@ def _find_outline(book: Path, target: int) -> tuple[str, int, int, str, str]:
         act_start, act_end = 1, target
         for title, body in split_sections(text, level=3):
             full = f'### {title}\n{body}'.strip()
-            m = _ACT_RE.match(f'### {title}')
+            m = ACT_RE.match(f'### {title}')
             if m:
                 s, e = int(m.group(1)), int(m.group(2))
                 if s <= target <= e:
@@ -104,6 +126,8 @@ def _load_acts_file(book: Path, before_chapter: int, *, limit: int = 2) -> tuple
                 continue
             cleaned = re.sub(rf'(?mi)^-\s*卷末设定已重构[：:]\s*C0*{ch}[ \t]*$', '', _strip_comments(body)).strip()
             if cleaned:
+                cleaned = _filter_historical_lines(cleaned, before_chapter - 1)
+            if cleaned:
                 by_ch[ch] = cleaned
     return fs_body, sorted(by_ch.items())[-limit:]
 
@@ -126,12 +150,19 @@ def _parse_summons(ch_block: str) -> tuple[list[str], list[str]]:
 
 def _match_cards(sections: list[tuple[str, str]], wanted: list[str]) -> tuple[list[str], list[str]]:
     matched, missing = [], []
+    ordered = sorted(sections, key=lambda t: len(t[0]))
     for name in wanted:
         hit = None
-        for title, body in sections:
-            if name in title:
+        for title, body in ordered:
+            if title == name:
                 hit = f'### {title}\n{body}'.strip()
                 break
+        if not hit:
+            for title, body in ordered:
+                base = re.split(r'[（(\s：:—]', title, maxsplit=1)[0]
+                if base == name:
+                    hit = f'### {title}\n{body}'.strip()
+                    break
         if hit:
             if hit not in matched:
                 matched.append(hit)
@@ -158,7 +189,7 @@ def _match_table_rows(section_md: str, wanted: list[str], *, max_ch: int | None 
         rows.append((cells[0], s))
     matched, missing = [], []
     for name in wanted:
-        hit = next((line for first, line in rows if name in first), None)
+        hit = next((line for first, line in rows if name in re.split(r'[、，,／/（()）\s]+', first)), None)
         if hit:
             if hit not in matched:
                 matched.append(hit)
@@ -245,8 +276,9 @@ def cmd_pack(book: Path, args) -> int:
     fc = load_flavor_contract(book)
     l0_parts: list[str] = []
     if fc.core_text:
-        core = _filter_historical_lines(fc.core_text, hist_cap) if historical else fc.core_text
-        l0_parts.append('# 风味契约\n' + core)
+        core = _filter_historical_lines(fc.core_text, hist_cap)
+        if core:
+            l0_parts.append('# 风味契约\n' + core)
     bible_path = book / '设定' / '作品设定.md'
     bible_txt = read_text(bible_path) if bible_path.is_file() else ''
     samples_visible: list[str] = []
@@ -254,31 +286,34 @@ def cmd_pack(book: Path, args) -> int:
         for kw in ('创作基因', '锁定边界', '世界刻度'):
             sec = _strip_empty_bullets(extract_h2(bible_txt, kw))
             if sec:
-                if historical:
-                    sec = _filter_historical_lines(sec, hist_cap)
-                l0_parts.append(sec)
+                sec = _filter_historical_lines(sec, hist_cap)
+                if sec.partition('\n')[2].strip():
+                    l0_parts.append(sec)
         sample_h2 = extract_h2(bible_txt, '原生样段')
         for title, body in split_sections(sample_h2, level=3):
             clean_b = _strip_comments(body)
             if not clean_b:
                 continue
             m_src = _SOURCE_CH_RE.search(title)
-            if historical and (not m_src or int(m_src.group(1)) > hist_cap):
+            if (historical and not m_src) or (m_src and int(m_src.group(1)) > hist_cap):
                 continue
             samples_visible.append(f'### {title}\n{clean_b}')
     if samples_visible:
         l0_parts.append('## 原生样段\n' + '\n\n'.join(samples_visible))
     elif fc.cold_start_text:
-        l0_parts.append(fc.cold_start_text)
+        cs = _filter_section_body(fc.cold_start_text, hist_cap)
+        if cs.partition('\n')[2].strip():
+            l0_parts.append(cs)
     l0_content = '\n\n'.join(p for p in l0_parts if p)
 
     # L1: Visible act outline + active foreshadowing + recent 2 act summaries (< target)
     act_block, act_start, act_end, ch_block, outline_rel = _find_outline(book, target)
-    act_visible = _strip_empty_bullets(act_block)
+    act_raw = _strip_comments(act_block)
     stripped_contract = False
-    if act_visible and (act_end - target) >= 2 and _ACT_CONTRACT_RE.search(act_visible):
-        act_visible = _ACT_CONTRACT_RE.sub('', act_visible).strip()
+    if act_raw and (act_end - target) >= 2 and _ACT_CONTRACT_RE.search(act_raw):
+        act_raw = _ACT_CONTRACT_RE.sub('', act_raw).strip()
         stripped_contract = True
+    act_visible = _strip_empty_bullets(_filter_section_body(act_raw, hist_cap)) if act_raw else ''
     active_fs, summaries = _load_acts_file(book, target, limit=2)
     fs_txt = ('### 未结伏笔与旧账\n' + active_fs) if active_fs else ''
     summary_txt = ''
@@ -289,33 +324,50 @@ def cmd_pack(book: Path, args) -> int:
     # L3: Summoned rules & cast (core H3 cards + minor/archived table rows)
     wanted_chars, wanted_rules = _parse_summons(ch_block)
     l3_parts: list[str] = []
-    if bible_txt and wanted_rules:
-        rule_secs = [(t, b) for t, b in split_sections(bible_txt, level=3) if not t.startswith('切片')]
-        cards, _ = _match_cards(rule_secs, wanted_rules)
-        for card in cards:
-            c = _filter_historical_lines(card, hist_cap) if historical else card
-            l3_parts.append(_strip_empty_bullets(c))
+    unresolved_rules: list[str] = []
+    unresolved_chars: list[str] = []
+    if wanted_rules:
+        if bible_txt:
+            rule_secs = [(t, b) for t, b in split_sections(bible_txt, level=3) if not t.startswith('切片')]
+            cards, unresolved_rules = _match_cards(rule_secs, wanted_rules)
+            for card in cards:
+                c = _strip_empty_bullets(_filter_section_body(card, hist_cap))
+                if c.partition('\n')[2].strip():
+                    l3_parts.append(c)
+                else:
+                    unresolved_rules.append(card.partition('\n')[0].lstrip('#').strip())
+        else:
+            unresolved_rules = list(wanted_rules)
+        if unresolved_rules:
+            l3_parts.append('点名但无可见规则：' + '、'.join(dict.fromkeys(unresolved_rules)))
     cast_path = book / '设定' / '人物.md'
-    if cast_path.is_file() and wanted_chars:
-        cast_txt = read_text(cast_path)
-        cards, rem = _match_cards(split_sections(cast_txt, level=3), wanted_chars)
-        for card in cards:
-            vis = _FUTURE_CAST_RE.sub('', card)
-            if historical:
-                vis = _filter_historical_lines(vis, hist_cap)
-            l3_parts.append(_strip_empty_bullets(vis))
-        if rem:
-            minor_rows, rem = _match_table_rows(
-                extract_h2(cast_txt, '小人物'), rem, max_ch=hist_cap if historical else None
-            )
-            if minor_rows:
-                l3_parts.append('### 召回小人物\n' + '\n'.join(minor_rows))
-        if rem:
-            arch_rows, _ = _match_table_rows(
-                extract_h2(cast_txt, '归档', '退场'), rem, max_ch=hist_cap if historical else None
-            )
-            if arch_rows:
-                l3_parts.append('### 召回退场人物\n' + '\n'.join(arch_rows))
+    if wanted_chars:
+        if cast_path.is_file():
+            cast_txt = read_text(cast_path)
+            cards, rem = _match_cards(split_sections(cast_txt, level=3), wanted_chars)
+            for card in cards:
+                vis = _FUTURE_CAST_RE.sub('', _strip_comments(card))
+                vis = _strip_empty_bullets(_filter_section_body(vis, hist_cap))
+                if vis.partition('\n')[2].strip():
+                    l3_parts.append(vis)
+                else:
+                    rem.append(card.partition('\n')[0].lstrip('#').strip())
+            if rem:
+                minor_rows, rem = _match_table_rows(
+                    extract_h2(cast_txt, '小人物'), rem, max_ch=hist_cap
+                )
+                if minor_rows:
+                    l3_parts.append('### 召回小人物\n' + '\n'.join(minor_rows))
+            if rem:
+                arch_rows, unresolved_chars = _match_table_rows(
+                    extract_h2(cast_txt, '归档', '退场'), rem, max_ch=hist_cap
+                )
+                if arch_rows:
+                    l3_parts.append('### 召回退场人物\n' + '\n'.join(arch_rows))
+        else:
+            unresolved_chars = list(wanted_chars)
+        if unresolved_chars:
+            l3_parts.append('点名但无可见资料：' + '、'.join(dict.fromkeys(unresolved_chars)))
     l3_content = '\n\n'.join(p for p in l3_parts if p)
 
     # L4: Target chapter outline
@@ -397,6 +449,8 @@ def cmd_pack(book: Path, args) -> int:
         'anchored_chapters': [cid(n) for n in anchor_nums],
         'degraded': degraded,
         'act_contract_stripped': stripped_contract,
+        'unresolved_chars': list(dict.fromkeys(unresolved_chars)),
+        'unresolved_rules': list(dict.fromkeys(unresolved_rules)),
         'outline_file': outline_rel or None,
         'est_tokens': est_tokens,
         'out': written_out,

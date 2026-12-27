@@ -9,9 +9,11 @@ from typing import Any
 from .rules import HAN_RUN
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = '8.6.0'
+VERSION = '8.9.0'
 SCHEMA_VERSION = '7.0'
 MAX_FILE_BYTES = 200 * 1024 * 1024
+VOLUME_RE = re.compile(r'##\s+第[^（(\n]*卷[^（(\n]*[（(]\s*C?(\d{1,5})\s*[-–~～]\s*C?(\d{1,5})\s*[）)]', re.I)
+ACT_RE = re.compile(r'###\s*第[^\n（(]*[（(]\s*C?(\d{1,5})\s*[-–~～]\s*C?(\d{1,5})\s*[）)]', re.I)
 _INVISIBLE_RE = re.compile(r'[\ufeff\u200b\u200c\u200d\u2060]')
 _CN_DIGITS = {'零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}
 _CN_UNITS = {'十': 10, '百': 100, '千': 1000, '万': 10000}
@@ -38,8 +40,8 @@ def parse_cn_int(token: str) -> int | None:
     s = normalize_digits((token or '').strip())
     if not s:
         return None
-    if s.isdigit():
-        return int(s)
+    if s.isascii() and s.isdigit():
+        return int(s) if len(s) <= 12 else None
     total = sec = num = 0
     for ch in s:
         if ch in _CN_DIGITS:
@@ -199,6 +201,21 @@ def load_book_config(book: Path) -> dict[str, Any]:
     return cfg
 
 
+def parse_chapter_words(raw: Any) -> tuple[int, int, bool] | None:
+    """Parse book.yaml chapter_words as (low, high, is_range) or None."""
+    if raw is None or raw == '':
+        return None
+    if isinstance(raw, int):
+        return (raw, raw, False) if 0 < raw <= 999999 else None
+    s = normalize_digits(str(raw).strip())
+    m = re.fullmatch(r'(\d{1,6})\s*[-–~～]\s*(\d{1,6})', s)
+    if m:
+        lo, hi = int(m.group(1)), int(m.group(2))
+        return (lo, hi, True) if 0 < lo <= hi else None
+    n = parse_cn_int(s)
+    return (n, n, False) if n and 0 < n <= 999999 else None
+
+
 def count_han(text: str) -> int:
     return sum(len(m) for m in HAN_RUN.findall(text))
 
@@ -280,7 +297,7 @@ def extract_h2(text: str, *keywords: str) -> str:
 def split_sections(text: str, level: int = 3) -> list[tuple[str, str]]:
     prefix = '#' * level + ' '
     out: list[tuple[str, str]] = []
-    for block in re.split(rf'(?m)(?=^{re.escape(prefix)})', text):
+    for block in re.split(rf'(?m)(?=^#{{1,{level}}} )', text):
         if block.startswith(prefix):
             title, _, body = block.partition('\n')
             out.append((title[len(prefix):].strip(), body.strip()))

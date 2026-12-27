@@ -1,4 +1,4 @@
-"""Lean 7-test contract & smoke suite for 番茄工作台 V8.6."""
+"""Contract & smoke test suite for 番茄工作台 V8.9."""
 from __future__ import annotations
 
 import ast
@@ -17,6 +17,7 @@ SYNC = ROOT / 'scripts' / 'sync_entry.py'
 sys.path.insert(0, str(ROOT / 'scripts'))
 from _wb import DOCS, SCHEMA_VERSION, TASKS, VERSION, route
 from _wb.audit import inspect_chapter
+from _wb.common import split_sections
 from _wb.rules import FlavorContract, HYGIENE_CODES, VITALITY_CODES
 
 
@@ -40,33 +41,31 @@ def cli_json(book: Path, *args: str, expect_code: int = 0) -> dict:
 
 class SmokeTest(unittest.TestCase):
     def test_entry_links_purity_and_dag(self):
-        """Entry synced, V8.6 metadata, all internal markdown links valid, zero fluff, acyclic stdlib _wb."""
+        """Entry synced, V8.9 metadata, all internal markdown links valid, zero fluff, acyclic stdlib _wb."""
         sync = run_py(SYNC, '--check')
         self.assertEqual(sync.returncode, 0, sync.stdout + sync.stderr)
-        self.assertEqual((VERSION, SCHEMA_VERSION), ('8.6.0', '7.0'))
-        self.assertEqual(len(TASKS), 10)
+        self.assertEqual((VERSION, SCHEMA_VERSION), ('8.9.0', '7.0'))
+        self.assertEqual(len(TASKS), 15)
         self.assertFalse((ROOT / 'docs').exists())
 
         skill_md = (ROOT / 'SKILL.md').read_text('utf-8')
-        self.assertIn('version: "8.6.0"', skill_md)
+        self.assertIn('version: "8.9.0"', skill_md)
+        self.assertIn('compatibility:', skill_md)
 
-        # Zero leftover concrete book / self-invented prose examples
+        # Zero leftover concrete book / self-invented prose examples + all local links valid across entire repo
         banned_fluff = re.compile(r'人在美利坚|柳枝|绣坊|绣娘|西瓜|热面|老板娘|老掌柜|渡船人|陈序|票号')
-        md_files = [
-            ROOT / 'SKILL.md', ROOT / 'README.md', ROOT / 'DESIGN.md',
-            *(ROOT / 'references/methods').glob('*.md'),
-            *(ROOT / 'references/flows').glob('*.md'),
-        ]
-        for md in md_files:
+        all_mds = [p for p in ROOT.rglob('*.md') if '.git' not in p.parts]
+        for md in all_mds:
             txt = md.read_text('utf-8')
-            if md.name not in ('README.md', 'DESIGN.md'):
-                self.assertIsNone(banned_fluff.search(txt), f'unexpected example in {md.name}')
+            rel_posix = md.relative_to(ROOT).as_posix()
+            if md.name not in ('README.md', 'DESIGN.md') and not rel_posix.startswith('references/examples/'):
+                self.assertIsNone(banned_fluff.search(txt), f'unexpected example in {rel_posix}')
             # Verify all local relative markdown links resolve to existing files
             for target in re.findall(r'\]\(([^)#]+?)(?:#[^)]+)?\)', txt):
                 if target.startswith(('http://', 'https://', 'mailto:', 'file:')):
                     continue
                 resolved = (md.parent / target).resolve()
-                self.assertTrue(resolved.exists(), f'broken link {target} in {md.relative_to(ROOT)}')
+                self.assertTrue(resolved.exists(), f'broken link {target} in {rel_posix}')
 
         for key in TASKS:
             info = route(key)
@@ -75,6 +74,13 @@ class SmokeTest(unittest.TestCase):
             if info['role'] in ('writer', 'planner'):
                 self.assertIn(DOCS['surgery'], info['forbidden_docs'])
                 self.assertIn('references/examples/', info['forbidden_docs'])
+            if info['role'] == 'writer':
+                self.assertIn('references/genres/', info['forbidden_docs'])
+                self.assertIn('草稿/构盘/', info['forbidden_docs'])
+                self.assertNotIn('tests/', info['forbidden_docs'])
+                for forb in info['forbidden_docs']:
+                    if not forb.startswith('草稿/'):
+                        self.assertTrue((ROOT / forb).exists(), f'non-existent forbidden path {forb}')
 
         wb_dir = ROOT / 'scripts' / '_wb'
         graph: dict[str, set[str]] = {}
@@ -94,6 +100,10 @@ class SmokeTest(unittest.TestCase):
             if py.stem != '__init__':
                 graph[py.stem] = deps
 
+        # blueprint & capacity stay decoupled from pack
+        self.assertEqual(graph['blueprint'], {'common'})
+        self.assertEqual(graph['capacity'], {'common'})
+
         visiting, visited = set(), set()
 
         def dfs(m: str) -> None:
@@ -110,7 +120,11 @@ class SmokeTest(unittest.TestCase):
             dfs(m)
 
     def test_pack_foreshadow_cast_tables_rhythm_and_budget(self):
-        """pack recalls core/minor/archived cast, injects active foreshadowing & act summaries, respects history & max-chars."""
+        """pack recalls core/minor/archived cast, strips Chinese-adjacent future refs, keeps opening/briefing & max-chars."""
+        # Verify split_sections terminates H3 block at subsequent H2 heading
+        secs = split_sections('### A\nbodyA\n## NextH2\noutside\n### B\nbodyB\n', level=3)
+        self.assertEqual(secs, [('A', 'bodyA'), ('B', 'bodyB')])
+
         with tempfile.TemporaryDirectory() as tmp:
             book = Path(tmp)
             init = cli_json(book, 'init')
@@ -121,11 +135,21 @@ class SmokeTest(unittest.TestCase):
             )
             (book / 'book.yaml').write_text(cfg, 'utf-8')
             (book / '设定/风味契约.md').write_text(
-                '## 叙述目光与实物落点\n- 先辨铜钱磨损。\n- C003 后章暗记。\n', 'utf-8'
+                '## 叙述目光与实物落点\n- 先辨铜钱磨损。\n- 于C003揭示的后章暗记。\n\n'
+                '## 冷启动质感锚点\n- 开篇日常样段。\n- 于C004得知冷启动秘密。\n', 'utf-8'
+            )
+            (book / '设定/作品设定.md').write_text(
+                '# 作品设定\n\n## 规则与势力\n\n'
+                '### 灵气体系：三级规则\n- 代价：耗寿。\n- 于C003开启的远期形态。\n\n'
+                '### A-17（旧型）\n- 使用代价：消耗一次授权。\n',
+                'utf-8',
             )
             (book / '设定/人物.md').write_text(
-                '## 核心人物\n### 沈渡（船夫）\n- 当前目标：追回三文找零。\n'
-                '- 远期演进与未揭底牌：实为前朝司库。\n\n'
+                '## 核心人物\n'
+                '### 沈渡（船夫）\n- 当前目标：追回三文找零。\n'
+                '- C004 获知：\n  - 父亲仍然活着。\n  - 失踪案另有隐情。\n'
+                '- 远期演进与未揭底牌：实为前朝司库。\n  - 缩进子项：C009 公开身份。\n\n'
+                '### 沈渡远（堂兄）\n- 当前目标：守仓库。\n\n'
                 '## 常驻小人物名录\n| 姓名与称呼 | 身份与营生 | 在乎什么 | 说话与动作特征 |\n|---|---|---|---|\n'
                 '| 阿福 | 码头茶童 | 攒钱买鞋 | 爱踮脚张望 |\n\n'
                 '## 归档与退场人物\n| 姓名与称呼 | 退场章号与去向 | 留存关系或伏笔 |\n|---|---|---|\n'
@@ -133,34 +157,71 @@ class SmokeTest(unittest.TestCase):
                 'utf-8',
             )
             (book / '大纲/全书规划.md').write_text(
-                '### 第1幕 找零（C001-C003）\n- 本卷收官：是\n'
-                '- 幕初→幕末状态变更合同：远期幕末真相。\n'
-                '### C001\n- 核心主戏：当面验币。\n- 出场人物：沈渡、阿福、账房周老\n'
-                '### C002\n- 核心主戏：借规则反压。\n- 出场人物：沈渡\n'
+                '## 第1卷 渡口（C001-C006）\n\n'
+                '### 第1幕 找零（C001-C004）\n- 本卷收官：否\n'
+                '- 当前可见压力：渡口涨价。\n'
+                '- 于C004揭示幕内秘密。\n'
+                '- 幕初→幕末状态变更合同（早章装包时自动剥离）：\n'
+                '  - 幕末揭露真正的幕后人物。\n'
+                '  - 主角失去原有身份。\n'
+                '### C001\n- 核心主戏：当面验币。\n- 出场人物：沈渡、阿福、账房周老、路人甲\n- 动用规则与器物：灵气体系、A-17、A、不存在规则\n'
+                '### C002\n- 核心主戏：借规则反压。\n- 出场人物：沈渡、账房周老\n'
                 '### C003\n- 核心主戏：收第一笔账。\n- 出场人物：沈渡\n'
-                '### 第2幕 过江（C004-C006）\n'
-                '### C004\n- 核心主戏：新岸开局。\n- 出场人物：沈渡\n'
-                '### C005\n- 核心主戏：再起波澜。\n- 出场人物：沈渡\n', 'utf-8'
+                '### C004\n- 核心主戏：一幕收官。\n- 出场人物：沈渡\n'
+                '### 第2幕 过江（C005-C006）\n'
+                '### C005\n- 核心主戏：新岸开局。\n- 出场人物：沈渡\n', 'utf-8'
             )
             (book / '大纲/幕次总结.md').write_text(
-                '# 幕次总结\n\n## 未结伏笔与旧账\n- C001 缺角印章仍在船板夹层。\n- C003 码头管事暗中记下船号。\n\n'
-                '## 各幕总结\n### 截至 C003\n第一幕讨回三文渡资，逼出管事改口。\n- 卷末设定已重构：C003\n',
+                '# 幕次总结\n\n## 未结伏笔与旧账\n- C001 缺角印章仍在船板夹层。\n- 于C003码头管事暗中记下船号。\n\n'
+                '## 各幕总结\n### 截至 C001\n首章站稳脚跟。\n- 于C004得知总结秘密。\n\n'
+                '### 截至 C004\n第一幕讨回三文渡资，逼出管事改口。\n- 卷末设定已重构：C004\n',
                 'utf-8',
             )
 
             p1 = cli_json(book, 'pack', 'C001')
             layers = {x['id']: x['content'] for x in p1['layers']}
-            self.assertIn('沈渡', layers['L3_SUMMONED'])
+            self.assertIn('沈渡（船夫）', layers['L3_SUMMONED'])
+            self.assertNotIn('沈渡远', layers['L3_SUMMONED'])
+            self.assertNotIn('父亲仍然活着', layers['L3_SUMMONED'])
+            self.assertNotIn('失踪案另有隐情', layers['L3_SUMMONED'])
+            self.assertIn('灵气体系：三级规则', layers['L3_SUMMONED'])
+            self.assertIn('A-17（旧型）', layers['L3_SUMMONED'])
+            self.assertNotIn('远期形态', layers['L3_SUMMONED'])
+            self.assertIn('点名但无可见规则：A、不存在规则', layers['L3_SUMMONED'])
+            self.assertEqual(p1['meta']['unresolved_rules'], ['A', '不存在规则'])
             self.assertIn('阿福', layers['L3_SUMMONED'])
-            self.assertIn('账房周老', layers['L3_SUMMONED'])
+            # 账房周老 exits in C001, so before C001 is written his exit row is shielded from spoiling C001
+            self.assertNotIn('远走北岸', layers['L3_SUMMONED'])
+            self.assertIn('点名但无可见资料：账房周老、路人甲', layers['L3_SUMMONED'])
+            self.assertEqual(p1['meta']['unresolved_chars'], ['账房周老', '路人甲'])
             self.assertNotIn('前朝司库', layers['L3_SUMMONED'])
-            self.assertNotIn('远期幕末真相', layers['L1_ACT_STATE'])
+            self.assertNotIn('公开身份', layers['L3_SUMMONED'])
+            self.assertTrue(p1['meta']['act_contract_stripped'])
+            self.assertIn('第1幕 找零（C001-C004）', layers['L1_ACT_STATE'])
+            self.assertNotIn('幕后人物', layers['L1_ACT_STATE'])
+            self.assertNotIn('失去原有身份', layers['L1_ACT_STATE'])
+            self.assertNotIn('幕内秘密', layers['L1_ACT_STATE'])
+            self.assertNotIn('后章暗记', layers['L0_BOOK_CONSTANTS'])
+            self.assertNotIn('冷启动秘密', layers['L0_BOOK_CONSTANTS'])
+            self.assertEqual(p1['meta']['routing']['task'], 'opening')
+            self.assertIn('<!-- ENGINE_BRIEFING -->', p1['meta']['briefing'])
             self.assertIn('稳推节奏', p1['meta']['briefing'])
             self.assertIn('主谓完整', p1['meta']['briefing'])
             self.assertIn('后台留底', p1['meta']['briefing'])
             self.assertIn('已发范围', p1['meta']['briefing'])
             self.assertIn('目标字数：2200', p1['meta']['briefing'])
             self.assertNotIn('状态账.md', p1['meta']['briefing'])
+
+            # Golden 3 chapters: C002 still routes to opening, recalls 账房周老, strips empty-header contract & summary future info
+            p2 = cli_json(book, 'pack', 'C002')
+            p2_layers = {x['id']: x['content'] for x in p2['layers']}
+            self.assertEqual(p2['meta']['routing']['task'], 'opening')
+            self.assertTrue(p2['meta']['act_contract_stripped'])
+            self.assertNotIn('幕后人物', p2_layers['L1_ACT_STATE'])
+            self.assertNotIn('总结秘密', p2_layers['L1_ACT_STATE'])
+            self.assertIn('首章站稳脚跟', p2_layers['L1_ACT_STATE'])
+            self.assertIn('账房周老', p2_layers['L3_SUMMONED'])
+            self.assertIn('缺角印章', p2_layers['L3_SUMMONED'])
 
             (book / '设定/状态账.md').write_text('# 状态账\n- 银钱：十两。\n', 'utf-8')
             p1_ledger = cli_json(book, 'pack', 'C001')
@@ -170,19 +231,141 @@ class SmokeTest(unittest.TestCase):
             for n, body in [(1, '首章' * 200), (2, '次章' * 200), (3, '第三章秘密' * 100), (4, '第四章开局' * 200)]:
                 (book / f'正文/C00{n}.md').write_text(f'# 第{n}章 节{n}\n\n{body}\n', 'utf-8')
 
-            # Historical review of C002: keeps C001 foreshadowing, hides C003 foreshadowing/summary/prose
+            # Historical review of C002: keeps C001 foreshadowing, hides Chinese-adjacent C003 foreshadowing/summary/prose
             rev = cli_json(book, 'pack', 'C002', '--mode', 'review')
             dumped = json.dumps(rev, ensure_ascii=False)
             self.assertIn('缺角印章', dumped)
             self.assertNotIn('暗中记下船号', dumped)
             self.assertNotIn('第三章秘密', dumped)
             self.assertNotIn('后章暗记', dumped)
+            self.assertNotIn('总结秘密', dumped)
 
             # Act 2 C005 carries active foreshadowing + recent act summary; --max-chars degrades gracefully
             p5 = cli_json(book, 'pack', 'C005', '--max-chars', '600', '--out', '草稿/pack_C005.md')
             saved = (book / p5['meta']['out']).read_text('utf-8')
             self.assertIn('第一幕讨回三文渡资', saved)
             self.assertIn('暗中记下船号', saved)
+
+    def test_blueprint_and_capacity_planning_tools(self):
+        """blueprint verifies volume/act/chapter coverage, prerequisites, trace/impact & threads; capacity computes budgets."""
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp)
+            # Missing outline dir returns clean error code 2
+            miss = cli_json(book, 'blueprint', 'C004', expect_code=2)
+            self.assertEqual(miss['error']['code'], 'missing_outline_dir')
+
+            cli_json(book, 'init')
+            # Real init template with empty optional - 前置章： passes blueprint cleanly
+            real_tpl = (book / '大纲/全书规划.md').read_text('utf-8')
+            real_tpl = (
+                real_tpl.replace('C001-C080', 'C001-C001')
+                .replace('C001-C008', 'C001-C001')
+                .replace('- 核心主戏（约四十到七十字纯因果）：', '- 核心主戏（约四十到七十字纯因果）：初试规矩。')
+            )
+            (book / '大纲/全书规划.md').write_text(real_tpl, 'utf-8')
+            bp_tpl = cli_json(book, 'blueprint', 'C001')
+            self.assertEqual((bp_tpl['volumes'], bp_tpl['acts'], bp_tpl['chapters'], bp_tpl['references']), (1, 1, 1, 0))
+
+            # Extra spaces after '-' on future prereq MUST NOT bypass check
+            (book / '大纲/全书规划.md').write_text(
+                '## 第1卷 起点（C001-C002）\n### 第1幕 破冰（C001-C002）\n'
+                '### C001\n- 核心主戏：初试规矩。\n'
+                '### C002\n- 核心主戏：发现问题。\n-  前置章：C004\n',
+                'utf-8',
+            )
+            bp_future = cli_json(book, 'blueprint', 'C002', expect_code=1)
+            self.assertTrue(any('C004' in e for e in bp_future['errors']))
+
+            (book / '大纲/全书规划.md').write_text(
+                '# 全书规划\n\n'
+                '## 第1卷 起点（C001-C002）\n\n'
+                '### 第1幕 破冰（C001-C002）\n\n'
+                '### C001\n- 核心主戏：初试规矩。\n- 前置章：\n\n'
+                '### C002\n- 核心主戏：借势反压。\n- 前置章（选填）：C001\n\n'
+                '## 第2卷 过江（C003-C004）\n\n'
+                '### 第2幕 新岸（C003-C004）\n\n'
+                '### C003\n- 核心主戏：异地验单。\n- 前置章：C002\n\n'
+                '### C004\n- 核心主戏：旧约兑现。\n- 前置章：C001、C003\n',
+                'utf-8',
+            )
+            (book / '草稿/构盘').mkdir(parents=True, exist_ok=True)
+            (book / '草稿/构盘/线索.md').write_text(
+                '| 线名 | 路径 | 结项 | 结果或留白理由 |\n'
+                '|---|---|---|---|\n'
+                '| 旧约 | C001 > C003 > C004 | 兑现 | 当堂验印改写站队 |\n'
+                '| 暗账 | C002 > C004 | 留白 | 留给下卷接手 |\n',
+                'utf-8',
+            )
+
+            bp = cli_json(book, 'blueprint', 'C004', '--trace', 'C004', '--threads')
+            self.assertEqual((bp['volumes'], bp['acts'], bp['chapters'], bp['references']), (2, 2, 4, 4))
+            self.assertEqual(bp['path']['related'], ['C001', 'C002', 'C003'])
+            self.assertIn(['C001', 'C004'], bp['path']['cross_volume'])
+            self.assertIn(['C002', 'C003'], bp['path']['cross_volume'])
+            self.assertEqual(bp['threads']['count'], 2)
+            self.assertEqual(bp['threads']['shared'], {'C004': ['旧约', '暗账']})
+
+            # Multi-volume --start checks Volume 2 while skipping Volume 1 and marking outside deps
+            bp_v2 = cli_json(book, 'blueprint', 'C004', '--start', 'C003', '--trace', 'C004')
+            self.assertEqual((bp_v2['volumes'], bp_v2['acts'], bp_v2['chapters']), (1, 1, 2))
+            self.assertEqual(bp_v2['path']['outside'], ['C001', 'C002'])
+
+            imp = cli_json(book, 'blueprint', 'C004', '--impact', 'C001')
+            self.assertEqual(imp['path']['related'], ['C002', 'C003', 'C004'])
+
+            # Placeholder reason 待解 and unreachable path are rejected and NOT counted as resolved
+            (book / '草稿/构盘/线索.md').write_text(
+                '| 线名 | 路径 | 结项 | 结果或留白理由 |\n|---|---|---|---|\n'
+                '| 谜面 | C001 > C002 | 兑现 | 待解 |\n'
+                '| 断链 | C002 > C004 | 兑现 | 实际无直接前置 |\n',
+                'utf-8',
+            )
+            bp_open = cli_json(book, 'blueprint', 'C004', '--trace', 'C004', '--threads', expect_code=1)
+            self.assertTrue(any('尚未结清' in e for e in bp_open['errors']))
+            self.assertEqual(bp_open['threads']['resolved'], ['断链'])
+            self.assertIn('path', bp_open)
+
+            # Truly unreachable thread path is not counted as resolved
+            (book / '草稿/构盘/线索.md').write_text(
+                '| 线名 | 路径 | 结项 | 结果或留白理由 |\n|---|---|---|---|\n'
+                '| 错链 | C003 > C002 | 兑现 | 路径倒置 |\n',
+                'utf-8',
+            )
+            bp_bad_path = cli_json(book, 'blueprint', 'C004', '--threads', expect_code=1)
+            self.assertEqual(bp_bad_path['threads']['resolved'], [])
+
+            # Capacity calculation with range chapter_words & full-width target digits
+            cfg = (book / 'book.yaml').read_text('utf-8').replace('chapter_words: 2200', 'chapter_words: 2000-2500')
+            (book / 'book.yaml').write_text(cfg, 'utf-8')
+            (book / '草稿/构盘/容量.md').write_text(
+                '| 卷 | 幕 | 方案 | 主戏 | 删去损失 |\n'
+                '|---|---|---|---|---|\n'
+                '| 一 | 破冰 | 必演 | 验币 | 不知假币来源 |\n'
+                '| 一 | 破冰 | 展开 | 问路 | 少一段码头人情 |\n'
+                '| 二 | 新岸 | 必演 | 兑约 | 缺少终局翻盘条件 |\n',
+                'utf-8',
+            )
+            cap = cli_json(book, 'capacity', '--target', '１００００')
+            self.assertEqual(cap['compact'], {'chapters': 2, 'han_min': 4000, 'han_max': 5000})
+            self.assertEqual(cap['expanded'], {'chapters': 3, 'han_min': 6000, 'han_max': 7500})
+            self.assertEqual(cap['gap_han'], 2500)
+            self.assertEqual(cap['minimum_extra_chapters'], 1)
+
+            # Abnormal chapter_words ('²' and huge number) preserve structured JSON error & exit code 2
+            for bad_cw in ('²', '9' * 5000):
+                (book / 'book.yaml').write_text(f'title: 异常\nchapter_words: {bad_cw}\n', 'utf-8')
+                err_cw = cli_json(book, 'capacity', expect_code=2)
+                self.assertEqual(err_cw['error']['code'], 'invalid_length')
+            (book / 'book.yaml').write_text(cfg, 'utf-8')
+
+            # Duplicate scene title fails cleanly with code 2
+            (book / '草稿/构盘/容量.md').write_text(
+                '| 卷 | 幕 | 方案 | 主戏 | 删去损失 |\n|---|---|---|---|---|\n'
+                '| 一 | 破冰 | 必演 | 验币 | 原因一 |\n| 一 | 破冰 | 展开 | 验币 | 原因二 |\n',
+                'utf-8',
+            )
+            cap_dup = cli_json(book, 'capacity', expect_code=2)
+            self.assertEqual(cap_dup['error']['code'], 'duplicate_scene')
 
     def test_check_hygiene_stats_panel_seams_and_titles(self):
         """check covers Track-1/2 hygiene, panel dialogue anti-FP, chapter_words, stockpile stats, seams, and titles."""
@@ -331,7 +514,7 @@ class SmokeTest(unittest.TestCase):
         r_rep = inspect_chapter(1, bad_rep, cfg={'carrier': 'mobile', 'rhythm': 'steady', 'register': 'plain'}, fc=fc, want_hygiene=True)
         self.assertIn('report_list_style', [x['code'] for x in r_rep['hygiene']['vitality']])
 
-        # 3b. Structured inline label-colon checklist IS caught
+        # 3b. Structured inline label-colon checklist (multi-sentence AND single-sentence 4-item semicolon list) IS caught
         bad_label_rep = '# 第1章 标签清单\n\n' + '\n\n'.join([
             '“今夜布防如何？”值守问道。',
             '巡夜小吏照本宣科报出一串条目，时间：亥时三刻；地点：西仓北角；人数：十二名壮丁。',
@@ -339,6 +522,13 @@ class SmokeTest(unittest.TestCase):
         ]) * 3
         r_lrep = inspect_chapter(1, bad_label_rep, cfg={'carrier': 'mobile', 'rhythm': 'steady', 'register': 'plain'}, fc=fc, want_hygiene=True)
         self.assertIn('report_list_style', [x['code'] for x in r_lrep['hygiene']['vitality']])
+
+        bad_single_list = '# 第1章 单句四项清单\n\n' + '\n\n'.join([
+            '“汇报情况。”堂上传来声音。',
+            '时间：亥时；地点：西仓；人数：五人；口令：南风。',
+        ]) * 2
+        r_slist = inspect_chapter(1, bad_single_list, cfg={'carrier': 'mobile', 'rhythm': 'steady', 'register': 'plain'}, fc=fc, want_hygiene=True)
+        self.assertIn('report_list_style', [x['code'] for x in r_slist['hygiene']['vitality']])
 
         # 4. Mechanical swap repeat
         bad_swp = '# 第1章 机械替词\n\n' + '\n\n'.join([

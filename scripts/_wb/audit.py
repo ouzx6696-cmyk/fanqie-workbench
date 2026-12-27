@@ -10,7 +10,7 @@ from typing import Any
 
 from .common import (
     SCHEMA_VERSION, VERSION, WorkbenchError, chapter_number_from_stem, cid, count_fanqie,
-    count_han, load_book_config, normalize_digits, parse_cn_int, parse_range, read_text,
+    count_han, load_book_config, parse_chapter_words, parse_cn_int, parse_range, read_text,
     scan_chapters, split_title,
 )
 from .rules import (
@@ -44,18 +44,11 @@ def _is_interactive_para(para: str) -> bool:
 
 
 def _chapter_word_bounds(raw: Any) -> tuple[int, int] | None:
-    if raw is None or raw == '':
+    parsed = parse_chapter_words(raw)
+    if not parsed:
         return None
-    if isinstance(raw, int) and raw > 0:
-        return int(raw * 0.7), int(raw * 1.3)
-    s = normalize_digits(str(raw).strip())
-    m = re.fullmatch(r'(\d+)\s*[-–~～]\s*(\d+)', s)
-    if m:
-        lo, hi = int(m.group(1)), int(m.group(2))
-        if 0 < lo <= hi:
-            return lo, hi
-    n = parse_cn_int(s)
-    return (int(n * 0.7), int(n * 1.3)) if n and n > 0 else None
+    lo, hi, is_range = parsed
+    return (lo, hi) if is_range else (int(lo * 0.7), int(lo * 1.3))
 
 
 def _inspect_syntax_and_ledger(

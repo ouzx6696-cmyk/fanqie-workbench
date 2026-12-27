@@ -6,7 +6,7 @@ license: LicenseRef-MITNC-1.0
 compatibility: "Optional offline CLI, Python 3.10+ standard library."
 metadata:
   author: 番茄工作台
-  version: "8.6.0"
+  version: "8.9.0"
 ---
 
 # 番茄工作台
@@ -24,6 +24,11 @@ metadata:
 |---|---|---|
 | 找脑洞、起书名写简介、拆同类书 | [立意与卖点](references/methods/premise.md) | 给出方向、简介或可复用的场景提示词 |
 | 定这本书的文风、眼光与对话分寸 | [单书风味](references/methods/flavor.md) | 定出本书风味契约与破味边界 |
+| 从灵感搭世界、规则与势力演化 | [设定推演](references/methods/foundation.md) + [世界运行](references/methods/world.md) | 找出足以延伸到终局的条件、成本与冲突 |
+| 搭人物群像、推演配角人生和势力转向 | [群像推演](references/methods/ensemble.md) | 给出各方关键决定、交会场面与人物去向 |
+| 从开场推到结局、交织多线、解决中后段重复 | [主线生成](references/methods/storyline.md) + [多线与变招](references/methods/weave.md) | 交付贯穿全书的因果、交会场面与逐卷变化 |
+| 判断灵感能写多少字、压缩或扩展篇幅 | [容量推演](references/methods/capacity.md) | 按独立主戏估出紧凑/展开篇幅并给取舍建议 |
+| 从一句灵感推完整本书、全书白模联查 | [设定推演](references/methods/foundation.md) + [主线生成](references/methods/storyline.md) + [故事结构](references/methods/structure.md) + [白模联查](references/methods/blueprint.md) | 把故事从开头排到结尾，标出尚未想通之处 |
 | 排卷幕章大纲、设计伏笔与节奏 | [故事结构](references/methods/structure.md) | 排清读者期待、冲突变化与章纲主戏 |
 | 打磨卡住的单场戏 | [场景选法](references/methods/scene.md) | 给出本场人物选择与收笔位置 |
 | 写开头、试写第一章 | [正文写法](references/methods/prose.md) + [开篇](references/methods/opening.md) | 写出抓人的首屏与首章正文 |
@@ -38,15 +43,17 @@ metadata:
 
 - **先写戏，不夹杂音**：交付正文时只给故事本身，不混入工程章号、写法说明或自检过程；写作前三章以及累计篇幅不足两万汉字时，一并参照[开篇](references/methods/opening.md)。段落随动作自然长短，叙述带着视角人物的眼光与体温，日常对白顺着活人的气口说下去；钱粮、库存与时间差留在后台账本里算清就好，正文只演真正牵动当下抉择的冲突与结果。
 - **实读定好坏，工具守底线**：离线脚本负责整理上下文包，并排查机械错漏与明确的硬红线；同样的短句、数字、古词或副词放在不同位置，读出来的效果截然不同，最终取舍始终以通读上下文、贴合本书风味为准。
-- **写活人，不写工具人**：对手和配角都要有自己的算盘与拒绝理由；构思和写正文时，不去查阅审改反例与对照样章，以免叙事节奏被外部模板带偏。
+- **写活人，不写工具人**：对手和配角都要有自己的算盘与拒绝理由；构思与写正文时，不去查阅审改反例与对照样章，主笔写正文时也不读全知构盘底稿（`草稿/构盘/`）与题材推演卡，以免叙事节奏被外部模板或后文剧透带偏。
 - **事实以正文为准**：已经定稿的正文是全书唯一的故事事实，大纲只代表创作计划；始终分清人物的亲眼所见、他人转述与主观猜测，不提前泄露后文底牌。
 - **改稿留出余地**：原始生肉、参考稿以及 `published_chapter` 以内的已发章节都保持原样；多版试读放在 `草稿/` 目录里比较，整章大改前先留好备份。
 
 ## 长篇书库辅助工具（可选）
 
-仅在管理本地作品目录时按需调用。作品目录应建在技能目录之外；工具全部基于 Python 标准库编写，命令统一接在 `python -B <技能目录>/scripts/workbench.py -C <作品目录>` 之后，且全部支持 `--json` 输出：
+仅在管理本地作品目录时按需调用。作品目录应建在技能目录之外；工具全部基于 Python 标准库编写，命令统一接在 `python -B <技能目录>/scripts/workbench.py -C <作品目录>` 之后，全部支持 `--json` 输出（完整用法与表结构见[书库命令](references/flows/tools.md)）：
 
 - `init`：新建作品目录并生成六份基础模板。
+- `capacity [--target 300000]`：按 `草稿/构盘/容量.md` 中的独立主戏与 `book.yaml` 章长，复算紧凑版与展开版篇幅及目标差额。
+- `blueprint C180 [--trace C180 | --impact C003] [--threads]`：只读核对卷幕章覆盖连续性、显式前置章引用与 `草稿/构盘/线索.md` 结项路径。
 - `pack C004`：为目标章自动打包风味契约、前文滑窗、未结伏笔、近两幕总结以及当章点名的人物与规则，同时屏蔽未来剧透（可搭配 `--mode review`、`--max-chars N` 或 `--out 草稿/pack_C004.md`）。
 - `check C001-C008`：检查 AI 套话、句法节奏、正文记账流水、破味词、章长与未发存稿统计、章节衔接以及跨卷章题重名（常用组合 `--hygiene --seams --titles --brief`）。
 - `split 生肉.txt`：以只读方式将整本旧稿 TXT 无损切分成单章文件（支持 `--preface file|skip` 与 `--dry-run` 预演）。
