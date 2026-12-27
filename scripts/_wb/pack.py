@@ -13,8 +13,8 @@ from .common import (
 from .routes import route
 from .rules import load_flavor_contract, normalize_register, resolve_carrier_tier
 
-_FUTURE_CAST_RE = re.compile(r'(?m)^[ \t]*-[ \t]*(?:远期演进|未揭底牌|后续变化|未来动向).*(?:\n[ \t]+[^\n]*)*')
-_ACT_CONTRACT_RE = re.compile(r'(?m)^[ \t]*-[ \t]*(?:幕初[→>-]+幕末状态变更合同|幕末变化).*(?:\n[ \t]+[^\n]*)*')
+_FUTURE_CAST_LINE_RE = re.compile(r'^[ \t]*[-*][ \t]*(?:远期演进|未揭底牌|后续变化|未来动向)')
+_ACT_CONTRACT_LINE_RE = re.compile(r'^[ \t]*[-*][ \t]*(?:幕初[→>-]+幕末状态变更合同|幕末变化)')
 _SOURCE_CH_RE = re.compile(r'来源[：:]\s*C0*(\d+)', re.I)
 _INLINE_CH_RE = re.compile(r'(?<![A-Za-z0-9])C0*(\d{1,5})(?![A-Za-z0-9])', re.I)
 
@@ -30,12 +30,47 @@ def _strip_comments(text: str) -> str:
     return re.sub(r'<!--.*?-->', '', text, flags=re.S).strip()
 
 
-def _strip_empty_bullets(text: str) -> str:
-    kept = []
-    for ln in _strip_comments(text).splitlines():
-        s = ln.strip()
-        if s in ('-', '*') or (s.startswith('-') and s.endswith(('：', ':'))):
+def _strip_labeled_blocks(text: str, start_re: re.Pattern[str]) -> tuple[str, bool]:
+    """Strip bullet blocks matching start_re together with all indented children (even across blank lines)."""
+    kept: list[str] = []
+    skip_indent: int | None = None
+    stripped = False
+    for ln in text.splitlines():
+        if not ln.strip():
+            if skip_indent is None:
+                kept.append(ln)
             continue
+        indent = len(ln) - len(ln.lstrip(' \t'))
+        if skip_indent is not None:
+            if indent > skip_indent:
+                continue
+            skip_indent = None
+        if start_re.match(ln):
+            skip_indent = indent
+            stripped = True
+            continue
+        kept.append(ln)
+    return '\n'.join(kept).strip(), stripped
+
+
+def _strip_empty_bullets(text: str) -> str:
+    lines = _strip_comments(text).splitlines()
+    kept: list[str] = []
+    for i, ln in enumerate(lines):
+        s = ln.strip()
+        if s in ('-', '*'):
+            continue
+        if (s.startswith('-') or s.startswith('*')) and s.endswith(('：', ':')):
+            indent = len(ln) - len(ln.lstrip(' \t'))
+            has_child = False
+            for nxt in lines[i + 1:]:
+                if not nxt.strip():
+                    continue
+                if (len(nxt) - len(nxt.lstrip(' \t'))) > indent:
+                    has_child = True
+                break
+            if not has_child:
+                continue
         kept.append(ln)
     return '\n'.join(kept).strip()
 
@@ -61,13 +96,28 @@ def _filter_historical_lines(text: str, max_ch: int) -> str:
     return '\n'.join(kept).strip()
 
 
-def _filter_section_body(section: str, max_ch: int) -> str:
-    """Keep the leading markdown heading intact while filtering future chapter references in its body."""
+def _sanitize_card_heading(head: str, max_ch: int) -> str:
+    """Strip future chapter annotations from a card heading like '### 阿甲（C008 登基）' -> '### 阿甲'."""
+    m = re.match(r'^(#+\s+)(.+)$', head.strip())
+    if not m:
+        return head
+    prefix, title = m.group(1), m.group(2)
+    nums = [int(x.group(1)) for x in _INLINE_CH_RE.finditer(title)]
+    if nums and any(n > max_ch for n in nums):
+        base = re.split(r'[（(\s：:—]', title, maxsplit=1)[0].strip()
+        return f'{prefix}{base}' if base else head
+    return head
+
+
+def _filter_section_body(section: str, max_ch: int, *, sanitize_heading: bool = False) -> str:
+    """Keep the leading markdown heading intact (optionally sanitizing future annotations) while filtering body."""
     if not section:
         return ''
     head, sep, body = section.partition('\n')
+    if sanitize_heading:
+        head = _sanitize_card_heading(head, max_ch)
     if not sep:
-        return section
+        return head.strip()
     filtered = _filter_historical_lines(body, max_ch)
     return f'{head}\n{filtered}'.strip() if filtered else head.strip()
 
@@ -111,9 +161,10 @@ def _load_acts_file(book: Path, before_chapter: int, *, limit: int = 2) -> tuple
         return '', []
     text = read_text(path)
     fs_sec = extract_h2(text, '未结伏笔', '活伏笔')
-    fs_body = _strip_empty_bullets(fs_sec.partition('\n')[2]) if fs_sec else ''
-    if fs_body and before_chapter > 0:
-        fs_body = _filter_historical_lines(fs_body, before_chapter - 1)
+    fs_raw = _strip_comments(fs_sec.partition('\n')[2]) if fs_sec else ''
+    if fs_raw and before_chapter > 0:
+        fs_raw = _filter_historical_lines(fs_raw, before_chapter - 1)
+    fs_body = _strip_empty_bullets(fs_raw) if fs_raw else ''
 
     by_ch: dict[int, str] = {}
     if before_chapter > 1:
@@ -240,7 +291,7 @@ def _writing_focus(target: int, before_han: int, mode: str, rhythm: str) -> list
     return [
         f'- 主笔：{focus}',
         f'- 节奏控温：{valve}',
-        '- 活人气口：每句主谓完整，叙述带出视角人物的眼光与转念体温；日常对白顺着活人的气口说下去，把极短句号停顿留给情绪重锤、喘息、默契问答或包袱停顿。',
+        '- 活人气口：叙述连贯顺畅、带出视角人物的眼光与转念体温，避免缺必要成分造成的电报碎句；日常对白顺着活人的气口说下去，保留自然的对话引导句、战场脆句与合理省略，把极短句号停顿留给情绪重锤、喘息、默契问答或包袱停顿。',
         '- 后台留底：钱粮、库存、余额与时间差留在后台核对，正文只演牵动当下抉择的具体行动、冲突戏肉与可见结果。',
         '- 闭合检查：核清核心条件是否已在前文或现场成立、主冲突是否正面兑现并有人亲见代价、章末是否留下具体下一步。',
     ]
@@ -276,7 +327,7 @@ def cmd_pack(book: Path, args) -> int:
     fc = load_flavor_contract(book)
     l0_parts: list[str] = []
     if fc.core_text:
-        core = _filter_historical_lines(fc.core_text, hist_cap)
+        core = _strip_empty_bullets(_filter_historical_lines(_strip_comments(fc.core_text), hist_cap))
         if core:
             l0_parts.append('# 风味契约\n' + core)
     bible_path = book / '设定' / '作品设定.md'
@@ -284,9 +335,9 @@ def cmd_pack(book: Path, args) -> int:
     samples_visible: list[str] = []
     if bible_txt:
         for kw in ('创作基因', '锁定边界', '世界刻度'):
-            sec = _strip_empty_bullets(extract_h2(bible_txt, kw))
-            if sec:
-                sec = _filter_historical_lines(sec, hist_cap)
+            raw_sec = _strip_comments(extract_h2(bible_txt, kw))
+            if raw_sec:
+                sec = _strip_empty_bullets(_filter_section_body(raw_sec, hist_cap))
                 if sec.partition('\n')[2].strip():
                     l0_parts.append(sec)
         sample_h2 = extract_h2(bible_txt, '原生样段')
@@ -310,9 +361,8 @@ def cmd_pack(book: Path, args) -> int:
     act_block, act_start, act_end, ch_block, outline_rel = _find_outline(book, target)
     act_raw = _strip_comments(act_block)
     stripped_contract = False
-    if act_raw and (act_end - target) >= 2 and _ACT_CONTRACT_RE.search(act_raw):
-        act_raw = _ACT_CONTRACT_RE.sub('', act_raw).strip()
-        stripped_contract = True
+    if act_raw and (act_end - target) >= 2:
+        act_raw, stripped_contract = _strip_labeled_blocks(act_raw, _ACT_CONTRACT_LINE_RE)
     act_visible = _strip_empty_bullets(_filter_section_body(act_raw, hist_cap)) if act_raw else ''
     active_fs, summaries = _load_acts_file(book, target, limit=2)
     fs_txt = ('### 未结伏笔与旧账\n' + active_fs) if active_fs else ''
@@ -331,7 +381,7 @@ def cmd_pack(book: Path, args) -> int:
             rule_secs = [(t, b) for t, b in split_sections(bible_txt, level=3) if not t.startswith('切片')]
             cards, unresolved_rules = _match_cards(rule_secs, wanted_rules)
             for card in cards:
-                c = _strip_empty_bullets(_filter_section_body(card, hist_cap))
+                c = _strip_empty_bullets(_filter_section_body(_strip_comments(card), hist_cap, sanitize_heading=True))
                 if c.partition('\n')[2].strip():
                     l3_parts.append(c)
                 else:
@@ -346,8 +396,8 @@ def cmd_pack(book: Path, args) -> int:
             cast_txt = read_text(cast_path)
             cards, rem = _match_cards(split_sections(cast_txt, level=3), wanted_chars)
             for card in cards:
-                vis = _FUTURE_CAST_RE.sub('', _strip_comments(card))
-                vis = _strip_empty_bullets(_filter_section_body(vis, hist_cap))
+                vis, _ = _strip_labeled_blocks(_strip_comments(card), _FUTURE_CAST_LINE_RE)
+                vis = _strip_empty_bullets(_filter_section_body(vis, hist_cap, sanitize_heading=True))
                 if vis.partition('\n')[2].strip():
                     l3_parts.append(vis)
                 else:
@@ -370,8 +420,9 @@ def cmd_pack(book: Path, args) -> int:
             l3_parts.append('点名但无可见资料：' + '、'.join(dict.fromkeys(unresolved_chars)))
     l3_content = '\n\n'.join(p for p in l3_parts if p)
 
-    # L4: Target chapter outline
-    l4_content = _strip_empty_bullets(ch_block)
+    # L4: Target chapter outline (keep <= target references, strip accidental > target future spoilers)
+    l4_raw = _filter_section_body(_strip_comments(ch_block), target) if ch_block else ''
+    l4_content = _strip_empty_bullets(l4_raw) if l4_raw else ''
 
     # Briefing
     opening = target <= 3 or before_han < 20000

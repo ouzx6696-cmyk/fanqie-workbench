@@ -201,6 +201,18 @@ def load_book_config(book: Path) -> dict[str, Any]:
     return cfg
 
 
+_PLACEHOLDER_PUNCT_RE = re.compile(r'[\s。.,，、；;：:！!？?…~—\-·()（）\[\]【】"\'“”‘’]+')
+_PLACEHOLDER_WORDS = frozenset({
+    '', '无', '暂无', '略', '待定', '待解', '待补', '未定', '待完善', '待填', '待续', '待补充', '占位', 'tbd', 'todo',
+})
+
+
+def is_placeholder(text: str) -> bool:
+    """Return True if text is empty or a stripped placeholder token (ignoring whitespace/punctuation)."""
+    cleaned = _PLACEHOLDER_PUNCT_RE.sub('', (text or '').strip()).lower()
+    return cleaned in _PLACEHOLDER_WORDS
+
+
 def parse_chapter_words(raw: Any) -> tuple[int, int, bool] | None:
     """Parse book.yaml chapter_words as (low, high, is_range) or None."""
     if raw is None or raw == '':

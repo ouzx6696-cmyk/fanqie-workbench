@@ -6,8 +6,8 @@ from pathlib import Path
 import re
 
 from .common import (
-    SCHEMA_VERSION, VERSION, WorkbenchError, assert_no_symlink, in_book, load_book_config,
-    parse_chapter_words, read_text,
+    SCHEMA_VERSION, VERSION, WorkbenchError, assert_no_symlink, in_book, is_placeholder,
+    load_book_config, parse_chapter_words, read_text,
 )
 
 SOURCE = '草稿/构盘/容量.md'
@@ -52,7 +52,7 @@ def estimate(book: Path, target: int | None) -> dict:
             state = 'data'
             continue
         vol, act, kind, title, loss = row
-        if kind not in ('必演', '展开') or title in ('待定', '略', '无', '-') or loss in ('待定', '略', '无', '-'):
+        if kind not in ('必演', '展开') or is_placeholder(title) or is_placeholder(loss):
             raise WorkbenchError(f'{problem} 需要必演或展开，并写清主戏与损失', code='invalid_row', exit_code=2)
         if title in titles:
             raise WorkbenchError(f'{problem} 主戏与第{titles[title]}行重名：{title}', code='duplicate_scene', exit_code=2)

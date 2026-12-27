@@ -7,14 +7,13 @@ import re
 
 from .common import (
     ACT_RE, SCHEMA_VERSION, VERSION, VOLUME_RE, WorkbenchError, assert_no_symlink, cid, in_book,
-    read_text,
+    is_placeholder, read_text,
 )
 
 _CHAPTER_RE = re.compile(r'### C(\d{1,5})(?:\b.*)?', re.I)
 _PREREQ_START_RE = re.compile(r'^[-*]\s*前置章')
 _PREREQ_FULL_RE = re.compile(r'^[-*]\s*前置章(?:\s*[（(][^）)]*[）)])?\s*[：:]\s*(.*)$')
 _FIELDS = ('核心主戏',)
-_PLACEHOLDER_REASONS = frozenset({'待定', '待解', '待补', '未定', '待完善', '无', '-', '略'})
 
 
 def walk(edges: dict[int, set[int]], root: int) -> set[int]:
@@ -66,7 +65,7 @@ def check_threads(book: Path, chapters: dict[int, str], parents: dict[int, set[i
             continue
         names.add(name)
         row_ok = True
-        if state not in ('兑现', '留白') or reason in _PLACEHOLDER_REASONS:
+        if state not in ('兑现', '留白') or is_placeholder(reason):
             errors.append(f'{where} {name} 尚未结清或缺少有效理由')
             row_ok = False
         ids = [c.strip() for c in path.split('>')]
@@ -200,6 +199,10 @@ def inspect(
             errors.append(f'{cid(n)} 前置章 {cid(dep)} 缺失或尚未发生')
 
     extra: dict = {}
+    outside_refs = [[cid(n), cid(dep)] for n, dep in sorted(set(refs)) if 0 < dep < start]
+    if outside_refs:
+        extra['outside'] = [cid(dep) for dep in sorted({dep for _, dep in refs if 0 < dep < start})]
+        extra['outside_refs'] = outside_refs
     root = trace if trace is not None else impact
     base_ok = not errors
     if base_ok and (threads or root is not None):
@@ -253,6 +256,9 @@ def cmd_blueprint(book: Path, args) -> int:
     else:
         print('{volumes}卷 / {acts}幕 / {chapters}章 / {references}处前置引用'.format(**report))
         print('\n'.join(report['errors']) or '结构检查通过')
+        if 'outside_refs' in report:
+            pairs = '、'.join(f'{n}→{dep}' for n, dep in report['outside_refs'])
+            print(f'区间外未核实引用：{pairs}')
         if 'threads' in report:
             info = report['threads']
             print(f"线索 {info['count']} 条，已标兑现 {len(info['resolved'])} 条，有意留白 {len(info['open_ends'])} 条")

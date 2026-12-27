@@ -139,16 +139,16 @@ class SmokeTest(unittest.TestCase):
                 '## 冷启动质感锚点\n- 开篇日常样段。\n- 于C004得知冷启动秘密。\n', 'utf-8'
             )
             (book / '设定/作品设定.md').write_text(
-                '# 作品设定\n\n## 规则与势力\n\n'
+                '# 作品设定\n\n## 世界刻度\n- 一钱铜币买两张饼。\n- C008 新规则：\n  - 玉印能回魂。\n\n## 规则与势力\n\n'
                 '### 灵气体系：三级规则\n- 代价：耗寿。\n- 于C003开启的远期形态。\n\n'
                 '### A-17（旧型）\n- 使用代价：消耗一次授权。\n',
                 'utf-8',
             )
             (book / '设定/人物.md').write_text(
                 '## 核心人物\n'
-                '### 沈渡（船夫）\n- 当前目标：追回三文找零。\n'
+                '### 沈渡（C008 登基）\n- 当前目标：追回三文找零。\n'
                 '- C004 获知：\n  - 父亲仍然活着。\n  - 失踪案另有隐情。\n'
-                '- 远期演进与未揭底牌：实为前朝司库。\n  - 缩进子项：C009 公开身份。\n\n'
+                '- 远期演进与未揭底牌：\n  - 实为前朝司库。\n\n  - 暗中掌握兵符。\n\n'
                 '### 沈渡远（堂兄）\n- 当前目标：守仓库。\n\n'
                 '## 常驻小人物名录\n| 姓名与称呼 | 身份与营生 | 在乎什么 | 说话与动作特征 |\n|---|---|---|---|\n'
                 '| 阿福 | 码头茶童 | 攒钱买鞋 | 爱踮脚张望 |\n\n'
@@ -162,17 +162,17 @@ class SmokeTest(unittest.TestCase):
                 '- 当前可见压力：渡口涨价。\n'
                 '- 于C004揭示幕内秘密。\n'
                 '- 幕初→幕末状态变更合同（早章装包时自动剥离）：\n'
-                '  - 幕末揭露真正的幕后人物。\n'
+                '  - 幕末揭露真正的幕后人物。\n\n'
                 '  - 主角失去原有身份。\n'
                 '### C001\n- 核心主戏：当面验币。\n- 出场人物：沈渡、阿福、账房周老、路人甲\n- 动用规则与器物：灵气体系、A-17、A、不存在规则\n'
-                '### C002\n- 核心主戏：借规则反压。\n- 出场人物：沈渡、账房周老\n'
+                '### C002\n- 本章兑现与揭示上限：只见船影，C009 才揭开船主是生父。\n- 核心主戏：借规则反压。\n- 出场人物：沈渡、账房周老\n'
                 '### C003\n- 核心主戏：收第一笔账。\n- 出场人物：沈渡\n'
                 '### C004\n- 核心主戏：一幕收官。\n- 出场人物：沈渡\n'
                 '### 第2幕 过江（C005-C006）\n'
                 '### C005\n- 核心主戏：新岸开局。\n- 出场人物：沈渡\n', 'utf-8'
             )
             (book / '大纲/幕次总结.md').write_text(
-                '# 幕次总结\n\n## 未结伏笔与旧账\n- C001 缺角印章仍在船板夹层。\n- 于C003码头管事暗中记下船号。\n\n'
+                '# 幕次总结\n\n## 未结伏笔与旧账\n- C001 缺角印章仍在船板夹层。\n- C008 新线索：\n  - 掌柜是内鬼。\n- 于C003码头管事暗中记下船号。\n\n'
                 '## 各幕总结\n### 截至 C001\n首章站稳脚跟。\n- 于C004得知总结秘密。\n\n'
                 '### 截至 C004\n第一幕讨回三文渡资，逼出管事改口。\n- 卷末设定已重构：C004\n',
                 'utf-8',
@@ -180,10 +180,13 @@ class SmokeTest(unittest.TestCase):
 
             p1 = cli_json(book, 'pack', 'C001')
             layers = {x['id']: x['content'] for x in p1['layers']}
-            self.assertIn('沈渡（船夫）', layers['L3_SUMMONED'])
+            self.assertIn('### 沈渡\n', layers['L3_SUMMONED'])
+            self.assertNotIn('C008 登基', layers['L3_SUMMONED'])
             self.assertNotIn('沈渡远', layers['L3_SUMMONED'])
             self.assertNotIn('父亲仍然活着', layers['L3_SUMMONED'])
             self.assertNotIn('失踪案另有隐情', layers['L3_SUMMONED'])
+            self.assertNotIn('掌握兵符', layers['L3_SUMMONED'])
+            self.assertNotIn('玉印能回魂', layers['L0_BOOK_CONSTANTS'])
             self.assertIn('灵气体系：三级规则', layers['L3_SUMMONED'])
             self.assertIn('A-17（旧型）', layers['L3_SUMMONED'])
             self.assertNotIn('远期形态', layers['L3_SUMMONED'])
@@ -195,31 +198,37 @@ class SmokeTest(unittest.TestCase):
             self.assertIn('点名但无可见资料：账房周老、路人甲', layers['L3_SUMMONED'])
             self.assertEqual(p1['meta']['unresolved_chars'], ['账房周老', '路人甲'])
             self.assertNotIn('前朝司库', layers['L3_SUMMONED'])
-            self.assertNotIn('公开身份', layers['L3_SUMMONED'])
             self.assertTrue(p1['meta']['act_contract_stripped'])
             self.assertIn('第1幕 找零（C001-C004）', layers['L1_ACT_STATE'])
             self.assertNotIn('幕后人物', layers['L1_ACT_STATE'])
             self.assertNotIn('失去原有身份', layers['L1_ACT_STATE'])
             self.assertNotIn('幕内秘密', layers['L1_ACT_STATE'])
+            self.assertNotIn('掌柜是内鬼', layers['L1_ACT_STATE'])
             self.assertNotIn('后章暗记', layers['L0_BOOK_CONSTANTS'])
             self.assertNotIn('冷启动秘密', layers['L0_BOOK_CONSTANTS'])
             self.assertEqual(p1['meta']['routing']['task'], 'opening')
             self.assertIn('<!-- ENGINE_BRIEFING -->', p1['meta']['briefing'])
             self.assertIn('稳推节奏', p1['meta']['briefing'])
-            self.assertIn('主谓完整', p1['meta']['briefing'])
+            self.assertIn('电报碎句', p1['meta']['briefing'])
             self.assertIn('后台留底', p1['meta']['briefing'])
             self.assertIn('已发范围', p1['meta']['briefing'])
             self.assertIn('目标字数：2200', p1['meta']['briefing'])
             self.assertNotIn('状态账.md', p1['meta']['briefing'])
 
-            # Golden 3 chapters: C002 still routes to opening, recalls 账房周老, strips empty-header contract & summary future info
+            # Golden 3 chapters: C002 still routes to opening, strips blank-line contract/cast, colon-parent future bullets & L4 C009 spoiler
             p2 = cli_json(book, 'pack', 'C002')
             p2_layers = {x['id']: x['content'] for x in p2['layers']}
             self.assertEqual(p2['meta']['routing']['task'], 'opening')
             self.assertTrue(p2['meta']['act_contract_stripped'])
             self.assertNotIn('幕后人物', p2_layers['L1_ACT_STATE'])
+            self.assertNotIn('失去原有身份', p2_layers['L1_ACT_STATE'])
+            self.assertNotIn('掌柜是内鬼', p2_layers['L1_ACT_STATE'])
             self.assertNotIn('总结秘密', p2_layers['L1_ACT_STATE'])
             self.assertIn('首章站稳脚跟', p2_layers['L1_ACT_STATE'])
+            self.assertNotIn('掌握兵符', p2_layers['L3_SUMMONED'])
+            self.assertNotIn('C008 登基', p2_layers['L3_SUMMONED'])
+            self.assertNotIn('船主是生父', p2_layers['L4_TARGET_OUTLINE'])
+            self.assertIn('借规则反压', p2_layers['L4_TARGET_OUTLINE'])
             self.assertIn('账房周老', p2_layers['L3_SUMMONED'])
             self.assertIn('缺角印章', p2_layers['L3_SUMMONED'])
 
@@ -305,18 +314,22 @@ class SmokeTest(unittest.TestCase):
             self.assertEqual(bp['threads']['count'], 2)
             self.assertEqual(bp['threads']['shared'], {'C004': ['旧约', '暗账']})
 
-            # Multi-volume --start checks Volume 2 while skipping Volume 1 and marking outside deps
+            # Multi-volume --start checks Volume 2 WITHOUT --trace and still reports outside / outside_refs
+            bp_v2_plain = cli_json(book, 'blueprint', 'C004', '--start', 'C003')
+            self.assertEqual((bp_v2_plain['volumes'], bp_v2_plain['acts'], bp_v2_plain['chapters']), (1, 1, 2))
+            self.assertEqual(bp_v2_plain['outside'], ['C001', 'C002'])
+            self.assertEqual(bp_v2_plain['outside_refs'], [['C003', 'C002'], ['C004', 'C001']])
+
             bp_v2 = cli_json(book, 'blueprint', 'C004', '--start', 'C003', '--trace', 'C004')
-            self.assertEqual((bp_v2['volumes'], bp_v2['acts'], bp_v2['chapters']), (1, 1, 2))
             self.assertEqual(bp_v2['path']['outside'], ['C001', 'C002'])
 
             imp = cli_json(book, 'blueprint', 'C004', '--impact', 'C001')
             self.assertEqual(imp['path']['related'], ['C002', 'C003', 'C004'])
 
-            # Placeholder reason 待解 and unreachable path are rejected and NOT counted as resolved
+            # Placeholder reason 待补。 (with punctuation) and 待解 are rejected and NOT counted as resolved
             (book / '草稿/构盘/线索.md').write_text(
                 '| 线名 | 路径 | 结项 | 结果或留白理由 |\n|---|---|---|---|\n'
-                '| 谜面 | C001 > C002 | 兑现 | 待解 |\n'
+                '| 谜面 | C001 > C002 | 兑现 | 待补。 |\n'
                 '| 断链 | C002 > C004 | 兑现 | 实际无直接前置 |\n',
                 'utf-8',
             )
@@ -357,6 +370,15 @@ class SmokeTest(unittest.TestCase):
                 err_cw = cli_json(book, 'capacity', expect_code=2)
                 self.assertEqual(err_cw['error']['code'], 'invalid_length')
             (book / 'book.yaml').write_text(cfg, 'utf-8')
+
+            # Placeholder scene or loss ('待补' / '待完善') is rejected by capacity
+            (book / '草稿/构盘/容量.md').write_text(
+                '| 卷 | 幕 | 方案 | 主戏 | 删去损失 |\n|---|---|---|---|---|\n'
+                '| 一 | 破冰 | 必演 | 验币 | 不知假币来源 |\n| 一 | 破冰 | 展开 | 待补 | 待完善。 |\n',
+                'utf-8',
+            )
+            cap_ph = cli_json(book, 'capacity', expect_code=2)
+            self.assertEqual(cap_ph['error']['code'], 'invalid_row')
 
             # Duplicate scene title fails cleanly with code 2
             (book / '草稿/构盘/容量.md').write_text(
