@@ -33,7 +33,8 @@ def estimate(book: Path, target: int | None) -> dict:
     titles: dict[str, int] = {}
     current: tuple[str, str] | None = None
     state = 'header'
-    for pos, line in enumerate(read_text(path).splitlines(), 1):
+    clean_source = re.sub(r'<!--.*?-->', lambda m: '\n' * m.group(0).count('\n'), read_text(path), flags=re.S)
+    for pos, line in enumerate(clean_source.splitlines(), 1):
         raw = line.strip()
         if not raw or raw.startswith('#'):
             continue

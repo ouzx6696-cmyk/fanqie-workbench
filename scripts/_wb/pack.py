@@ -55,24 +55,31 @@ def _strip_labeled_blocks(text: str, start_re: re.Pattern[str]) -> tuple[str, bo
 
 def _strip_empty_bullets(text: str) -> str:
     lines = _strip_comments(text).splitlines()
-    kept: list[str] = []
-    for i, ln in enumerate(lines):
-        s = ln.strip()
-        if s in ('-', '*'):
-            continue
-        if (s.startswith('-') or s.startswith('*')) and s.endswith(('：', ':')):
-            indent = len(ln) - len(ln.lstrip(' \t'))
-            has_child = False
-            for nxt in lines[i + 1:]:
-                if not nxt.strip():
-                    continue
-                if (len(nxt) - len(nxt.lstrip(' \t'))) > indent:
-                    has_child = True
-                break
-            if not has_child:
+    while True:
+        kept: list[str] = []
+        changed = False
+        for i, ln in enumerate(lines):
+            s = ln.strip()
+            if s in ('-', '*'):
+                changed = True
                 continue
-        kept.append(ln)
-    return '\n'.join(kept).strip()
+            if (s.startswith('-') or s.startswith('*')) and s.endswith(('：', ':')):
+                indent = len(ln) - len(ln.lstrip(' \t'))
+                has_child = False
+                for nxt in lines[i + 1:]:
+                    if not nxt.strip():
+                        continue
+                    if (len(nxt) - len(nxt.lstrip(' \t'))) > indent:
+                        has_child = True
+                    break
+                if not has_child:
+                    changed = True
+                    continue
+            kept.append(ln)
+        lines = kept
+        if not changed:
+            break
+    return '\n'.join(lines).strip()
 
 
 def _filter_historical_lines(text: str, max_ch: int) -> str:
@@ -385,7 +392,7 @@ def cmd_pack(book: Path, args) -> int:
                 if c.partition('\n')[2].strip():
                     l3_parts.append(c)
                 else:
-                    unresolved_rules.append(card.partition('\n')[0].lstrip('#').strip())
+                    unresolved_rules.append(c.partition('\n')[0].lstrip('#').strip())
         else:
             unresolved_rules = list(wanted_rules)
         if unresolved_rules:
@@ -401,7 +408,7 @@ def cmd_pack(book: Path, args) -> int:
                 if vis.partition('\n')[2].strip():
                     l3_parts.append(vis)
                 else:
-                    rem.append(card.partition('\n')[0].lstrip('#').strip())
+                    rem.append(vis.partition('\n')[0].lstrip('#').strip())
             if rem:
                 minor_rows, rem = _match_table_rows(
                     extract_h2(cast_txt, '小人物'), rem, max_ch=hist_cap

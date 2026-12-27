@@ -11,14 +11,14 @@ python -B <技能目录>/scripts/workbench.py -C <作品目录> <子命令>
 ## 日常连载与书库维护（5 命令）
 
 - `init [--dry-run]`：非覆写初始化六份作品骨架（`book.yaml`、`设定/风味契约.md`、`设定/作品设定.md`、`设定/人物.md`、`大纲/全书规划.md`、`大纲/幕次总结.md`）及 `正文/`、`草稿/` 目录。
-- `pack C004 [--mode write|review] [--window 3] [--max-chars N] [--no-prose] [--out 草稿/pack_C004.md]`：编排当章五层防泄底上下文包，自动按早于目标章过滤历史记录、剥离未来底牌与早章幕末合同，并生成带节奏控温的 `ENGINE_BRIEFING`。
+- `pack C004 [--mode write|review] [--window 3] [--max-chars N] [--no-prose] [--out 草稿/pack_C004.md]`：编排当章五层防泄底上下文包，自动按早于目标章过滤历史记录（含卡片标题附注与全屏蔽卡片回退脱敏）、剥离未来底牌与早章幕末合同、级联清理嵌套空字段，并生成带节奏控温的 `ENGINE_BRIEFING`。
 - `check [C001-C008] [--dir 草稿/候选] [--hygiene] [--strict] [--strict-flavor] [--seams] [--titles] [--title-ref 前卷.txt] [--brief]`：检查机械硬伤、双轨 20 码卫生与破味词、章长与未发存稿统计、章节首尾接缝及跨卷章题查重。
 - `split 生肉.txt [--out-dir 正文] [--preface file|skip] [--on-duplicate refuse|suffix|sequential] [--dry-run]`：原件只读无损切分旧书 TXT，支持卷内重编号、卷首楔子与番外分流；详见[作品管理](library.md)。
 - `export [C001-C100] [--out 导出/成稿.txt] [--overwrite] [--dry-run]`：合并导出纯净 TXT 并在写出后自动读回核验；详见[作品管理](library.md)。
 
 ## 构盘复查与容量复算（2 命令）
 
-`init` 不会自动创建 `草稿/构盘/`；进入全书构盘时按需新建该目录，里面可存放三类后台文件（主笔写正文时不加载）：按需从 `assets/构盘底稿.md` 复制使用的构盘底稿、供 `blueprint --threads` 核对的 `草稿/构盘/线索.md`，以及供 `capacity` 复算的 `草稿/构盘/容量.md`。
+`init` 不会自动创建 `草稿/构盘/`；进入全书构盘时按需新建该目录，里面可存放三类后台文件（主笔写正文时不加载）：按需从 `assets/构盘底稿.md` 复制使用的构盘底稿、供 `blueprint --threads` 核对的 `草稿/构盘/线索.md`，以及供 `capacity` 复算的 `草稿/构盘/容量.md`。其中 `线索.md` 与 `容量.md` 均支持用 `<!-- ... -->` 写填写注释，解析时会自动忽略且保持准确行号。
 
 ### 1. `blueprint`：只读核对卷幕章覆盖与前置引用
 

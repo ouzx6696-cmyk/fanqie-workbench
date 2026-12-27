@@ -150,6 +150,7 @@ class SmokeTest(unittest.TestCase):
                 '- C004 获知：\n  - 父亲仍然活着。\n  - 失踪案另有隐情。\n'
                 '- 远期演进与未揭底牌：\n  - 实为前朝司库。\n\n  - 暗中掌握兵符。\n\n'
                 '### 沈渡远（堂兄）\n- 当前目标：守仓库。\n\n'
+                '### 顾远（C008 登基）\n- 远期演进与未揭底牌：\n  - C008 登基称帝。\n\n'
                 '## 常驻小人物名录\n| 姓名与称呼 | 身份与营生 | 在乎什么 | 说话与动作特征 |\n|---|---|---|---|\n'
                 '| 阿福 | 码头茶童 | 攒钱买鞋 | 爱踮脚张望 |\n\n'
                 '## 归档与退场人物\n| 姓名与称呼 | 退场章号与去向 | 留存关系或伏笔 |\n|---|---|---|\n'
@@ -164,9 +165,9 @@ class SmokeTest(unittest.TestCase):
                 '- 幕初→幕末状态变更合同（早章装包时自动剥离）：\n'
                 '  - 幕末揭露真正的幕后人物。\n\n'
                 '  - 主角失去原有身份。\n'
-                '### C001\n- 核心主戏：当面验币。\n- 出场人物：沈渡、阿福、账房周老、路人甲\n- 动用规则与器物：灵气体系、A-17、A、不存在规则\n'
-                '### C002\n- 本章兑现与揭示上限：只见船影，C009 才揭开船主是生父。\n- 核心主戏：借规则反压。\n- 出场人物：沈渡、账房周老\n'
-                '### C003\n- 核心主戏：收第一笔账。\n- 出场人物：沈渡\n'
+                '### C001\n- 核心主戏：当面验币。\n- 出场人物：沈渡、阿福、账房周老、顾远、路人甲\n- 动用规则与器物：灵气体系、A-17、A、不存在规则\n'
+                '### C002\n- 本章兑现与揭示上限：只见船影，C009 才揭开船主是生父。\n- 核心主戏：借规则反压。\n- 本场召唤清单（选填）：\n  - 出场人物：沈渡、账房周老\n  - 动用规则与器物：\n'
+                '### C003\n- 核心主戏：收第一笔账。\n- 本场召唤清单（选填）：\n  - 出场人物：\n  - 动用规则与器物：\n'
                 '### C004\n- 核心主戏：一幕收官。\n- 出场人物：沈渡\n'
                 '### 第2幕 过江（C005-C006）\n'
                 '### C005\n- 核心主戏：新岸开局。\n- 出场人物：沈渡\n', 'utf-8'
@@ -193,10 +194,11 @@ class SmokeTest(unittest.TestCase):
             self.assertIn('点名但无可见规则：A、不存在规则', layers['L3_SUMMONED'])
             self.assertEqual(p1['meta']['unresolved_rules'], ['A', '不存在规则'])
             self.assertIn('阿福', layers['L3_SUMMONED'])
-            # 账房周老 exits in C001, so before C001 is written his exit row is shielded from spoiling C001
+            # 账房周老 exits in C001, 顾远 card becomes empty after future-stripping and must stay sanitized (no 'C008 登基')
             self.assertNotIn('远走北岸', layers['L3_SUMMONED'])
-            self.assertIn('点名但无可见资料：账房周老、路人甲', layers['L3_SUMMONED'])
-            self.assertEqual(p1['meta']['unresolved_chars'], ['账房周老', '路人甲'])
+            self.assertNotIn('C008 登基', json.dumps(p1, ensure_ascii=False))
+            self.assertIn('点名但无可见资料：账房周老、路人甲、顾远', layers['L3_SUMMONED'])
+            self.assertEqual(p1['meta']['unresolved_chars'], ['账房周老', '路人甲', '顾远'])
             self.assertNotIn('前朝司库', layers['L3_SUMMONED'])
             self.assertTrue(p1['meta']['act_contract_stripped'])
             self.assertIn('第1幕 找零（C001-C004）', layers['L1_ACT_STATE'])
@@ -231,6 +233,11 @@ class SmokeTest(unittest.TestCase):
             self.assertIn('借规则反压', p2_layers['L4_TARGET_OUTLINE'])
             self.assertIn('账房周老', p2_layers['L3_SUMMONED'])
             self.assertIn('缺角印章', p2_layers['L3_SUMMONED'])
+
+            # C003 has an empty nested parent bullet (- 本场召唤清单（选填）： with empty children) -> must be stripped cleanly
+            p3 = cli_json(book, 'pack', 'C003')
+            p3_layers = {x['id']: x['content'] for x in p3['layers']}
+            self.assertNotIn('本场召唤清单', p3_layers['L4_TARGET_OUTLINE'])
 
             (book / '设定/状态账.md').write_text('# 状态账\n- 银钱：十两。\n', 'utf-8')
             p1_ledger = cli_json(book, 'pack', 'C001')
@@ -299,6 +306,7 @@ class SmokeTest(unittest.TestCase):
             )
             (book / '草稿/构盘').mkdir(parents=True, exist_ok=True)
             (book / '草稿/构盘/线索.md').write_text(
+                '<!-- 全知线索表注释 -->\n'
                 '| 线名 | 路径 | 结项 | 结果或留白理由 |\n'
                 '|---|---|---|---|\n'
                 '| 旧约 | C001 > C003 > C004 | 兑现 | 当堂验印改写站队 |\n'
@@ -351,6 +359,7 @@ class SmokeTest(unittest.TestCase):
             cfg = (book / 'book.yaml').read_text('utf-8').replace('chapter_words: 2200', 'chapter_words: 2000-2500')
             (book / 'book.yaml').write_text(cfg, 'utf-8')
             (book / '草稿/构盘/容量.md').write_text(
+                '<!-- 容量复算说明注释 -->\n'
                 '| 卷 | 幕 | 方案 | 主戏 | 删去损失 |\n'
                 '|---|---|---|---|---|\n'
                 '| 一 | 破冰 | 必演 | 验币 | 不知假币来源 |\n'

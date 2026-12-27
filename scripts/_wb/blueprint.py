@@ -35,9 +35,10 @@ def check_threads(book: Path, chapters: dict[int, str], parents: dict[int, set[i
     source = in_book(book, relative)
     if not source.is_file():
         raise WorkbenchError(f'未找到 {relative}', code='missing_threads', exit_code=2)
+    clean_source = re.sub(r'<!--.*?-->', lambda m: '\n' * m.group(0).count('\n'), read_text(source), flags=re.S)
     rows = [
         (i, text.strip())
-        for i, text in enumerate(read_text(source).splitlines(), 1)
+        for i, text in enumerate(clean_source.splitlines(), 1)
         if text.strip() and not text.lstrip().startswith('#')
     ]
     header = ['线名', '路径', '结项', '结果或留白理由']
