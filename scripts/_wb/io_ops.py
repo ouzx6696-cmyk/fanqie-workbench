@@ -47,7 +47,15 @@ def cmd_init(book: Path, args) -> int:
             continue
         if not args.dry_run:
             dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text(read_text(src), encoding='utf-8', newline='\n')
+            content = read_text(src)
+            if tpl_name == 'book.yaml':
+                title_val = (getattr(args, 'title', None) or '').strip()
+                genre_val = (getattr(args, 'genre', None) or '').strip()
+                if title_val:
+                    content = re.sub(r'(?m)^title:.*$', f'title: {title_val}', content, count=1)
+                if genre_val:
+                    content = re.sub(r'(?m)^genre:.*$', f'genre: {genre_val}', content, count=1)
+            dst.write_text(content, encoding='utf-8', newline='\n')
         created_files.append(dst_rel)
 
     if getattr(args, 'json', False):

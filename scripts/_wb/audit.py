@@ -51,6 +51,29 @@ def _chapter_word_bounds(raw: Any) -> tuple[int, int] | None:
     return (lo, hi) if is_range else (int(lo * 0.7), int(lo * 1.3))
 
 
+def _collect_hits(paras: list[str], pat: re.Pattern[str], *, limit: int = 8) -> list[dict[str, Any]]:
+    counts: dict[str, int] = {}
+    locs: dict[str, list[int]] = {}
+    for idx, p in enumerate(paras, 1):
+        for m in pat.finditer(p):
+            term = m.group(0).strip()
+            counts[term] = counts.get(term, 0) + 1
+            p_list = locs.setdefault(term, [])
+            if idx not in p_list and len(p_list) < 5:
+                p_list.append(idx)
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], locs[kv[0]][0]))[:limit]
+    return [{'term': term, 'count': cnt, 'paras': locs[term]} for term, cnt in ranked]
+
+
+def _fmt_matches(matches: list[dict[str, Any]], *, limit: int = 5) -> str:
+    parts = []
+    for item in matches[:limit]:
+        p_tag = f"@P{item['paras'][0]}" if item.get('paras') else ''
+        cnt_tag = f"×{item['count']}" if item['count'] > 1 else ''
+        parts.append(f"{item['term']}{cnt_tag}{p_tag}")
+    return '、'.join(parts)
+
+
 def _inspect_syntax_and_ledger(
     paras: list[str], body: str, *, k: float, register: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -232,8 +255,11 @@ def inspect_chapter(
     for pat, msg in RESIDUE_PATTERNS:
         if pat.search(body):
             hard.append({'code': 'residue', 'message': msg})
-    if _MD_STYLE_RE.search(body):
-        hints.append({'code': 'markdown_residue', 'message': '正文含粗体/反引号 Markdown 格式符'})
+    md_hits = _MD_STYLE_RE.findall(body)
+    if md_hits:
+        sample = '、'.join(dict.fromkeys(md_hits[:3]))
+        hard.append({'code': 'markdown_residue', 'count': len(md_hits), 'samples': list(dict.fromkeys(md_hits[:5])),
+                     'message': f'正文含粗体/反引号 Markdown 格式符残留（如：{sample}）'})
     for ln in body.splitlines()[-5:]:
         if AUTHOR_NOTE_RE.match(ln.strip()):
             hints.append({'code': 'author_note', 'message': f'章末疑似作者附言：{ln.strip()[:24]}'})
@@ -270,20 +296,36 @@ def inspect_chapter(
 
         fo_hits = FIRST_ORDER_RE.findall(body)
         if len(fo_hits) >= 2:
-            hygiene['hard'].append({'code': 'first_order_cliche', 'count': len(fo_hits), 'message': f'一阶套话 {len(fo_hits)} 处'})
+            fo_matches = _collect_hits(paras, FIRST_ORDER_RE)
+            hygiene['hard'].append({
+                'code': 'first_order_cliche', 'count': len(fo_hits), 'matches': fo_matches,
+                'message': f'一阶套话 {len(fo_hits)} 处（{_fmt_matches(fo_matches)}）',
+            })
 
         ai_hits = AI_TONE_RE.findall(body)
         if len(ai_hits) >= 2 and len(ai_hits) / k >= 1.5:
-            hygiene['hard'].append({'code': 'ai_tone_density', 'count': len(ai_hits), 'message': f'AI 腔高频 {len(ai_hits)} 处（{len(ai_hits)/k:.2f}/千字）'})
+            ai_matches = _collect_hits(paras, AI_TONE_RE)
+            hygiene['hard'].append({
+                'code': 'ai_tone_density', 'count': len(ai_hits), 'matches': ai_matches,
+                'message': f'AI 腔高频 {len(ai_hits)} 处（{len(ai_hits)/k:.2f}/千字；{_fmt_matches(ai_matches)}）',
+            })
 
         so_hits = SECOND_ORDER_RE.findall(body)
         so_weight = sum(SECOND_ORDER_WEIGHTS.get(w, 1.0) for w in so_hits)
         if so_weight >= 2.0 and so_weight / k >= 3.0:
-            hygiene['hard'].append({'code': 'second_order_density', 'count': len(so_hits), 'message': f'二阶套词密集（加权 {so_weight/k:.2f}/千字）'})
+            so_matches = _collect_hits(paras, SECOND_ORDER_RE)
+            hygiene['hard'].append({
+                'code': 'second_order_density', 'count': len(so_hits), 'matches': so_matches,
+                'message': f'二阶套词密集（加权 {so_weight/k:.2f}/千字；高频：{_fmt_matches(so_matches)}）',
+            })
 
         sym_hits = SYMMETRIC_CLICHE_RE.findall(body)
         if len(sym_hits) >= 3 and len(sym_hits) / k >= 1.0:
-            hygiene['hard'].append({'code': 'symmetric_cliche', 'count': len(sym_hits), 'message': f'对称套句 {len(sym_hits)} 处'})
+            sym_matches = _collect_hits(paras, SYMMETRIC_CLICHE_RE)
+            hygiene['hard'].append({
+                'code': 'symmetric_cliche', 'count': len(sym_hits), 'matches': sym_matches,
+                'message': f'对称套句 {len(sym_hits)} 处（{_fmt_matches(sym_matches, limit=3)}）',
+            })
 
         pd_hits = PAIRED_DASH_RE.findall(body)
         if len(pd_hits) >= 3:
@@ -300,7 +342,11 @@ def inspect_chapter(
 
         fw_hits = FOURTH_WALL_RE.findall(body)
         if fw_hits:
-            hygiene['hard'].append({'code': 'fourth_wall', 'count': len(fw_hits), 'message': f'疑似第四墙/工程章号泄露：{fw_hits[0]}'})
+            fw_matches = _collect_hits(paras, FOURTH_WALL_RE, limit=5)
+            hygiene['hard'].append({
+                'code': 'fourth_wall', 'count': len(fw_hits), 'matches': fw_matches,
+                'message': f'疑似第四墙/工程章号泄露：{_fmt_matches(fw_matches, limit=3)}',
+            })
 
         # Track 2: Vitality & flavor hints
         thick_lim = scale['thick_fast'] if rhythm_mode == 'fast' else scale['thick_steady']
@@ -334,7 +380,7 @@ def inspect_chapter(
                 'code': 'flavor_clash',
                 'hard': hard_clash,
                 'watch': watch_clash,
-                'message': '破味词命中：' + '、'.join(x['term'] for x in hard_clash + watch_clash),
+                'message': '破味词命中：' + _fmt_matches(hard_clash + watch_clash, limit=8),
             })
 
         syntax_hints, syntax_metrics = _inspect_syntax_and_ledger(paras, body, k=k, register=register)

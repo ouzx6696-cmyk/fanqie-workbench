@@ -1,8 +1,8 @@
-# 番茄工作台（Fanqie Workbench V8.9）
+# 番茄工作台（Fanqie Workbench V9.0）
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20stdlib%20only-3776AB.svg)](scripts/workbench.py)
-[![Skill V8.9](https://img.shields.io/badge/Skill-V8.9-orange.svg)](SKILL.md)
+[![Skill V9.0](https://img.shields.io/badge/Skill-V9.0-orange.svg)](SKILL.md)
 [![Zero Network](https://img.shields.io/badge/Dependencies-Zero%20Network-2ea44f.svg)](scripts/_wb/pack.py)
 
 **一套面向中文长篇网络小说的 Agent 创作技能，由十五册精炼方法论（含八册全书构盘推演与七册写作审改实战）、五大题材推演卡、四册核心流程与七条离线辅助命令组成。**
@@ -42,8 +42,8 @@ git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git .agents/skills/f
 - **从一句灵感到终局的完整构盘链**：新增八册构盘推演方法（`foundation` / `world` / `ensemble` / `storyline` / `weave` / `longform` / `capacity` / `blueprint`）、五大题材反套路推演卡与后台[构盘底稿](assets/构盘底稿.md)，通过十倍供给压力测试、无主角群像推演、正倒推中场相遇、多线交会与“最可能白写的一卷”反查，把全书因果与容量一次想透；全知构盘资料留在 `草稿/构盘/`，在资料加载与上下文装包时与主笔写稿隔离。
 - **贯通全书的追读方法**：以“期待 → 阻力 → 选择 → 兑现 → 新问题”贯穿立意、定味、结构、场景、正文、开篇与审改；拆书结果沉淀为带有适用边界的条件提示词，落稿前通过五问核对主戏闭合、细节守恒与人物活人感。
 - **全题材的风味解耦**：将阅读载体（`carrier`）、兑现节奏（`rhythm`）、语言语域（`register`）与单书风味契约彼此拆开，既能胜任快爽打脸，也能稳稳托住考据稳推、慢燃世情与叠档长篇。
-- **轻量的百章连载记忆**：仅用六份模板承载全书核心记忆。`pack` 自动组装五层防泄底上下文（风味与原生样段、当幕计划与活伏笔及近两幕总结、前文滑窗、点名规则与核心/小人物/退场表、当章轻纲），全模式按目标章过滤显式标注的未来章号（含嵌套缩进子项、卡片标题附注及全屏蔽卡片回退脱敏），并剥离早章幕末合同与人物未揭底牌。
-- **客观机检与实读分工**：`capacity` 按独立主戏复算紧凑/展开篇幅，`blueprint` 只读核对卷幕章覆盖、前置章引用与线索路径，`check` 检查机械错漏、双轨二十码卫生红线、破味词、章长与存稿统计、章节衔接及跨卷章题查重；对白气口、叙述体温、礼法分寸与冲突戏肉等语境判断，交由 Agent 通读原文拿捏。`split` 无损切分旧稿生肉，`export` 合并导出纯净 TXT 并自动读回核验。
+- **轻量的百章连载记忆**：仅用六份模板承载全书核心记忆。`pack` 自动组装五层防泄底上下文（风味与原生样段、当幕计划与活伏笔及近两幕总结、前文滑窗、点名规则与核心/小人物/退场表、当章轻纲），全模式按目标章过滤显式标注的未来章号（含嵌套缩进子项、卡片标题附注、全屏蔽卡片回退脱敏与小人物表隐藏底细列），并剥离早章幕末合同与人物未揭底牌。
+- **客观机检与实读分工**：`capacity` 按独立主戏复算紧凑/展开篇幅，`blueprint` 只读核对卷幕章覆盖（原生支持大卷滚动细化与 `--partial` 前缀核查）、前置章引用与线索路径，`check` 检查机械硬伤（含 Markdown 残留拦截）、双轨二十码卫生红线（附带具体命中词与段号定位）、破味词、章长与存稿统计、章节衔接及跨卷章题查重；对白气口、叙述体温、礼法分寸与冲突戏肉等语境判断，交由 Agent 通读原文拿捏。`split` 无损切分旧稿生肉，`export` 合并导出纯净 TXT 并自动读回核验。
 
 ---
 
@@ -68,13 +68,13 @@ git clone https://github.com/ouzx6696-cmyk/fanqie-workbench.git .agents/skills/f
 统一命令格式为 `python3 -B <技能目录>/scripts/workbench.py -C <作品目录> <子命令>`（在 Windows 环境下可使用 `python -B`；作品目录应放在技能目录之外；所有命令均支持 `--json` 输出；详见[书库命令](references/flows/tools.md)）：
 
 ```bash
-# 1. 初始化六份作品骨架（可先加 --dry-run 预演）
-python3 -B scripts/workbench.py -C ../我的新书 init
+# 1. 初始化六份作品骨架（可附带书名与题材，或加 --dry-run 预演）
+python3 -B scripts/workbench.py -C ../我的新书 init --title 我的新书 --genre 历史古代
 
 # 2. 按 草稿/构盘/容量.md 复算紧凑/展开篇幅与目标字数差额
 python3 -B scripts/workbench.py -C ../我的新书 capacity --target 300000 --json
 
-# 3. 只读核对卷幕章覆盖、前置章依赖与 草稿/构盘/线索.md 结项路径
+# 3. 只读核对卷幕章覆盖、前置章依赖与 草稿/构盘/线索.md（滚动排首幕可加 --partial）
 python3 -B scripts/workbench.py -C ../我的新书 blueprint C180 --trace C180 --threads --json
 
 # 4. 编译当章五层防泄底上下文包（支持 --mode write|review 与 --max-chars 降级上限）

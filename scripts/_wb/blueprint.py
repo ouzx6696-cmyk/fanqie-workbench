@@ -28,7 +28,10 @@ def walk(edges: dict[int, set[int]], root: int) -> set[int]:
     return reached - {root}
 
 
-def check_threads(book: Path, chapters: dict[int, str], parents: dict[int, set[int]], errors: list[str]) -> dict:
+def check_threads(
+    book: Path, chapters: dict[int, str], parents: dict[int, set[int]], errors: list[str], *,
+    partial: bool = False, end: int | None = None,
+) -> dict:
     """Validate explicit thread rows in the optional private planning sheet."""
     relative = '草稿/构盘/线索.md'
     assert_no_symlink(book, relative)
@@ -46,6 +49,7 @@ def check_threads(book: Path, chapters: dict[int, str], parents: dict[int, set[i
     nodes: dict[int, set[str]] = {}
     resolved: list[str] = []
     open_ends: list[str] = []
+    pending_beyond_end: list[str] = []
     for index, (line, text) in enumerate(rows):
         where = f'线索表第{line}行'
         cells = [item.strip() for item in text[1:-1].split('|')]
@@ -74,33 +78,43 @@ def check_threads(book: Path, chapters: dict[int, str], parents: dict[int, set[i
             errors.append(f'{where} {name} 路径至少须写两章，用 > 分隔')
             continue
         chain = [int(c[1:]) for c in ids]
-        for n in chain:
+        extends_future = bool(partial and end is not None and any(n > end for n in chain))
+        for a, b in zip(chain, chain[1:]):
+            if a >= b:
+                errors.append(f'{where} {name} 路径未严格递增 {cid(a)} → {cid(b)}')
+                row_ok = False
+        check_chain = [n for n in chain if not (partial and end is not None and n > end)]
+        for n in check_chain:
             if n not in chapters:
                 errors.append(f'{where} {name} 章纲不存在或超出区间 {cid(n)}')
                 row_ok = False
             else:
                 nodes.setdefault(n, set()).add(name)
-        for a, b in zip(chain, chain[1:]):
-            if a >= b:
-                errors.append(f'{where} {name} 路径未严格递增 {cid(a)} → {cid(b)}')
-                row_ok = False
-            elif a in chapters and b in chapters and a not in walk(parents, b):
+        for a, b in zip(check_chain, check_chain[1:]):
+            if a < b and a in chapters and b in chapters and a not in walk(parents, b):
                 errors.append(f'{where} {name} 缺少前置路径 {cid(a)} → {cid(b)}')
                 row_ok = False
         if row_ok:
-            (resolved if state == '兑现' else open_ends).append(name)
+            if extends_future:
+                pending_beyond_end.append(name)
+            else:
+                (resolved if state == '兑现' else open_ends).append(name)
     if not names:
         errors.append('线索表没有有效数据行')
-    return {
+    result = {
         'count': len(names),
         'resolved': resolved,
         'open_ends': open_ends,
         'shared': {cid(n): sorted(v) for n, v in sorted(nodes.items()) if len(v) > 1},
     }
+    if pending_beyond_end:
+        result['pending_beyond_end'] = pending_beyond_end
+    return result
 
 
 def inspect(
-    book: Path, start: int, end: int, *, trace: int | None = None, impact: int | None = None, threads: bool = False,
+    book: Path, start: int, end: int, *,
+    trace: int | None = None, impact: int | None = None, threads: bool = False, partial: bool = False,
 ) -> dict:
     if start > end:
         raise WorkbenchError('起章不能晚于终章', code='invalid_range', exit_code=2)
@@ -139,6 +153,9 @@ def inspect(
                     # Skip historical volumes/acts that ended completely before --start
                     if b < start:
                         continue
+                    # In --partial rolling mode, also skip future volumes/acts starting after end
+                    if partial and a > end:
+                        continue
                     dest.append((a, b, path.name))
             m = _CHAPTER_RE.fullmatch(title)
             if not m:
@@ -148,6 +165,8 @@ def inspect(
                 errors.append(f'{cid(n)} 重复章纲：{all_chapters[n]} 和 {path.name}')
             all_chapters[n] = path.name
             if n < start:
+                continue
+            if partial and n > end:
                 continue
             chapters[n] = path.name
             if n > end:
@@ -175,17 +194,52 @@ def inspect(
                         refs.append((n, int(item[1:])))
 
     owners: dict[str, dict[int, tuple[int, int, str]]] = {}
+    rolling_volumes: list[list[str]] = []
+    rolling_acts: list[list[str]] = []
     for label, ranges in (('卷', volumes), ('幕', acts)):
         expected = start
         owner = owners[label] = {}
         for a, b, name in sorted(ranges):
-            if a != expected or not start <= a <= b <= end:
-                errors.append(f'{name} {label}区间 {cid(a)}–{cid(b)} 异常，应从 {cid(expected)} 开始且不越界')
-                continue
-            expected = b + 1
-            for i in range(a, b + 1):
+            if label == '卷':
+                # Allow enclosing/rolling volume spanning before start or beyond end (common in multi-act serial plans)
+                if b < a or a > expected or b < expected:
+                    hint = '（滚动核查后续卷可加 --partial）' if a > end and not partial else ''
+                    errors.append(f'{name} {label}区间 {cid(a)}–{cid(b)} 异常，应从 {cid(expected)} 开始且不越界{hint}')
+                    continue
+                if a < start and expected == start:
+                    eff_a = start
+                elif a == expected:
+                    eff_a = a
+                else:
+                    errors.append(f'{name} {label}区间 {cid(a)}–{cid(b)} 与前卷重叠，应从 {cid(expected)} 开始')
+                    continue
+                eff_b = min(b, end)
+                if b > end:
+                    rolling_volumes.append([name, cid(a), cid(b)])
+            else:
+                if partial:
+                    if b < a or a > expected or b < expected:
+                        errors.append(f'{name} {label}区间 {cid(a)}–{cid(b)} 异常，应从 {cid(expected)} 开始且不越界')
+                        continue
+                    if a < start and expected == start:
+                        eff_a = start
+                    elif a == expected:
+                        eff_a = a
+                    else:
+                        errors.append(f'{name} {label}区间 {cid(a)}–{cid(b)} 与前幕重叠，应从 {cid(expected)} 开始')
+                        continue
+                    eff_b = min(b, end)
+                    if b > end:
+                        rolling_acts.append([name, cid(a), cid(b)])
+                else:
+                    if a != expected or not start <= a <= b <= end:
+                        errors.append(f'{name} {label}区间 {cid(a)}–{cid(b)} 异常，应从 {cid(expected)} 开始且不越界')
+                        continue
+                    eff_a, eff_b = a, b
+            expected = eff_b + 1
+            for i in range(eff_a, eff_b + 1):
                 owner[i] = (a, b, name)
-            if label == '幕' and owners['卷'].get(a) != owners['卷'].get(b):
+            if label == '幕' and owners['卷'].get(eff_a) != owners['卷'].get(eff_b):
                 errors.append(f'{name} {cid(a)} 起的幕跨卷')
         if expected <= end:
             errors.append(f'{label}未覆盖 {cid(expected)}–{cid(end)}')
@@ -200,6 +254,12 @@ def inspect(
             errors.append(f'{cid(n)} 前置章 {cid(dep)} 缺失或尚未发生')
 
     extra: dict = {}
+    if partial:
+        extra['partial'] = True
+    if rolling_volumes:
+        extra['rolling_volumes'] = rolling_volumes
+    if rolling_acts:
+        extra['rolling_acts'] = rolling_acts
     outside_refs = [[cid(n), cid(dep)] for n, dep in sorted(set(refs)) if 0 < dep < start]
     if outside_refs:
         extra['outside'] = [cid(dep) for dep in sorted({dep for _, dep in refs if 0 < dep < start})]
@@ -213,7 +273,7 @@ def inspect(
             parents.setdefault(n, set()).add(dep)
             children.setdefault(dep, set()).add(n)
         if threads:
-            extra['threads'] = check_threads(book, chapters, parents, errors)
+            extra['threads'] = check_threads(book, chapters, parents, errors, partial=partial, end=end)
         if root is not None:
             edges = parents if trace is not None else children
             reached = walk(edges, root)
@@ -251,18 +311,28 @@ def inspect(
 
 
 def cmd_blueprint(book: Path, args) -> int:
-    report = inspect(book, args.start, args.end, trace=args.trace, impact=args.impact, threads=args.threads)
+    report = inspect(
+        book, args.start, args.end,
+        trace=args.trace, impact=args.impact, threads=args.threads, partial=bool(getattr(args, 'partial', False)),
+    )
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
         print('{volumes}卷 / {acts}幕 / {chapters}章 / {references}处前置引用'.format(**report))
         print('\n'.join(report['errors']) or '结构检查通过')
+        if 'rolling_volumes' in report:
+            rv = '、'.join(f'{name}({a}–{b})' for name, a, b in report['rolling_volumes'])
+            print(f'滚动大卷截断核对：{rv}')
+        if 'rolling_acts' in report:
+            ra = '、'.join(f'{name}({a}–{b})' for name, a, b in report['rolling_acts'])
+            print(f'滚动分幕截断核对：{ra}')
         if 'outside_refs' in report:
             pairs = '、'.join(f'{n}→{dep}' for n, dep in report['outside_refs'])
             print(f'区间外未核实引用：{pairs}')
         if 'threads' in report:
             info = report['threads']
-            print(f"线索 {info['count']} 条，已标兑现 {len(info['resolved'])} 条，有意留白 {len(info['open_ends'])} 条")
+            extra_p = f"，延伸至后续章 {len(info['pending_beyond_end'])} 条" if info.get('pending_beyond_end') else ''
+            print(f"线索 {info['count']} 条，已标兑现 {len(info['resolved'])} 条，有意留白 {len(info['open_ends'])} 条{extra_p}")
             for key, names in info['shared'].items():
                 print(f"{key} 共用节点：{'、'.join(names)}")
         if 'path' in report:

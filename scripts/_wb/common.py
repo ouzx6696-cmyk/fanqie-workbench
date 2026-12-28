@@ -9,8 +9,8 @@ from typing import Any
 from .rules import HAN_RUN
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = '8.9.0'
-SCHEMA_VERSION = '7.0'
+VERSION = '9.0.0'
+SCHEMA_VERSION = '8.0'
 MAX_FILE_BYTES = 200 * 1024 * 1024
 VOLUME_RE = re.compile(r'##\s+第[^（(\n]*卷[^（(\n]*[（(]\s*C?(\d{1,5})\s*[-–~～]\s*C?(\d{1,5})\s*[）)]', re.I)
 ACT_RE = re.compile(r'###\s*第[^\n（(]*[（(]\s*C?(\d{1,5})\s*[-–~～]\s*C?(\d{1,5})\s*[）)]', re.I)

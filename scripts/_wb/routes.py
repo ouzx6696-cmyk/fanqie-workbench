@@ -46,7 +46,7 @@ TASKS: dict[str, Task] = {
     'blueprint': Task('从一句灵感推完整本书、全书白模联查', 'planner', ('foundation', 'storyline', 'structure', 'blueprint'), '把故事从开头排到结尾，标出尚未想通之处', ('premise', 'world', 'ensemble', 'weave', 'capacity', 'longform', 'flavor', 'serial', 'tools')),
     'plan': Task('排卷幕章大纲、设计伏笔与节奏', 'planner', ('structure',), '排清读者期待、冲突变化与章纲主戏', ('scene', 'blueprint', 'tools')),
     'scene': Task('打磨卡住的单场戏', 'planner', ('scene',), '给出本场人物选择与收笔位置', ('prose',)),
-    'opening': Task('写开头、试写第一章', 'writer', ('prose', 'opening'), '写出抓人的首屏与首章正文'),
+    'opening': Task('写开头、试写第一章', 'writer', ('prose', 'opening'), '写出抓人的首屏与开篇正文'),
     'write': Task('贴一段正文直接接着写', 'writer', ('prose',), '顺着原动作与声线往下续写'),
     'serial': Task('正式开书、长期连载、写多版开法、收幕', 'ops', ('serial',), '建书库、按幕连写、幕末总结、卷末重整设定',
                    ('premise', 'foundation', 'world', 'ensemble', 'storyline', 'weave', 'longform', 'capacity', 'blueprint', 'flavor', 'structure', 'scene', 'prose', 'opening', 'tools')),

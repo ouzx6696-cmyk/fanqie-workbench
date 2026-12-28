@@ -1,6 +1,6 @@
 # 书库命令速查
 
-所有离线命令均基于 Python 3.10+ 标准库编写、零网络依赖。作品目录须放在技能目录之外；统一调用格式为：
+所有离线命令均基于 Python 3.10+ 标准库编写、零网络依赖。作品目录须放在技能目录之外，`-C / --book` 既可放在子命令前，也可放在子命令后；推荐统一调用格式为：
 
 ```bash
 python -B <技能目录>/scripts/workbench.py -C <作品目录> <子命令>
@@ -10,9 +10,9 @@ python -B <技能目录>/scripts/workbench.py -C <作品目录> <子命令>
 
 ## 日常连载与书库维护（5 命令）
 
-- `init [--dry-run]`：非覆写初始化六份作品骨架（`book.yaml`、`设定/风味契约.md`、`设定/作品设定.md`、`设定/人物.md`、`大纲/全书规划.md`、`大纲/幕次总结.md`）及 `正文/`、`草稿/` 目录。
-- `pack C004 [--mode write|review] [--window 3] [--max-chars N] [--no-prose] [--out 草稿/pack_C004.md]`：编排当章五层防泄底上下文包，自动按早于目标章过滤历史记录（含卡片标题附注与全屏蔽卡片回退脱敏）、剥离未来底牌与早章幕末合同、级联清理嵌套空字段，并生成带节奏控温的 `ENGINE_BRIEFING`。
-- `check [C001-C008] [--dir 草稿/候选] [--hygiene] [--strict] [--strict-flavor] [--seams] [--titles] [--title-ref 前卷.txt] [--brief]`：检查机械硬伤、双轨 20 码卫生与破味词、章长与未发存稿统计、章节首尾接缝及跨卷章题查重。
+- `init [--title 书名] [--genre 题材] [--dry-run]`：非覆写初始化六份作品骨架（`book.yaml`、`设定/风味契约.md`、`设定/作品设定.md`、`设定/人物.md`、`大纲/全书规划.md`、`大纲/幕次总结.md`）及 `正文/`、`草稿/` 目录；新建 `book.yaml` 时可顺手写入书名与题材。
+- `pack C004 [--mode write|review] [--window 3] [--max-chars N] [--no-prose] [--out 草稿/pack_C004.md]`：编排当章五层防泄底上下文包，自动按早于目标章过滤历史记录（含卡片标题附注、全屏蔽卡片回退脱敏、小人物表第 5 列未揭底细剥离与括号内未来章剔除）、剥离未来底牌与早章幕末合同、级联清理嵌套空字段，并生成带节奏控温的 `ENGINE_BRIEFING`。
+- `check [C001-C008] [--dir 草稿/候选] [--hygiene] [--strict] [--strict-flavor] [--seams] [--titles] [--title-ref 前卷.txt] [--brief]`：检查机械硬伤（含正文粗体/反引号 Markdown 残留硬拦截）、双轨 20 码卫生与破味词（轨 1 套话/AI 腔/第四墙与破味词均附带具体命中词与段号定位）、章长与未发存稿统计、章节首尾接缝及跨卷章题查重。
 - `split 生肉.txt [--out-dir 正文] [--preface file|skip] [--on-duplicate refuse|suffix|sequential] [--dry-run]`：原件只读无损切分旧书 TXT，支持卷内重编号、卷首楔子与番外分流；详见[作品管理](library.md)。
 - `export [C001-C100] [--out 导出/成稿.txt] [--overwrite] [--dry-run]`：合并导出纯净 TXT 并在写出后自动读回核验；详见[作品管理](library.md)。
 
@@ -23,10 +23,11 @@ python -B <技能目录>/scripts/workbench.py -C <作品目录> <子命令>
 ### 1. `blueprint`：只读核对卷幕章覆盖与前置引用
 
 ```bash
-python -B <技能目录>/scripts/workbench.py -C <作品目录> blueprint C180 [--start C001] [--trace C180 | --impact C003] [--threads] [--json]
+python -B <技能目录>/scripts/workbench.py -C <作品目录> blueprint C180 [--start C001] [--partial] [--trace C180 | --impact C003] [--threads] [--json]
 ```
 
-- 按[章纲模板](../../assets/templates/outline.md)只读核对 `大纲/*.md`（跳过 `幕次总结.md`）中的卷（`## 第N卷 卷名（C001-C080）`）、幕（`### 第N幕 幕名（C001-C008）`）与章（`### C001`）区间连续性、不跨卷、幕章同文件，以及每章必填的 `- 核心主戏`。在已有多卷的书库中复查后续卷时，可传 `--start C061`，早于起始章的历史卷幕章会自动略过，跨出起始章的前置引用会在基础检查结果中直接通过 `outside` / `outside_refs` 提示区间外未核实。
+- 按[章纲模板](../../assets/templates/outline.md)只读核对 `大纲/*.md`（跳过 `幕次总结.md`）中的卷（`## 第N卷 卷名（C001-C080）`）、幕（`### 第N幕 幕名（C001-C008）`）与章（`### C001`）区间连续性、不跨卷、幕章同文件，以及每章必填的 `- 核心主戏`。在“已规划整卷（如 `C001-C080`）、先逐幕细化首幕（如 `C001-C008`）”的滚动连载场景下，直接运行 `blueprint C008` 会自动按 `C008` 截断核对当前大卷并记录 `rolling_volumes`；若大纲里还预写有更靠后的卷幕章或未完长线，加 `--partial` 即可跳过截止章之后的预排内容，并将延伸至后续章的线索记入 `pending_beyond_end`。
+- 在已有多卷或多幕的书库中复查后续区段时，可传 `--start C007` 或 `--start C061`，早于起始章的历史卷幕章会自动略过（横跨起始章的所属大卷自动按起止区段截断），跨出起始章的前置引用会在基础检查结果中直接通过 `outside` / `outside_refs` 提示区间外未核实。
 - 标了 `- 前置章：C003、C008` 的章节会自动核验前置章存在且早于当前章（该行留空或填 `无` 时自动跳过）；可用 `--trace C180` 反查依赖链路，或用 `--impact C003` 查看修改影响面与跨卷依赖。
 - 加上 `--threads` 时，会另行核对 `草稿/构盘/线索.md` 中的章号、严格递增的前置可达路径及结项状态。**仅 `兑现` 与 `留白`（且附有效理由，不含 `待定`/`待解`/`待补`/`未定`/`待完善`/`无`/`-`/`略` 等占位词，且前置路径完整可达）可通过校验并计入有效结项**；标为未结清或路径断裂的条目都会报错拦截：
 

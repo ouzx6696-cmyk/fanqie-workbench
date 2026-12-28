@@ -3,9 +3,9 @@ title: 作品名称
 genre: 都市脑洞                 # 题材标签与缺省语域兜底
 carrier: mobile                 # 阅读载体：mobile 移动端 | standard 常规 | wide 宽段
 rhythm: fast                    # 兑现节奏：fast 快爽 | steady 稳推 | layered 叠档 | slow 慢燃
-# register: plain               # 可选语域：plain 白话(15) | translated 译制(25) | balanced 克制(40) | archaic 古意(80)
-chapter_words: 2200             # 单章目标汉字数（单值 ±30%，或区间如 4000-7000）
+# register: plain               # 可选语域及每万字半文言提示阈值：plain 白话(15) | translated 译制(25) | balanced 克制(40) | archaic 古意(80)
+chapter_words: 2200             # 单章汉字数。单值按原值复算容量，体检容差 ±30%。也可填区间如 4000-7000
 chapters_dir: 正文
 daily_target: 6000              # 日更目标汉字数（用于估算未发存稿天数）
-published_chapter: 0            # 已发章号（0 表示未发；已发范围不改号）
+published_chapter: 0            # 已发布至第几章（0 表示未发）。已发章节保留原文与章号
 # ignore_names: 老许,小满        # 可选：跳过趋同人名检测的本书既有角色名

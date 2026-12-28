@@ -104,7 +104,7 @@ def _filter_historical_lines(text: str, max_ch: int) -> str:
 
 
 def _sanitize_card_heading(head: str, max_ch: int) -> str:
-    """Strip future chapter annotations from a card heading like '### 阿甲（C008 登基）' -> '### 阿甲'."""
+    """Strip future chapter annotations from a card heading like '### 角色甲（C008 远期变化）' -> '### 角色甲'."""
     m = re.match(r'^(#+\s+)(.+)$', head.strip())
     if not m:
         return head
@@ -229,22 +229,41 @@ def _match_cards(sections: list[tuple[str, str]], wanted: list[str]) -> tuple[li
     return matched, missing
 
 
+_HIDDEN_COL_KWS = ('未揭', '底细', '底牌', '远期', '剧透', '未来')
+_INLINE_PAREN_RE = re.compile(r'[（(][^）)\n]*[）)]')
+
+
+def _strip_future_parens(cell: str, max_ch: int) -> str:
+    def _repl(m: re.Match[str]) -> str:
+        nums = [int(x.group(1)) for x in _INLINE_CH_RE.finditer(m.group(0))]
+        return '' if (nums and any(n > max_ch for n in nums)) else m.group(0)
+    return _INLINE_PAREN_RE.sub(_repl, cell).strip()
+
+
 def _match_table_rows(section_md: str, wanted: list[str], *, max_ch: int | None = None) -> tuple[list[str], list[str]]:
     if not section_md or not wanted:
         return [], list(wanted)
     rows: list[tuple[str, str]] = []
-    for ln in section_md.splitlines():
+    hidden_cols: set[int] = set()
+    for ln in _strip_comments(section_md).splitlines():
         s = ln.strip()
         if not s.startswith('|') or re.match(r'^\|[\s\-:|]+\|$', s):
             continue
         cells = [c.strip() for c in s.strip('|').split('|')]
-        if not cells or not cells[0] or any(h in cells[0] for h in ('姓名', '称呼')):
+        if not cells or not cells[0]:
             continue
+        if any(h in cells[0] for h in ('姓名', '称呼')):
+            hidden_cols = {i for i, h in enumerate(cells) if i > 0 and any(k in h for k in _HIDDEN_COL_KWS)}
+            continue
+        visible_cells = [c for i, c in enumerate(cells) if i not in hidden_cols]
         if max_ch is not None:
-            nums = [int(m.group(1)) for m in _INLINE_CH_RE.finditer(s)]
+            visible_cells = [_strip_future_parens(c, max_ch) for c in visible_cells]
+            joined = ' | '.join(visible_cells)
+            nums = [int(m.group(1)) for m in _INLINE_CH_RE.finditer(joined)]
             if nums and any(n > max_ch for n in nums):
                 continue
-        rows.append((cells[0], s))
+        rendered_row = '| ' + ' | '.join(visible_cells) + ' |'
+        rows.append((visible_cells[0], rendered_row))
     matched, missing = [], []
     for name in wanted:
         hit = next((line for first, line in rows if name in re.split(r'[、，,／/（()）\s]+', first)), None)
@@ -289,7 +308,10 @@ def _writing_focus(target: int, before_han: int, mode: str, rhythm: str) -> list
     elif target == 2:
         focus = '读开篇「黄金三章」次章部分。百字内承接首章后果，让旧筹码换一种用法。'
     elif target == 3:
-        focus = '读开篇「黄金三章」第三章部分，旧办法撞边界，兑现第一笔结果。'
+        if rhythm == 'fast':
+            focus = '读开篇「黄金三章」第三章部分，撞上更高层边界的同时甩出第一张标志性底牌或强反转高潮，避免写成平淡过渡章。'
+        else:
+            focus = '读开篇「黄金三章」第三章部分，旧办法撞边界，兑现第一笔硬结果。'
     elif before_han < 20000:
         focus = '读开篇「前两万字」，从上章后果接起，核本章递增回报和中期牵引。'
     else:
@@ -378,8 +400,10 @@ def cmd_pack(book: Path, args) -> int:
         summary_txt = '### 近幕总结\n' + '\n\n'.join(f'#### 截至 {cid(c)}\n{b}' for c, b in summaries)
     l1_content = '\n\n'.join(x for x in (act_visible, fs_txt, summary_txt) if x)
 
-    # L3: Summoned rules & cast (core H3 cards + minor/archived table rows)
-    wanted_chars, wanted_rules = _parse_summons(ch_block)
+    # L3 and its missing-card diagnostics must only use names visible in L4.
+    l4_raw = _filter_section_body(_strip_comments(ch_block), target)
+    l4_content = _strip_empty_bullets(l4_raw)
+    wanted_chars, wanted_rules = _parse_summons(l4_content)
     l3_parts: list[str] = []
     unresolved_rules: list[str] = []
     unresolved_chars: list[str] = []
@@ -426,10 +450,6 @@ def cmd_pack(book: Path, args) -> int:
         if unresolved_chars:
             l3_parts.append('点名但无可见资料：' + '、'.join(dict.fromkeys(unresolved_chars)))
     l3_content = '\n\n'.join(p for p in l3_parts if p)
-
-    # L4: Target chapter outline (keep <= target references, strip accidental > target future spoilers)
-    l4_raw = _filter_section_body(_strip_comments(ch_block), target) if ch_block else ''
-    l4_content = _strip_empty_bullets(l4_raw) if l4_raw else ''
 
     # Briefing
     opening = target <= 3 or before_han < 20000

@@ -6,7 +6,7 @@ license: LicenseRef-MITNC-1.0
 compatibility: "Optional offline CLI, Python 3.10+ standard library."
 metadata:
   author: 番茄工作台
-  version: "8.9.0"
+  version: "9.0.0"
 ---
 
 # 番茄工作台
@@ -31,7 +31,7 @@ metadata:
 | 从一句灵感推完整本书、全书白模联查 | [设定推演](references/methods/foundation.md) + [主线生成](references/methods/storyline.md) + [故事结构](references/methods/structure.md) + [白模联查](references/methods/blueprint.md) | 把故事从开头排到结尾，标出尚未想通之处 |
 | 排卷幕章大纲、设计伏笔与节奏 | [故事结构](references/methods/structure.md) | 排清读者期待、冲突变化与章纲主戏 |
 | 打磨卡住的单场戏 | [场景选法](references/methods/scene.md) | 给出本场人物选择与收笔位置 |
-| 写开头、试写第一章 | [正文写法](references/methods/prose.md) + [开篇](references/methods/opening.md) | 写出抓人的首屏与首章正文 |
+| 写开头、试写第一章 | [正文写法](references/methods/prose.md) + [开篇](references/methods/opening.md) | 写出抓人的首屏与开篇正文 |
 | 贴一段正文直接接着写 | [正文写法](references/methods/prose.md) | 顺着原动作与声线往下续写 |
 | 正式开书、长期连载、写多版开法、收幕 | [立项与连载](references/flows/serial.md) | 建书库、按幕连写、幕末总结、卷末重整设定 |
 | 查稿子哪里无聊或像 AI | [审改方法](references/methods/surgery.md) | 指出最伤问题、原句证据与必须留住的好戏 |
@@ -51,9 +51,9 @@ metadata:
 
 仅在管理本地作品目录时按需调用。作品目录应建在技能目录之外；工具全部基于 Python 标准库编写，命令统一接在 `python -B <技能目录>/scripts/workbench.py -C <作品目录>` 之后，全部支持 `--json` 输出（完整用法与表结构见[书库命令](references/flows/tools.md)）：
 
-- `init`：新建作品目录并生成六份基础模板。
+- `init [--title 书名] [--genre 题材]`：新建作品目录并生成六份基础模板（支持初始化时顺手写入书名与题材）。
 - `capacity [--target 300000]`：按 `草稿/构盘/容量.md` 中的独立主戏与 `book.yaml` 章长，复算紧凑版与展开版篇幅及目标差额。
-- `blueprint C180 [--trace C180 | --impact C003] [--threads]`：只读核对卷幕章覆盖连续性、显式前置章引用与 `草稿/构盘/线索.md` 结项路径。
+- `blueprint C180 [--start C001] [--partial] [--trace C180 | --impact C003] [--threads]`：只读核对卷幕章覆盖连续性（原生兼容“大卷规划 + 分幕滚动细化”）、显式前置章引用与 `草稿/构盘/线索.md` 结项路径。
 - `pack C004`：为目标章自动打包风味契约、前文滑窗、未结伏笔、近两幕总结以及当章点名的人物与规则，同时屏蔽未来剧透（可搭配 `--mode review`、`--max-chars N` 或 `--out 草稿/pack_C004.md`）。
 - `check C001-C008`：检查 AI 套话、句法节奏、正文记账流水、破味词、章长与未发存稿统计、章节衔接以及跨卷章题重名（常用组合 `--hygiene --seams --titles --brief`）。
 - `split 生肉.txt`：以只读方式将整本旧稿 TXT 无损切分成单章文件（支持 `--preface file|skip` 与 `--dry-run` 预演）。

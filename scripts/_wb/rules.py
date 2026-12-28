@@ -230,16 +230,25 @@ def load_flavor_contract(book: Path) -> FlavorContract:
 def inspect_flavor_clashes(body: str, fc: FlavorContract) -> tuple[list[dict], list[dict]]:
     if not fc.exists or (not fc.banned_terms and not fc.watch_terms):
         return [], []
-    masked = body
-    for ex in sorted(fc.exempt_terms, key=len, reverse=True):
-        masked = masked.replace(ex, '□' * len(ex))
+    paras = [p.strip() for p in body.splitlines() if p.strip()]
+    masked_paras = []
+    for p in paras:
+        mp = p
+        for ex in sorted(fc.exempt_terms, key=len, reverse=True):
+            mp = mp.replace(ex, '□' * len(ex))
+        masked_paras.append(mp)
+    masked = '\n'.join(masked_paras)
+
+    def _term_paras(term: str) -> list[int]:
+        return [i for i, mp in enumerate(masked_paras, 1) if term in mp][:5]
+
     hard_hits, watch_hits = [], []
     for term in fc.banned_terms:
         cnt = masked.count(term)
         if cnt:
-            hard_hits.append({'term': term, 'count': cnt, 'severity': 'hard'})
+            hard_hits.append({'term': term, 'count': cnt, 'paras': _term_paras(term), 'severity': 'hard'})
     for term in fc.watch_terms:
         cnt = masked.count(term)
         if cnt:
-            watch_hits.append({'term': term, 'count': cnt, 'severity': 'watch'})
+            watch_hits.append({'term': term, 'count': cnt, 'paras': _term_paras(term), 'severity': 'watch'})
     return hard_hits, watch_hits
