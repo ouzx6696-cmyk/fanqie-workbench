@@ -44,12 +44,12 @@ class SmokeTest(unittest.TestCase):
         """Entry synced, V10.0 metadata, all internal markdown links valid, acyclic stdlib _wb."""
         sync = run_py(SYNC, '--check')
         self.assertEqual(sync.returncode, 0, sync.stdout + sync.stderr)
-        self.assertEqual((VERSION, SCHEMA_VERSION), ('10.0.0', '8.0'))
+        self.assertEqual((VERSION, SCHEMA_VERSION), ('10.0.1', '8.0'))
         self.assertEqual(len(TASKS), 13)
         self.assertFalse((ROOT / 'docs').exists())
 
         skill_md = (ROOT / 'SKILL.md').read_text('utf-8')
-        self.assertIn('version: "10.0.0"', skill_md)
+        self.assertIn('version: "10.0.1"', skill_md)
         self.assertIn('compatibility:', skill_md)
 
         # Verify all local relative markdown links resolve to existing files across entire repo
@@ -212,8 +212,8 @@ class SmokeTest(unittest.TestCase):
             self.assertEqual(p1['meta']['routing']['task'], 'opening')
             self.assertIn('<!-- ENGINE_BRIEFING -->', p1['meta']['briefing'])
             self.assertIn('稳推节奏', p1['meta']['briefing'])
-            self.assertIn('说书人语感与锐度', p1['meta']['briefing'])
-            self.assertIn('账目余额留在后台', p1['meta']['briefing'])
+            self.assertIn('语感与主体性', p1['meta']['briefing'])
+            self.assertIn('账目留在后台', p1['meta']['briefing'])
             self.assertIn('已发范围', p1['meta']['briefing'])
             self.assertIn('目标字数：2200', p1['meta']['briefing'])
             self.assertNotIn('状态账.md', p1['meta']['briefing'])
@@ -262,6 +262,27 @@ class SmokeTest(unittest.TestCase):
             saved = (book / p5['meta']['out']).read_text('utf-8')
             self.assertIn('第一幕收回欠款', saved)
             self.assertIn('暗中记下编号', saved)
+
+            # Mid-book takeover (< 20k Han imported from C646+) must route as 'write' (not 'opening')
+            # and anchor tail must skip trailing decorative separator lines ('--------').
+            with tempfile.TemporaryDirectory() as tmp2:
+                mid = Path(tmp2)
+                cli_json(mid, 'init')
+                (mid / '大纲/全书规划.md').write_text(
+                    '## 第7卷 暗流（C646-C660）\n### 第1幕 断旧（C646-C655）\n### C650\n- 核心主戏：新章推进。\n',
+                    'utf-8',
+                )
+                for n in range(646, 650):
+                    (mid / f'正文/C{n}.md').write_text(
+                        f'# 第{n}章 节{n}\n\n开场句。\n\n真正的结尾句{n}。\n\n----------------------------------------\n',
+                        'utf-8',
+                    )
+                pm = cli_json(mid, 'pack', 'C650', '--window', '2')
+                self.assertEqual(pm['meta']['routing']['task'], 'write')
+                self.assertNotIn('前两万字', pm['meta']['briefing'])
+                l2_mid = next(x['content'] for x in pm['layers'] if x['id'] == 'L2_ACT_PROSE')
+                self.assertIn('真正的结尾句646。', l2_mid)
+                self.assertNotIn('...\n----------------------------------------', l2_mid)
 
     def test_blueprint_and_capacity_planning_tools(self):
         """blueprint verifies volume/act/chapter coverage, prerequisites, trace/impact & threads; capacity computes budgets."""
@@ -452,7 +473,7 @@ class SmokeTest(unittest.TestCase):
             (book / 'book.yaml').write_text(cfg, 'utf-8')
             (book / '设定/风味契约.md').write_text('## 破味词禁区\n- 本书专属穿帮词：系统面板\n', 'utf-8')
             (book / '正文/C001.md').write_text(
-                '# 第1章 自证违约\n\n陈建国抬头看了一眼，他瞳孔骤缩，倒吸一口凉气，眼前弹出**系统面板**。\n\n命运的齿轮开始转动。\n', 'utf-8'
+                '# 第1章 自证违约\n\n陈建国抬头看了一眼，他瞳孔骤缩，倒吸一口凉气，眼前弹出**系统面板**。\n\n命运的齿轮开始转动。\n\n----------------------------------------\n', 'utf-8'
             )
             panel_body = '\n\n'.join(['【提示：检测通过】\n\n他把手收回袖口，仔细翻看纸面折痕。' for _ in range(35)])
             (book / '正文/C002.md').write_text(f'# 第2章 第四层骑缝封条\n\n{panel_body}\n', 'utf-8')
@@ -483,6 +504,7 @@ class SmokeTest(unittest.TestCase):
             self.assertEqual(len(titled['summary']['duplicate_titles']), 1)
             self.assertEqual(len(titled['summary']['similar_titles']), 1)
             self.assertIn('ending_ai_cliche', titled['seams'][0]['hints'])
+            self.assertEqual(titled['seams'][0]['tail'], ['命运的齿轮开始转动。'])
             self.assertNotIn('rhythm', titled['chapters'][0]['hygiene'])
             self.assertEqual(ref.read_bytes(), before)
 

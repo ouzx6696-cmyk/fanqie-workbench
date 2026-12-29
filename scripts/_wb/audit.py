@@ -10,8 +10,8 @@ from typing import Any
 
 from .common import (
     SCHEMA_VERSION, VERSION, WorkbenchError, chapter_number_from_stem, cid, count_fanqie,
-    count_han, load_book_config, parse_chapter_words, parse_cn_int, parse_range, read_text,
-    scan_chapters, split_title,
+    count_han, load_book_config, parse_chapter_words, parse_cn_int, parse_range, prose_paragraphs,
+    read_text, scan_chapters, split_title,
 )
 from .rules import (
     AI_NAME_RE, AI_TONE_RE, AUTHOR_NOTE_RE, CARRIER_THRESHOLDS, COUNT_BEAT_RE, DASH_RE, EXCL_RE,
@@ -365,7 +365,7 @@ def inspect_chapter(
             hygiene['vitality'].append({'code': 'semi_classical_hardening', 'message': f'半文言偏高（{semi_per_10k:.1f}/万字，语域 {register} 上限 {semi_lim:.0f}）'})
 
         if han >= 800 and dlg_pct < 10.0:
-            hygiene['vitality'].append({'code': 'low_dialogue_share', 'message': f'对话/交互段偏低（{dlg_pct:.1f}%）'})
+            hygiene['vitality'].append({'code': 'low_dialogue_share', 'message': f'对话/交互段偏低（{dlg_pct:.1f}%；独处/梦境/奇观章可按实读忽略）'})
 
         dash_cnt = len(DASH_RE.findall(body))
         dash_lim = 5.5 if register == 'translated' else 3.5
@@ -521,8 +521,8 @@ def cmd_check(book: Path, args) -> int:
     seams = []
     if getattr(args, 'seams', False) and len(results) >= 2:
         for a, b in zip(results, results[1:]):
-            a_p = [x.strip() for x in a['_body'].splitlines() if x.strip()]
-            b_p = [x.strip() for x in b['_body'].splitlines() if x.strip()]
+            a_p = prose_paragraphs(a['_body'])
+            b_p = prose_paragraphs(b['_body'])
             tail_txt = '\n'.join(a_p[-2:])
             seam_hints = ['ending_ai_cliche'] if _ENDING_AI_RE.search(tail_txt) else []
             seams.append({'from': a['cid'], 'to': b['cid'], 'tail': a_p[-1:] if a_p else [],

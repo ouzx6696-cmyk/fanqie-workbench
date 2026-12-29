@@ -8,7 +8,8 @@ from typing import Any
 
 from .common import (
     ACT_RE, SCHEMA_VERSION, VERSION, WorkbenchError, assert_no_symlink, atomic_write, cid, count_han,
-    extract_h2, in_book, load_book_config, read_text, scan_chapters, split_sections, split_title,
+    extract_h2, in_book, load_book_config, prose_paragraphs, read_text, scan_chapters, split_sections,
+    split_title,
 )
 from .routes import route
 from .rules import load_flavor_contract, normalize_register, resolve_carrier_tier
@@ -296,7 +297,7 @@ def _render_l2(
     parts: list[str] = []
     for n in anchor_nums:
         raw, _ = prior_cache[n]
-        paras = [p.strip() for p in raw.splitlines() if p.strip()]
+        paras = prose_paragraphs(raw)
         head = paras[0] if paras else cid(n)
         tail = paras[-1] if len(paras) > 1 else ''
         parts.append(f'### {cid(n)}（首尾锚点）\n{head}\n...\n{tail}')
@@ -305,31 +306,31 @@ def _render_l2(
     return '\n\n---\n\n'.join(parts)
 
 
-def _writing_focus(target: int, before_han: int, mode: str, rhythm: str) -> list[str]:
+def _writing_focus(target: int, is_opening: bool, mode: str, rhythm: str) -> list[str]:
     if mode == 'review':
         return [
             '- 诊断：先找最早落空的期待与未闭合条件，交付首要问题、原句证据与保留项。',
             '- 实读优先：机检只提供硬底线线索，通读原文按语境分清该改的病灶与应保留的好戏；轻度擦边的好章保持原貌。',
         ]
     if target == 1:
-        focus = '读黄金开篇「先选时间倍率与情绪底色」「黄金三章」首章部分：亮出核心体验、情绪振幅与主角锐度，借观众席反应落地首果。'
+        focus = '读黄金开篇「先选时间倍率与情绪底色」「黄金三章」首章部分：按 L0 风味契约亮出核心体验与主角性情，把首章承诺演成可见结果（无须为凑冲突硬造炮灰打脸）。'
     elif target == 2:
-        focus = '读黄金开篇「黄金三章」次章部分：承接首章因果与期待（大跨度题材允许跳时间），换出第二层玩法或拉开松紧反差。'
+        focus = '读黄金开篇「黄金三章」次章部分：承接首章因果与期待（大跨度题材允许跳时间），推进第二层变化或拉开情绪温差。'
     elif target == 3:
         if rhythm == 'fast':
-            focus = '读黄金开篇「黄金三章」第三章部分：甩出第一张标志性底牌、大格局高潮或令旁观者集体失态的名场面，绝不写成平淡过渡章。'
+            focus = '读黄金开篇「黄金三章」第三章部分：交出第一张标志性底牌、大格局爆发或标志性记忆点，绝不写成平淡过渡章。'
         else:
-            focus = '读黄金开篇「黄金三章」第三章部分：兑现核心卖点质变（长生慢成长可大方跨年演透岁月沧桑，悬疑权谋用无声反常画面留白收笔）。'
-    elif before_han < 20000:
+            focus = '读黄金开篇「黄金三章」第三章部分：兑现本书独有的核心卖点质变、岁月跨度、奇观悬念或证据反杀，按本书气质收束余味。'
+    elif is_opening:
         focus = '读黄金开篇「前两万字」：接续上章因果与期待，核本章递增落点与中期大牵引。'
     else:
-        focus = '接续上章因果与情绪落点，把篇幅留给最贵的一场戏与观众席反应，守住揭示上限。'
+        focus = '接续上章因果与情绪落点，把篇幅留给最贵的一场戏，守住 L0 风味与 L4 揭示上限。'
     valve = _RHYTHM_GUIDANCE.get(rhythm, _RHYTHM_GUIDANCE['steady'])
     return [
         f'- 主笔：{focus}',
         f'- 节奏与格局：{valve}',
-        '- 说书人语感与锐度：过场轻滑、戏眼重锤，让叙述带着主角的偏见、吐槽、暗爽或冷意自然流淌；警惕逐帧汇报肢体小动作的录像机腔，也别把主角写成事事合规算小账的优等生。',
-        '- 活人气口与留白：日常对白顺着活人气口说，避免电报碎句；账目余额留在后台，正文只演戏肉；高潮借旁观者脑补失态放大，章尾停在最扎眼的画面上，不借主角之口说破主题。',
+        '- 语感与主体性（以 L0 风味与原生样段为先）：过场轻滑、戏眼重锤，让叙述长在视角人物的脾气与观察习惯里；警惕逐帧汇报无信息小动作的录像机腔，也别把快爽主角写成事事合规算小账的优等生。',
+        '- 气口、反应与留白：日常对白顺着活人气口说，避免电报碎句；账目留在后台，正文只演戏肉；仅当旁观者能提供新标尺或反差时再展开反应（独角戏、沉静日常或温情克制场无须硬塞围观失态）；章尾留足余味，不写重复翻译式的说教总结。',
     ]
 
 
@@ -459,7 +460,10 @@ def cmd_pack(book: Path, args) -> int:
     l3_content = '\n\n'.join(p for p in l3_parts if p)
 
     # Briefing
-    opening = target <= 3 or before_han < 20000
+    opening = (
+        target <= 3
+        or (target <= 15 and (not prior_cache or min(prior_cache) == 1) and before_han < 20000)
+    )
     task_key = 'review' if mode == 'review' else ('opening' if opening else 'write')
     routing = route(task_key)
     rhythm = str(cfg.get('rhythm') or 'steady').strip().lower()
@@ -482,7 +486,7 @@ def cmd_pack(book: Path, args) -> int:
         briefing_lines.append('- 声线提示：三章已过，可从定稿正文挑 2–3 段原生样段写入 设定/作品设定.md 稳住声线。')
     if (book / '设定' / '状态账.md').is_file():
         briefing_lines.append('- 后台账本：检测到 设定/状态账.md，核对精确硬账可按需查阅，正文只演冲突与结果。')
-    briefing_lines.extend(_writing_focus(target, before_han, mode, rhythm))
+    briefing_lines.extend(_writing_focus(target, opening, mode, rhythm))
     briefing = '\n'.join(briefing_lines) + '\n'
 
     # L2 with optional --max-chars graceful degradation (keep at least 1 latest chapter full)

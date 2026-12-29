@@ -9,7 +9,7 @@ from typing import Any
 from .rules import HAN_RUN
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = '10.0.0'
+VERSION = '10.0.1'
 SCHEMA_VERSION = '8.0'
 MAX_FILE_BYTES = 200 * 1024 * 1024
 VOLUME_RE = re.compile(r'##\s+第[^（(\n]*卷[^（(\n]*[（(]\s*C?(\d{1,5})\s*[-–~～]\s*C?(\d{1,5})\s*[）)]', re.I)
@@ -19,6 +19,12 @@ _CN_DIGITS = {'零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四':
 _CN_UNITS = {'十': 10, '百': 100, '千': 1000, '万': 10000}
 _CH_STEM_RE = re.compile(r'^(?:[Cc]0*(\d+)|第\s*([0-9一二三四五六七八九十百千万零〇两]+)\s*章|0*(\d+)(?:[\s._-]|$))')
 _HEADING_RE = re.compile(r'^(?:#+\s*)?第\s*([0-9一二三四五六七八九十百千万零〇两]+)\s*章(?:[\s：:．.、_-]*(.*))?$')
+_SEP_LINE_RE = re.compile(r'^[\s\-=_*~—─…·•◆◇■□★☆]+$')
+
+
+def prose_paragraphs(text: str) -> list[str]:
+    """Return non-empty lines excluding pure decorative separator lines (e.g. '----')."""
+    return [ln.strip() for ln in text.splitlines() if ln.strip() and not _SEP_LINE_RE.match(ln.strip())]
 
 
 class WorkbenchError(Exception):
