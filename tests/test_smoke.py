@@ -1,4 +1,4 @@
-"""Contract & smoke test suite for 番茄工作台 V9.0."""
+"""Contract & smoke test suite for 番茄工作台 V10.0."""
 from __future__ import annotations
 
 import ast
@@ -41,15 +41,15 @@ def cli_json(book: Path, *args: str, expect_code: int = 0) -> dict:
 
 class SmokeTest(unittest.TestCase):
     def test_entry_links_purity_and_dag(self):
-        """Entry synced, V9.0 metadata, all internal markdown links valid, acyclic stdlib _wb."""
+        """Entry synced, V10.0 metadata, all internal markdown links valid, acyclic stdlib _wb."""
         sync = run_py(SYNC, '--check')
         self.assertEqual(sync.returncode, 0, sync.stdout + sync.stderr)
-        self.assertEqual((VERSION, SCHEMA_VERSION), ('9.0.0', '8.0'))
-        self.assertEqual(len(TASKS), 15)
+        self.assertEqual((VERSION, SCHEMA_VERSION), ('10.0.0', '8.0'))
+        self.assertEqual(len(TASKS), 13)
         self.assertFalse((ROOT / 'docs').exists())
 
         skill_md = (ROOT / 'SKILL.md').read_text('utf-8')
-        self.assertIn('version: "9.0.0"', skill_md)
+        self.assertIn('version: "10.0.0"', skill_md)
         self.assertIn('compatibility:', skill_md)
 
         # Verify all local relative markdown links resolve to existing files across entire repo
@@ -161,7 +161,7 @@ class SmokeTest(unittest.TestCase):
                 '- 幕初→幕末状态变更合同（早章装包时自动剥离）：\n'
                 '  - 幕末揭露真正的幕后人物。\n\n'
                 '  - 主角失去原有身份。\n'
-                '### C001\n- 核心主戏：当面核验凭据。\n- 出场人物：角色甲、小人物甲、退场角色、角色乙、未建档角色\n- 动用规则与器物：规则甲、A-17、A、不存在规则\n'
+                '### C001\n- 核心主戏：当面核验凭据。\n- 闭合条件与可见结果：当场拿回凭证并推向C002。\n- 出场人物：角色甲、小人物甲、退场角色、角色乙、未建档角色\n- 动用规则与器物：规则甲、A-17、A、不存在规则\n'
                 '### C002\n- 本章兑现与揭示上限：只见外围线索，C009 才揭开幕后真实关系。\n- 核心主戏：借规则反压。\n- 本场召唤清单（选填）：\n  - 出场人物：角色甲、退场角色\n  - 动用规则与器物：\n'
                 '### C003\n- 核心主戏：收第一笔账。\n- 本场召唤清单（选填）：\n  - 出场人物：\n  - 动用规则与器物：\n'
                 '### C004\n- 核心主戏：一幕收官。\n- 出场人物：角色甲\n'
@@ -207,11 +207,13 @@ class SmokeTest(unittest.TestCase):
             self.assertNotIn('内部存在卧底', layers['L1_ACT_STATE'])
             self.assertNotIn('后章暗记', layers['L0_BOOK_CONSTANTS'])
             self.assertNotIn('冷启动秘密', layers['L0_BOOK_CONSTANTS'])
+            self.assertIn('当场拿回凭证并推向下章', layers['L4_TARGET_OUTLINE'])
+            self.assertNotIn('推向C002', layers['L4_TARGET_OUTLINE'])
             self.assertEqual(p1['meta']['routing']['task'], 'opening')
             self.assertIn('<!-- ENGINE_BRIEFING -->', p1['meta']['briefing'])
             self.assertIn('稳推节奏', p1['meta']['briefing'])
-            self.assertIn('电报碎句', p1['meta']['briefing'])
-            self.assertIn('后台留底', p1['meta']['briefing'])
+            self.assertIn('说书人语感与锐度', p1['meta']['briefing'])
+            self.assertIn('账目余额留在后台', p1['meta']['briefing'])
             self.assertIn('已发范围', p1['meta']['briefing'])
             self.assertIn('目标字数：2200', p1['meta']['briefing'])
             self.assertNotIn('状态账.md', p1['meta']['briefing'])
@@ -312,6 +314,9 @@ class SmokeTest(unittest.TestCase):
                 '| 长线 | C001 > C002 > C004 | 兑现 | 二幕摊牌回收 |\n',
                 'utf-8',
             )
+            bp_no_partial = cli_json(book, 'blueprint', 'C002', '--threads', expect_code=1)
+            self.assertTrue(any('--partial' in e for e in bp_no_partial['errors']))
+
             bp_partial = cli_json(book, 'blueprint', 'C002', '--partial', '--threads', '--trace', 'C002')
             self.assertTrue(bp_partial['partial'])
             self.assertEqual(bp_partial['threads']['resolved'], ['短线'])
@@ -443,11 +448,11 @@ class SmokeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             book = Path(tmp)
             cli_json(book, 'init')
-            cfg = (book / 'book.yaml').read_text('utf-8').replace('published_chapter: 0', 'published_chapter: 1')
+            cfg = (book / 'book.yaml').read_text('utf-8').replace('published_chapter: 0', 'published_chapter: 1') + '\nignore_names: 陈建国\n'
             (book / 'book.yaml').write_text(cfg, 'utf-8')
             (book / '设定/风味契约.md').write_text('## 破味词禁区\n- 本书专属穿帮词：系统面板\n', 'utf-8')
             (book / '正文/C001.md').write_text(
-                '# 第1章 自证违约\n\n他瞳孔骤缩，倒吸一口凉气，眼前弹出**系统面板**。\n\n命运的齿轮开始转动。\n', 'utf-8'
+                '# 第1章 自证违约\n\n陈建国抬头看了一眼，他瞳孔骤缩，倒吸一口凉气，眼前弹出**系统面板**。\n\n命运的齿轮开始转动。\n', 'utf-8'
             )
             panel_body = '\n\n'.join(['【提示：检测通过】\n\n他把手收回袖口，仔细翻看纸面折痕。' for _ in range(35)])
             (book / '正文/C002.md').write_text(f'# 第2章 第四层骑缝封条\n\n{panel_body}\n', 'utf-8')
@@ -456,6 +461,7 @@ class SmokeTest(unittest.TestCase):
             before = ref.read_bytes()
 
             bad = cli_json(book, 'check', 'C001', '--hygiene', '--strict', '--strict-flavor', expect_code=1)
+            self.assertNotIn('ai_collapsed_name', [x['code'] for x in bad['chapters'][0]['hygiene']['hard']])
             self.assertIn('markdown_residue', [x['code'] for x in bad['chapters'][0]['hard']])
             fo_item = next(x for x in bad['chapters'][0]['hygiene']['hard'] if x['code'] == 'first_order_cliche')
             self.assertTrue(fo_item['matches'])

@@ -336,6 +336,8 @@ def inspect_chapter(
             hygiene['hard'].append({'code': 'para_brick_wall', 'message': f'段落成砖块墙（段均 {avg_p:.1f} 字，载体 {carrier}）'})
 
         masked = LUCHEN_IDIOM_RE.sub('□□□□', JIANGUO_PLACE_RE.sub('□□□', body))
+        for ign in sorted(ignore_names, key=len, reverse=True):
+            masked = masked.replace(ign, '□' * len(ign))
         bad_names = sorted({m.group(0) for m in AI_NAME_RE.finditer(masked) if m.group(0) not in ignore_names})
         if bad_names:
             hygiene['hard'].append({'code': 'ai_collapsed_name', 'names': bad_names, 'message': 'AI 趋同人名：' + '、'.join(bad_names)})

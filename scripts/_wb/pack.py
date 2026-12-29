@@ -19,11 +19,12 @@ _SOURCE_CH_RE = re.compile(r'来源[：:]\s*C0*(\d+)', re.I)
 _INLINE_CH_RE = re.compile(r'(?<![A-Za-z0-9])C0*(\d{1,5})(?![A-Za-z0-9])', re.I)
 
 _RHYTHM_GUIDANCE = {
-    'fast': '快爽节奏：显性回报前置、动作轻快，靠已成立条件过关，对手按真实算盘应对。',
-    'steady': '稳推节奏：守因果与考据质感，用细节与选择推进，保持人物真实底色与克制叙事。',
-    'slow': '慢燃节奏：留足日常质感与关系破例余味，克制情绪外放，让变化从生活里长出来。',
-    'layered': '叠档节奏：快线当章落小果、慢线暗埋长钩，让快线结果改变慢线的解释或成本。',
+    'fast': '快爽节奏：直给爽果、敢写补偿享受与降维戏耍、敢撬动大资源格局，不强行给能力挂苦情副作用或琐碎合规小账。',
+    'steady': '稳推节奏：守住因果与世界质感，同时拉出松紧情绪振幅；长生/跨年题材允许按卖点大方推进时间跨度。',
+    'slow': '慢燃节奏：留足日常松弛、羁绊温度与岁月余味，允许大跨度时间推进兑现沧桑质变，绝不写成三天受气流水账。',
+    'layered': '叠档节奏：快线当章落硬果、慢线暗埋暗流，善用观众席反应与无声反常画面留白收笔。',
 }
+_L4_HANDOFF_RE = re.compile(r'(推向|转入|衔接|引出|留给|铺向|递给)\s*C0*(\d{1,5})(?![A-Za-z0-9])', re.I)
 
 
 def _strip_comments(text: str) -> str:
@@ -114,6 +115,13 @@ def _sanitize_card_heading(head: str, max_ch: int) -> str:
         base = re.split(r'[（(\s：:—]', title, maxsplit=1)[0].strip()
         return f'{prefix}{base}' if base else head
     return head
+
+
+def _scrub_l4_next_handoff(text: str, target: int) -> str:
+    """Scrub benign handoff chapter tags like '推向C002' in L4 so closing bullets aren't accidentally dropped."""
+    def _repl(m: re.Match[str]) -> str:
+        return f'{m.group(1)}下章' if int(m.group(2)) == target + 1 else m.group(0)
+    return _L4_HANDOFF_RE.sub(_repl, text)
 
 
 def _filter_section_body(section: str, max_ch: int, *, sanitize_heading: bool = False) -> str:
@@ -304,25 +312,24 @@ def _writing_focus(target: int, before_han: int, mode: str, rhythm: str) -> list
             '- 实读优先：机检只提供硬底线线索，通读原文按语境分清该改的病灶与应保留的好戏；轻度擦边的好章保持原貌。',
         ]
     if target == 1:
-        focus = '读开篇「首屏与四类入场」「黄金三章」首章部分。从他今天急着办的事入场，写出读者等的结果。'
+        focus = '读黄金开篇「先选时间倍率与情绪底色」「黄金三章」首章部分：亮出核心体验、情绪振幅与主角锐度，借观众席反应落地首果。'
     elif target == 2:
-        focus = '读开篇「黄金三章」次章部分。百字内承接首章后果，让旧筹码换一种用法。'
+        focus = '读黄金开篇「黄金三章」次章部分：承接首章因果与期待（大跨度题材允许跳时间），换出第二层玩法或拉开松紧反差。'
     elif target == 3:
         if rhythm == 'fast':
-            focus = '读开篇「黄金三章」第三章部分，撞上更高层边界的同时甩出第一张标志性底牌或强反转高潮，避免写成平淡过渡章。'
+            focus = '读黄金开篇「黄金三章」第三章部分：甩出第一张标志性底牌、大格局高潮或令旁观者集体失态的名场面，绝不写成平淡过渡章。'
         else:
-            focus = '读开篇「黄金三章」第三章部分，旧办法撞边界，兑现第一笔硬结果。'
+            focus = '读黄金开篇「黄金三章」第三章部分：兑现核心卖点质变（长生慢成长可大方跨年演透岁月沧桑，悬疑权谋用无声反常画面留白收笔）。'
     elif before_han < 20000:
-        focus = '读开篇「前两万字」，从上章后果接起，核本章递增回报和中期牵引。'
+        focus = '读黄金开篇「前两万字」：接续上章因果与期待，核本章递增落点与中期大牵引。'
     else:
-        focus = '百字内接续上章后果，写足本章最贵的一场戏，守住揭示上限。'
+        focus = '接续上章因果与情绪落点，把篇幅留给最贵的一场戏与观众席反应，守住揭示上限。'
     valve = _RHYTHM_GUIDANCE.get(rhythm, _RHYTHM_GUIDANCE['steady'])
     return [
         f'- 主笔：{focus}',
-        f'- 节奏控温：{valve}',
-        '- 活人气口：叙述连贯顺畅、带出视角人物的眼光与转念体温，避免缺必要成分造成的电报碎句；日常对白顺着活人的气口说下去，保留自然的对话引导句、战场脆句与合理省略，把极短句号停顿留给情绪重锤、喘息、默契问答或包袱停顿。',
-        '- 后台留底：钱粮、库存、余额与时间差留在后台核对，正文只演牵动当下抉择的具体行动、冲突戏肉与可见结果。',
-        '- 闭合检查：核清核心条件是否已在前文或现场成立、主冲突是否正面兑现并有人亲见代价、章末是否留下具体下一步。',
+        f'- 节奏与格局：{valve}',
+        '- 说书人语感与锐度：过场轻滑、戏眼重锤，让叙述带着主角的偏见、吐槽、暗爽或冷意自然流淌；警惕逐帧汇报肢体小动作的录像机腔，也别把主角写成事事合规算小账的优等生。',
+        '- 活人气口与留白：日常对白顺着活人气口说，避免电报碎句；账目余额留在后台，正文只演戏肉；高潮借旁观者脑补失态放大，章尾停在最扎眼的画面上，不借主角之口说破主题。',
     ]
 
 
@@ -401,7 +408,7 @@ def cmd_pack(book: Path, args) -> int:
     l1_content = '\n\n'.join(x for x in (act_visible, fs_txt, summary_txt) if x)
 
     # L3 and its missing-card diagnostics must only use names visible in L4.
-    l4_raw = _filter_section_body(_strip_comments(ch_block), target)
+    l4_raw = _filter_section_body(_scrub_l4_next_handoff(_strip_comments(ch_block), target), target)
     l4_content = _strip_empty_bullets(l4_raw)
     wanted_chars, wanted_rules = _parse_summons(l4_content)
     l3_parts: list[str] = []

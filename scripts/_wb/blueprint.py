@@ -86,7 +86,8 @@ def check_threads(
         check_chain = [n for n in chain if not (partial and end is not None and n > end)]
         for n in check_chain:
             if n not in chapters:
-                errors.append(f'{where} {name} 章纲不存在或超出区间 {cid(n)}')
+                hint = '（滚动核对未完长线可加 --partial）' if (not partial and end is not None and n > end) else ''
+                errors.append(f'{where} {name} 章纲不存在或超出区间 {cid(n)}{hint}')
                 row_ok = False
             else:
                 nodes.setdefault(n, set()).add(name)
