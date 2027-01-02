@@ -1,6 +1,6 @@
 interface:
-  display_name: "番茄工作台 V10.0"
-  short_description: "中文长篇网文畅销质感创作、精炼全书构盘、黄金开篇、防泄底连载与审改，配 7 命令离线工具。"
+  display_name: "番茄工作台 V11.0"
+  short_description: "中文长篇网文畅销质感创作、六册正交方法论、百万字三层记忆连载与审改，配 7 命令离线工具。"
   default_prompt: "使用 $fanqie-workbench，先定清核心体验与情绪底色，按当前创作阶段选择对应方法或流程推进。"
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"

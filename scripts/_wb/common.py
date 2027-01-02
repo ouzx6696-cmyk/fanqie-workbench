@@ -9,8 +9,8 @@ from typing import Any
 from .rules import HAN_RUN
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = '10.0.1'
-SCHEMA_VERSION = '8.0'
+VERSION = '11.0.0'
+SCHEMA_VERSION = '11.0'
 MAX_FILE_BYTES = 200 * 1024 * 1024
 VOLUME_RE = re.compile(r'##\s+第[^（(\n]*卷[^（(\n]*[（(]\s*C?(\d{1,5})\s*[-–~～]\s*C?(\d{1,5})\s*[）)]', re.I)
 ACT_RE = re.compile(r'###\s*第[^\n（(]*[（(]\s*C?(\d{1,5})\s*[-–~～]\s*C?(\d{1,5})\s*[）)]', re.I)
@@ -48,10 +48,19 @@ def parse_cn_int(token: str) -> int | None:
         return None
     if s.isascii() and s.isdigit():
         return int(s) if len(s) <= 12 else None
+    if len(s) >= 2 and all(ch in _CN_DIGITS for ch in s):
+        return int(''.join(str(_CN_DIGITS[ch]) for ch in s))
     total = sec = num = 0
+    last_unit = 0
+    saw_zero = False
     for ch in s:
         if ch in _CN_DIGITS:
-            num = _CN_DIGITS[ch]
+            d = _CN_DIGITS[ch]
+            if d == 0:
+                saw_zero = True
+                last_unit = 0
+            else:
+                num = d
         elif ch in _CN_UNITS:
             unit = _CN_UNITS[ch]
             if unit == 10000:
@@ -60,8 +69,12 @@ def parse_cn_int(token: str) -> int | None:
             else:
                 sec += (num or (1 if unit == 10 and sec == 0 else 0)) * unit
                 num = 0
+            last_unit = unit
+            saw_zero = False
         else:
             return None
+    if num and not saw_zero and last_unit >= 100:
+        num *= last_unit // 10
     return total + sec + num
 
 
@@ -310,6 +323,20 @@ def extract_h2(text: str, *keywords: str) -> str:
         if head.startswith('## ') and any(k in head for k in keywords):
             return block.strip()
     return ''
+
+
+_OUTLINE_SKIP_NAMES = frozenset({'幕次总结.md', '卷次总结.md'})
+
+
+def iter_outline_files(book: Path) -> list[Path]:
+    """Return sorted outline markdown files, skipping summary ledgers and hidden files."""
+    outline_dir = book / '大纲'
+    if not outline_dir.is_dir():
+        return []
+    return sorted(
+        p for p in outline_dir.glob('*.md')
+        if p.name not in _OUTLINE_SKIP_NAMES and not p.name.startswith('.')
+    )
 
 
 def split_sections(text: str, level: int = 3) -> list[tuple[str, str]]:

@@ -6,14 +6,102 @@ from pathlib import Path
 import re
 
 from .common import (
-    ACT_RE, SCHEMA_VERSION, VERSION, VOLUME_RE, WorkbenchError, assert_no_symlink, cid, in_book,
-    is_placeholder, read_text,
+    ACT_RE, SCHEMA_VERSION, VERSION, VOLUME_RE, WorkbenchError, assert_no_symlink, cid, extract_h2,
+    in_book, is_placeholder, iter_outline_files, read_text, split_sections,
 )
 
-_CHAPTER_RE = re.compile(r'### C(\d{1,5})(?:\b.*)?', re.I)
+_CHAPTER_RE = re.compile(r'###\s+C0*(\d{1,5})(?:(?![0-9A-Za-z]).*)?', re.I)
 _PREREQ_START_RE = re.compile(r'^[-*]\s*前置章')
 _PREREQ_FULL_RE = re.compile(r'^[-*]\s*前置章(?:\s*[（(][^）)]*[）)])?\s*[：:]\s*(.*)$')
+_INLINE_CH_NUM_RE = re.compile(r'(?<![A-Za-z0-9])C0*(\d{1,5})(?![A-Za-z0-9]|炸药|收容物|号机)', re.I)
+_RESOLVED_TAG_RE = re.compile(r'[（(\[【]\s*已收[：:]\s*C0*\d{1,5}\s*[）)\]】]', re.I)
+_RANGE_CH_RE = re.compile(r'C0*\d{1,5}\s*[-–~～]\s*C0*\d{1,5}', re.I)
+_SAMPLE_SLICE_RE = re.compile(r'^切片\s*\d+')
 _FIELDS = ('核心主戏',)
+
+
+def _static_lint(book: Path, summon_chars: set[str], summon_rules: set[str]) -> list[str]:
+    """Read-only static hygiene warnings for setting/cast/summary files (non-blocking)."""
+    warnings: list[str] = []
+    known_rules: set[str] = set()
+    known_chars: set[str] = set()
+
+    def _scan_multi_ch(rel: str, text: str) -> None:
+        clean = re.sub(r'<!--.*?-->', lambda m: '\n' * m.group(0).count('\n'), text, flags=re.S)
+        for i, ln in enumerate(clean.splitlines(), 1):
+            s = ln.strip()
+            if not s or s.startswith('#') or s.startswith('|'):
+                continue
+            scrubbed = _RANGE_CH_RE.sub('', _RESOLVED_TAG_RE.sub('', s))
+            nums = {int(m.group(1)) for m in _INLINE_CH_NUM_RE.finditer(scrubbed)}
+            if len(nums) >= 2:
+                warnings.append(f'{rel}:L{i} 同行含多个章号（建议拆行单标，避免 pack 历史过滤误删早章事实）')
+
+    bible_p = book / '设定' / '作品设定.md'
+    if bible_p.is_file():
+        bible_txt = read_text(bible_p)
+        _scan_multi_ch('设定/作品设定.md', bible_txt)
+        in_sample = False
+        for i, ln in enumerate(bible_txt.splitlines(), 1):
+            s = ln.strip()
+            if s.startswith('## '):
+                in_sample = '原生样段' in s
+                continue
+            if s.startswith('### '):
+                t = s[4:].strip()
+                if in_sample:
+                    if not _SAMPLE_SLICE_RE.match(t):
+                        warnings.append(f'设定/作品设定.md:L{i} 「## 原生样段」下方混入非样段条目「{t}」（原生样段须置底）')
+                else:
+                    if '、' in t or ',' in t or '，' in t:
+                        warnings.append(f'设定/作品设定.md:L{i} 规则卡标题含分隔符「{t}」（会破坏召唤清单精确召回）')
+                    known_rules.add(t)
+                    base = re.split(r'[（(\[【\s：:—]', t, maxsplit=1)[0].strip()
+                    if base:
+                        known_rules.add(base)
+
+    cast_p = book / '设定' / '人物.md'
+    if cast_p.is_file():
+        cast_txt = read_text(cast_p)
+        _scan_multi_ch('设定/人物.md', cast_txt)
+        for t, _ in split_sections(cast_txt, level=3):
+            if '、' in t or ',' in t or '，' in t:
+                warnings.append(f'设定/人物.md 人物卡标题含分隔符「{t}」（会破坏召唤清单精确召回）')
+            known_chars.add(t)
+            base = re.split(r'[（(\[【\s：:—]', t, maxsplit=1)[0].strip()
+            if base:
+                known_chars.add(base)
+        for sec_kw in ('小人物', '归档'):
+            sec = extract_h2(cast_txt, sec_kw)
+            for ln in sec.splitlines():
+                s = ln.strip()
+                if not s.startswith('|') or re.match(r'^\|[\s\-:|]+\|$', s):
+                    continue
+                cells = [c.strip() for c in s.strip('|').split('|')]
+                if not cells or any(h in cells[0] for h in ('姓名', '称呼')):
+                    continue
+                for tok in re.split(r'[、，,／/（()）\s]+', cells[0]):
+                    if tok:
+                        known_chars.add(tok)
+                if sec_kw == '小人物':
+                    for c_idx, cell in enumerate(cells[:4], 1):
+                        no_paren = re.sub(r'[（(][^）)]*[）)]', '', cell)
+                        if _INLINE_CH_NUM_RE.search(no_paren):
+                            warnings.append(f'设定/人物.md 小人物表「{cells[0]}」第{c_idx}列括号外含裸章号（可能触发 pack 整行过滤）')
+
+    acts_p = book / '大纲' / '幕次总结.md'
+    if acts_p.is_file():
+        _scan_multi_ch('大纲/幕次总结.md', read_text(acts_p))
+
+    if known_chars and summon_chars:
+        miss_c = sorted(n for n in summon_chars if n not in known_chars)
+        if miss_c:
+            warnings.append('章纲出场人物未匹配设定库主名：' + '、'.join(miss_c[:8]) + (f' 等{len(miss_c)}项' if len(miss_c) > 8 else ''))
+    if known_rules and summon_rules:
+        miss_r = sorted(n for n in summon_rules if n not in known_rules)
+        if miss_r:
+            warnings.append('章纲动用规则未匹配设定库主名：' + '、'.join(miss_r[:8]) + (f' 等{len(miss_r)}项' if len(miss_r) > 8 else ''))
+    return warnings[:30]
 
 
 def walk(edges: dict[int, set[int]], root: int) -> set[int]:
@@ -133,9 +221,9 @@ def inspect(
     refs: list[tuple[int, int]] = []
     chapters: dict[int, str] = {}
     all_chapters: dict[int, str] = {}
-    for path in sorted(outline_dir.glob('*.md')):
-        if path.name == '幕次总结.md' or path.name.startswith('.'):
-            continue
+    summon_chars: set[str] = set()
+    summon_rules: set[str] = set()
+    for path in iter_outline_files(book):
         assert_no_symlink(book, path.relative_to(book))
         source = re.sub(r'<!--.*?-->', '', read_text(path), flags=re.S)
         blocks = re.split(r'(?m)(?=^#{1,3} )', source)
@@ -173,10 +261,23 @@ def inspect(
             if n > end:
                 errors.append(f'{cid(n)} 超出声明范围')
             for label in _FIELDS:
-                if not re.search(rf'(?m)^[-*] *{label}[^：:\n]*[：:][ \t]*\S', body):
+                m_f = re.search(rf'(?m)^[-*] *{label}[^：:\n]*[：:][ \t]*(.*)$', body)
+                if not m_f or is_placeholder(m_f.group(1)):
                     errors.append(f'{cid(n)} 缺少{label}')
             for line in body.splitlines():
                 stripped = line.strip()
+                m_sum = re.match(r'^[-*]\s*(出场人物|点名人物|动用规则与器物|动用规则)[：:]\s*(.+)$', stripped)
+                if m_sum:
+                    s_key, s_val = m_sum.group(1), m_sum.group(2).strip()
+                    s_items = [
+                        re.split(r'[（(\[【\s：:—]', x.strip(), maxsplit=1)[0].strip()
+                        for x in re.split(r'[、,，;；/／]+', s_val)
+                        if x.strip() and x.strip() not in ('无', '暂无')
+                    ]
+                    if '人物' in s_key:
+                        summon_chars.update(x for x in s_items if x)
+                    else:
+                        summon_rules.update(x for x in s_items if x)
                 if not _PREREQ_START_RE.match(stripped):
                     continue
                 deps = _PREREQ_FULL_RE.fullmatch(stripped)
@@ -297,6 +398,8 @@ def inspect(
                 ],
             }
 
+    lint_warnings = _static_lint(book, summon_chars, summon_rules)
+
     return {
         **extra,
         'ok': not errors,
@@ -307,7 +410,8 @@ def inspect(
         'chapters': len(chapters),
         'references': len(refs),
         'errors': errors,
-        'scope': '仅核对显式结构，因果与知情边界须另行通读',
+        'warnings': lint_warnings,
+        'scope': '仅核对显式结构与静态格式，因果与知情边界须另行通读',
     }
 
 
@@ -345,5 +449,7 @@ def cmd_blueprint(book: Path, args) -> int:
                 print('区间外未核实：' + '、'.join(path['outside']))
             for a, b in path['cross_volume']:
                 print(f'跨卷：{a} → {b}')
+        if report.get('warnings'):
+            print('静态格式提醒：\n' + '\n'.join(f'  - {w}' for w in report['warnings']))
         print(report['scope'])
     return int(not report['ok'])

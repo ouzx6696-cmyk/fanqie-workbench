@@ -75,7 +75,7 @@ def _fmt_matches(matches: list[dict[str, Any]], *, limit: int = 5) -> str:
 
 
 def _inspect_syntax_and_ledger(
-    paras: list[str], body: str, *, k: float, register: str,
+    paras: list[str], body: str, *, k: float, register: str, carrier: str = 'mobile',
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Track-2 probes for telegraph staccato, report lists, mechanical swaps, and in-prose bookkeeping."""
     hints: list[dict[str, Any]] = []
@@ -93,8 +93,9 @@ def _inspect_syntax_and_ledger(
     narr_text_parts: list[str] = []
 
     for i, p in enumerate(paras):
-        # Ledger probe strips inline dialogue/UI quotes so mixed paragraphs still catch narration bookkeeping
-        stripped_narr = INLINE_QUOTE_RE.sub('', p).strip()
+        # Ledger probe strips inline dialogue/UI quotes; skip open multi-paragraph speeches/memorials for report probe
+        starts_quote = p.startswith(('“', '「', '『', '"'))
+        stripped_narr = '' if starts_quote else INLINE_QUOTE_RE.sub('', p).strip()
         if stripped_narr:
             narr_text_parts.append(stripped_narr)
             ledger_act.extend(m.group(0) for m in LEDGER_ACTION_RE.finditer(stripped_narr))
@@ -169,13 +170,14 @@ def _inspect_syntax_and_ledger(
     avg_cl = round(sum(narr_clauses) / len(narr_clauses), 1) if narr_clauses else 0.0
     le4_cl_pct = round(100.0 * sum(1 for x in narr_clauses if x <= 4) / len(narr_clauses), 1) if narr_clauses else 0.0
 
-    # 1. telegraph_staccato
+    # 1. telegraph_staccato (on mobile with natural full sentences >=18 han, tolerate occasional comedy/action beats)
+    frag_p_lim = 6 if (carrier == 'mobile' and avg_ns >= 18.0) else 3
     tel_parts: list[str] = []
     if n_ns >= 12 and (
         (avg_ns < 13.0 and bare8_pct >= 30.0)
         or (bare8_pct >= 38.0 and short_s_runs >= 2)
         or short_s_runs >= 3
-        or frag_p_runs >= 3
+        or frag_p_runs >= frag_p_lim
     ):
         tel_parts.append(f'碎句/残段密集（叙句均 {avg_ns} 字、裸短句 {bare8_pct}%）')
     if short_clause_runs4 >= 2 or (len(narr_clauses) >= 20 and avg_cl < 5.5 and le4_cl_pct >= 40.0):
@@ -255,7 +257,18 @@ def inspect_chapter(
     for pat, msg in RESIDUE_PATTERNS:
         if pat.search(body):
             hard.append({'code': 'residue', 'message': msg})
-    md_hits = _MD_STYLE_RE.findall(body)
+    md_hits = []
+    for h in _MD_STYLE_RE.findall(body):
+        if h.startswith('**') and h.endswith('**'):
+            inner = h[2:-2]
+            if re.search(r'[，。！？、；：]', inner):
+                continue
+            # Platform censor asterisks around 1-2 char Chinese terms (e.g., **我**) are not Markdown bold
+            if len(inner) == 1 and '\u4e00' <= inner <= '\u9fff':
+                continue
+            if len(inner) == 2 and all('\u4e00' <= ch <= '\u9fff' for ch in inner) and any(h in q for q in INLINE_QUOTE_RE.findall(body)):
+                continue
+        md_hits.append(h)
     if md_hits:
         sample = '、'.join(dict.fromkeys(md_hits[:3]))
         hard.append({'code': 'markdown_residue', 'count': len(md_hits), 'samples': list(dict.fromkeys(md_hits[:5])),
@@ -368,12 +381,20 @@ def inspect_chapter(
             hygiene['vitality'].append({'code': 'low_dialogue_share', 'message': f'对话/交互段偏低（{dlg_pct:.1f}%；独处/梦境/奇观章可按实读忽略）'})
 
         dash_cnt = len(DASH_RE.findall(body))
+        lead_dash_cnt = sum(1 for p in paras if p.startswith('——'))
+        dash_w = dash_cnt - 0.5 * lead_dash_cnt
         dash_lim = 5.5 if register == 'translated' else 3.5
-        if dash_cnt >= 6 and dash_cnt / k > dash_lim:
-            hygiene['vitality'].append({'code': 'dash_overuse', 'message': f'破折号偏多（{dash_cnt} 处，{dash_cnt/k:.1f}/千字）'})
+        if dash_w >= 6 and dash_w / k > dash_lim:
+            hygiene['vitality'].append({'code': 'dash_overuse', 'message': f'破折号偏多（{dash_cnt} 处，加权 {dash_w/k:.1f}/千字）'})
 
+        dlg_excl = sum(
+            len(EXCL_RE.findall(p)) if p.startswith(('“', '「', '『', '"'))
+            else sum(len(EXCL_RE.findall(q)) for q in INLINE_QUOTE_RE.findall(p))
+            for p in paras
+        )
         excl_cnt = len(EXCL_RE.findall(body))
-        if excl_cnt >= 22 and excl_cnt / k > 25.0:
+        excl_w = (excl_cnt - dlg_excl) + 0.5 * dlg_excl
+        if excl_w >= 22 and excl_w / k > 25.0:
             hygiene['vitality'].append({'code': 'excl_overuse', 'message': f'感叹号过量（{excl_cnt} 处）'})
 
         hard_clash, watch_clash = inspect_flavor_clashes(body, fc)
@@ -385,7 +406,7 @@ def inspect_chapter(
                 'message': '破味词命中：' + _fmt_matches(hard_clash + watch_clash, limit=8),
             })
 
-        syntax_hints, syntax_metrics = _inspect_syntax_and_ledger(paras, body, k=k, register=register)
+        syntax_hints, syntax_metrics = _inspect_syntax_and_ledger(paras, body, k=k, register=register, carrier=carrier)
         hygiene['vitality'].extend(syntax_hints)
 
         hygiene['rhythm'] = {
@@ -467,10 +488,18 @@ def _audit_titles(targets: list[dict[str, Any]], extras: list[dict[str, Any]]) -
     for nm, items in groups.items():
         if len(items) < 2 or not any(x['in_target'] for x in items):
             continue
-        dups.append({'title': items[0]['title'], 'norm_title': nm,
-                     'chapters': [{'cid': x['cid'], 'title': x['title'], 'source': x['source']} for x in items]})
+        chs = sorted(x['chapter'] for x in items)
+        is_callback = len(items) == 2 and chs[0] <= 10 and (chs[-1] - chs[0]) >= 100
+        entry: dict[str, Any] = {
+            'title': items[0]['title'], 'norm_title': nm,
+            'chapters': [{'cid': x['cid'], 'title': x['title'], 'source': x['source']} for x in items],
+        }
+        if is_callback:
+            entry['callback'] = True
+        dups.append(entry)
 
     sims = []
+    _series_re = re.compile(r'[一二三四五六七八九十上中下\d]+$')
     han_pool = [(x, _han_only(x['norm']), set(_han_only(x['norm']))) for x in pool if len(_han_only(x['norm'])) >= 3]
     for i, (a, ha, sa) in enumerate(han_pool):
         if not a['in_target']:
@@ -478,9 +507,14 @@ def _audit_titles(targets: list[dict[str, Any]], extras: list[dict[str, Any]]) -
         for b, hb, sb in han_pool[i + 1:]:
             if a['norm'] == b['norm']:
                 continue
+            if ha == hb and re.search(r'\d', a['norm']) and re.search(r'\d', b['norm']):
+                continue
+            sa_stem, sb_stem = _series_re.sub('', a['norm']), _series_re.sub('', b['norm'])
+            if sa_stem and sa_stem == sb_stem and sa_stem != a['norm'] and sb_stem != b['norm']:
+                continue
             ov = len(sa & sb)
             jac = ov / (len(sa) + len(sb) - ov)
-            contained = ha in hb or hb in ha
+            contained = (len(ha) >= 4 and len(hb) >= 4) and (ha in hb or hb in ha)
             if contained or (ov >= 3 and jac >= 0.65):
                 sims.append({
                     'chapters': [{'cid': a['cid'], 'title': a['title'], 'source': a['source']},
@@ -587,7 +621,7 @@ def cmd_check(book: Path, args) -> int:
         'stockpile_days': round(stock_han / daily_n, 1) if daily_n else None,
         'missing': [cid(n) for n in missing],
         'duplicates': {cid(k): v for k, v in dup_files.items()},
-        'hard_found': hard_mech or hard_hyg,
+        'hard_found': hard_mech or hard_hyg or (bool(getattr(args, 'strict_flavor', False)) and hard_flavor),
     }
     if want_titles:
         summary['duplicate_titles'] = dup_titles
@@ -615,4 +649,7 @@ def cmd_check(book: Path, args) -> int:
             print(f'  章题重名：{len(dup_titles)} 组')
         if sim_titles:
             print(f'  章题高度撞词：{len(sim_titles)} 对')
+        for sm in seams:
+            if sm['hints']:
+                print(f"  接缝 {sm['from']}→{sm['to']}：{'、'.join(sm['hints'])}")
     return 1 if blocked else 0

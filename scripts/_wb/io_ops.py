@@ -21,11 +21,29 @@ _INIT_FILES = (
     ('outline.md', '大纲/全书规划.md'),
     ('acts.md', '大纲/幕次总结.md'),
 )
-_VOL_RE = re.compile(r'^(?:#+\s*)?第\s*([0-9一二三四五六七八九十百千万零〇两]+)\s*[卷部集](?:[\s：:．.、_-].*)?$')
+_VOL_RE = re.compile(r'^(?:#+\s*)?[【\[]?\s*第\s*([0-9一二三四五六七八九十百千万零〇两]+)\s*[卷部集](?:[\s：:．.、_-].*)?[】\]]?$')
 _SPLIT_CH_RE = re.compile(
-    r'^(?:#+\s*)?第\s*([0-9一二三四五六七八九十百千万零〇两]+)\s*[章回](?![程节宗案法礼规的了着过])(?:[\s：:．.、_-]*(.*))?$'
+    r'^(?:#+\s*)?第\s*([0-9一二三四五六七八九十百千万零〇两]+)\s*([章回])'
+    r'(?![程节宗案法礼规的了着过合事答头顾忆应响旋溯来去复家])(?:[\s：:．.、_-]*(.*))?$'
 )
-_EXTRA_RE = re.compile(r'^(?:#+\s*)?(番外|后记|完本感言|作者感言|终章感言|附录)(?:[\s：:．.、_-]*(.*))?$')
+_PS_GUARD_RE = re.compile(r'审核|请假|明天补|改好了|被屏蔽|发不出来|晚点发|放出来了')
+_NOTE_TITLE_RE = re.compile(r'卷末总结|本卷总结|月总结|月不总结|上架感言|完本感言|完结感言|单章感言|求月票|请假条|停更通知|抽奖结果|中奖名单')
+_EXTRA_RE = re.compile(r'^(?:#+\s*)?(番外(?:篇)?|后记|完本感言|作者感言|终章感言|附录)(?:$|[\s：:．.、_0-9一二三四五六七八九十-]+(.*)$)')
+
+
+def _compress_ranges(nums: list[int]) -> list[str]:
+    if not nums:
+        return []
+    out: list[str] = []
+    s = e = nums[0]
+    for x in nums[1:]:
+        if x == e + 1:
+            e = x
+        else:
+            out.append(cid(s) if s == e else f'{cid(s)}-{cid(e)}')
+            s = e = x
+    out.append(cid(s) if s == e else f'{cid(s)}-{cid(e)}')
+    return out
 
 
 def cmd_init(book: Path, args) -> int:
@@ -52,9 +70,9 @@ def cmd_init(book: Path, args) -> int:
                 title_val = (getattr(args, 'title', None) or '').strip()
                 genre_val = (getattr(args, 'genre', None) or '').strip()
                 if title_val:
-                    content = re.sub(r'(?m)^title:.*$', f'title: {title_val}', content, count=1)
+                    content = re.sub(r'(?m)^title:.*$', lambda _: f'title: {title_val}', content, count=1)
                 if genre_val:
-                    content = re.sub(r'(?m)^genre:.*$', f'genre: {genre_val}', content, count=1)
+                    content = re.sub(r'(?m)^genre:.*$', lambda _: f'genre: {genre_val}', content, count=1)
             dst.write_text(content, encoding='utf-8', newline='\n')
         created_files.append(dst_rel)
 
@@ -83,6 +101,8 @@ def cmd_split(book: Path, args) -> int:
     volumes = 0
     offset = 0
     last_raw_num = 0
+    zhang_count = 0
+    in_extras = False
     cur: dict[str, Any] | None = None
     cur_extra: dict[str, Any] | None = None
 
@@ -97,22 +117,44 @@ def cmd_split(book: Path, args) -> int:
 
     for i, raw_ln in enumerate(lines, 1):
         s = raw_ln.strip()
-        if s and len(s) <= 80 and _VOL_RE.match(s):
+        if s and len(s) <= 80 and _VOL_RE.match(s) and not re.search(r'[，。！？；]', s):
             volumes += 1
+            in_extras = False
             continue
         m_ch = _SPLIT_CH_RE.match(s) if s and len(s) <= 80 else None
         if m_ch:
             raw_n = parse_cn_int(m_ch.group(1))
-            if raw_n and raw_n > 0:
+            marker = m_ch.group(2)
+            rest_title = (m_ch.group(3) or '').strip()
+            # Guard against prose sentences like '第一回合，结束了。' when book uses 章
+            is_prose_hui = bool(
+                marker == '回' and (
+                    zhang_count >= 5
+                    or raw_ln.startswith('\u3000\u3000')
+                    or bool(re.search(r'[，。；]', rest_title))
+                )
+            )
+            is_ps_jump = bool(
+                cur is not None and raw_n and raw_n <= last_raw_num
+                and _PS_GUARD_RE.search(rest_title)
+            )
+            if raw_n and raw_n > 0 and not is_ps_jump and not is_prose_hui:
+                if in_extras:
+                    flush_cur()
+                    cur_extra = {'head': s.lstrip('#').strip(), 'lines': []}
+                    continue
                 flush_cur()
+                if marker == '章':
+                    zhang_count += 1
                 if raw_n == 1 and last_raw_num >= 2 and volumes > 0:
                     offset = entries[-1]['num'] if entries else offset
                 last_raw_num = raw_n
-                cur = {'num': raw_n + offset, 'title': (m_ch.group(2) or '').strip(), 'lines': [], 'line': i}
+                cur = {'num': raw_n + offset, 'title': rest_title, 'lines': [], 'line': i}
                 continue
-        m_ex = _EXTRA_RE.match(s) if s and len(s) <= 60 and (cur is not None or entries) else None
+        m_ex = _EXTRA_RE.match(s) if s and len(s) <= 60 and not re.search(r'[，。！？；]', s) and (cur is not None or entries) else None
         if m_ex:
             flush_cur()
+            in_extras = True
             cur_extra = {'head': s.lstrip('#').strip(), 'lines': []}
             continue
         if cur is not None:
@@ -148,8 +190,16 @@ def cmd_split(book: Path, args) -> int:
     preface_mode = getattr(args, 'preface', 'file')
 
     nums = sorted({e['num'] for e in entries})
-    missing = [x for x in range(nums[0], nums[-1] + 1) if x not in set(nums)]
-    blocked = (bool(dups) and on_dup == 'refuse') or (bool(missing) and not getattr(args, 'allow_gaps', False)) or (
+    missing_all = [x for x in range(nums[0], nums[-1] + 1) if x not in set(nums)]
+    missing_ranges = _compress_ranges(missing_all)
+    anomalies: list[str] = []
+    for prev_n, cur_n in zip(nums, nums[1:]):
+        if cur_n - prev_n > 200:
+            anomalies.append(f'异常跳号：{cid(prev_n)} → {cid(cur_n)}（跨度 {cur_n - prev_n} 章）')
+    for e in entries:
+        if e['title'] and _NOTE_TITLE_RE.search(e['title']):
+            anomalies.append(f'疑似非正文占号章：{cid(e["num"])} {e["title"]}')
+    blocked = (bool(dups) and on_dup == 'refuse') or (bool(missing_all) and not getattr(args, 'allow_gaps', False)) or (
         bool(empty) and not getattr(args, 'allow_empty', False)
     )
 
@@ -176,11 +226,13 @@ def cmd_split(book: Path, args) -> int:
             head = f'# 第{n}章 {e["title"]}'.strip()
             atomic_write(dst, f'{head}\n\n{e["body"]}\n')
             written += 1
-        for idx, ex in enumerate(extras, 1):
+        ex_idx = 0
+        for ex in extras:
             body = '\n'.join(ex['lines']).strip()
             if count_han(body) == 0:
                 continue
-            ef = out_dir / f'番外{idx:02d}.md'
+            ex_idx += 1
+            ef = out_dir / f'番外{ex_idx:02d}.md'
             if not ef.exists() or getattr(args, 'overwrite', False):
                 atomic_write(ef, f'# {ex["head"]}\n\n{body}\n')
                 extra_written.append(ef.name)
@@ -190,7 +242,9 @@ def cmd_split(book: Path, args) -> int:
         'source': str(src), 'encoding': enc, 'dry_run': bool(args.dry_run),
         'chapter_count': len(entries), 'total_han': sum(e['han'] for e in entries),
         'preface_han': preface_han, 'extras_count': len(extras), 'extra_files_written': extra_written,
-        'volumes': volumes, 'duplicates': dups, 'missing': missing, 'empty': empty, 'written': written,
+        'volumes': volumes, 'duplicates': dups,
+        'missing': missing_all[:200], 'missing_count': len(missing_all), 'missing_ranges': missing_ranges[:50],
+        'empty': empty, 'anomalies': anomalies[:30], 'written': written,
     }
     if getattr(args, 'json', False):
         print(json.dumps(payload, ensure_ascii=False, indent=2))

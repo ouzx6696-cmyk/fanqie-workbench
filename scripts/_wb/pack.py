@@ -8,22 +8,24 @@ from typing import Any
 
 from .common import (
     ACT_RE, SCHEMA_VERSION, VERSION, WorkbenchError, assert_no_symlink, atomic_write, cid, count_han,
-    extract_h2, in_book, load_book_config, prose_paragraphs, read_text, scan_chapters, split_sections,
-    split_title,
+    extract_h2, in_book, iter_outline_files, load_book_config, prose_paragraphs, read_text, scan_chapters,
+    split_sections, split_title,
 )
 from .routes import route
 from .rules import load_flavor_contract, normalize_register, resolve_carrier_tier
 
-_FUTURE_CAST_LINE_RE = re.compile(r'^[ \t]*[-*][ \t]*(?:远期演进|未揭底牌|后续变化|未来动向)')
+_FUTURE_CAST_LINE_RE = re.compile(r'^[ \t]*[-*][ \t]*(?:远期演进|未揭底牌|后续变化|未来动向|规则未揭底牌|真实例外)')
 _ACT_CONTRACT_LINE_RE = re.compile(r'^[ \t]*[-*][ \t]*(?:幕初[→>-]+幕末状态变更合同|幕末变化)')
 _SOURCE_CH_RE = re.compile(r'来源[：:]\s*C0*(\d+)', re.I)
-_INLINE_CH_RE = re.compile(r'(?<![A-Za-z0-9])C0*(\d{1,5})(?![A-Za-z0-9])', re.I)
+_SAMPLE_SLICE_RE = re.compile(r'^切片\s*\d+')
+_INLINE_CH_RE = re.compile(r'(?<![A-Za-z0-9])C0*(\d{1,5})(?![A-Za-z0-9]|炸药|收容物|号机)', re.I)
+_RESOLVED_FS_RE = re.compile(r'[（(\[【]\s*已收[：:]\s*C0*(\d{1,5})\s*[）)\]】]', re.I)
 
 _RHYTHM_GUIDANCE = {
-    'fast': '快爽节奏：直给爽果、敢写补偿享受与降维戏耍、敢撬动大资源格局，不强行给能力挂苦情副作用或琐碎合规小账。',
-    'steady': '稳推节奏：守住因果与世界质感，同时拉出松紧情绪振幅；长生/跨年题材允许按卖点大方推进时间跨度。',
-    'slow': '慢燃节奏：留足日常松弛、羁绊温度与岁月余味，允许大跨度时间推进兑现沧桑质变，绝不写成三天受气流水账。',
-    'layered': '叠档节奏：快线当章落硬果、慢线暗埋暗流，善用观众席反应与无声反常画面留白收笔。',
+    'fast': '快爽节奏：直给明面回报、敢写补偿享受与大格局杠杆，守住世界边界而非强挂扫兴副作用。',
+    'steady': '稳推节奏：围绕眼前目标扎实落地，兼顾制度质感与情绪松紧振幅，时间倍率服从核心体验。',
+    'slow': '慢燃节奏：留足日常松弛、羁绊温度与岁月递进，允许大跨度时间推进兑现厚积薄发。',
+    'layered': '叠档节奏：快线当幕结清小账、慢线跨幕铺设暗流，善用信息差与克制留白收束余味。',
 }
 _L4_HANDOFF_RE = re.compile(r'(推向|转入|衔接|引出|留给|铺向|递给)\s*C0*(\d{1,5})(?![A-Za-z0-9])', re.I)
 
@@ -139,19 +141,15 @@ def _filter_section_body(section: str, max_ch: int, *, sanitize_heading: bool = 
 
 
 def _find_outline(book: Path, target: int) -> tuple[str, int, int, str, str]:
-    outline_dir = book / '大纲'
-    if not outline_dir.is_dir():
+    files = iter_outline_files(book)
+    if not files:
         return '', 1, target, '', ''
-    files = sorted(
-        p for p in outline_dir.glob('*.md')
-        if p.name != '幕次总结.md' and not p.name.startswith('.')
-    )
     for path in files:
         assert_no_symlink(book, path.relative_to(book))
         text = _strip_comments(read_text(path))
         ch_block = ''
         for title, body in split_sections(text, level=3):
-            m = re.fullmatch(r'C0*(\d+)(?:\b.*)?', title, re.I)
+            m = re.fullmatch(r'C0*(\d+)(?:(?![0-9A-Za-z]).*)?', title, re.I)
             if m and int(m.group(1)) == target:
                 ch_block = f'### {title}\n{body}'.strip()
                 break
@@ -179,7 +177,16 @@ def _load_acts_file(book: Path, before_chapter: int, *, limit: int = 2) -> tuple
     fs_sec = extract_h2(text, '未结伏笔', '活伏笔')
     fs_raw = _strip_comments(fs_sec.partition('\n')[2]) if fs_sec else ''
     if fs_raw and before_chapter > 0:
-        fs_raw = _filter_historical_lines(fs_raw, before_chapter - 1)
+        kept_fs: list[str] = []
+        for ln in fs_raw.splitlines():
+            m_res = _RESOLVED_FS_RE.search(ln)
+            if m_res:
+                res_ch = int(m_res.group(1))
+                if before_chapter >= res_ch:
+                    continue
+                ln = _RESOLVED_FS_RE.sub('', ln).rstrip()
+            kept_fs.append(ln)
+        fs_raw = _filter_historical_lines('\n'.join(kept_fs), before_chapter - 1)
     fs_body = _strip_empty_bullets(fs_raw) if fs_raw else ''
 
     by_ch: dict[int, str] = {}
@@ -219,15 +226,16 @@ def _match_cards(sections: list[tuple[str, str]], wanted: list[str]) -> tuple[li
     matched, missing = [], []
     ordered = sorted(sections, key=lambda t: len(t[0]))
     for name in wanted:
+        clean_name = re.split(r'[（(\[【\s：:—]', name, maxsplit=1)[0].strip() or name
         hit = None
         for title, body in ordered:
-            if title == name:
+            if title == name or title == clean_name:
                 hit = f'### {title}\n{body}'.strip()
                 break
         if not hit:
             for title, body in ordered:
-                base = re.split(r'[（(\s：:—]', title, maxsplit=1)[0]
-                if base == name:
+                base = re.split(r'[（(\[【\s：:—]', title, maxsplit=1)[0]
+                if base == name or base == clean_name:
                     hit = f'### {title}\n{body}'.strip()
                     break
         if hit:
@@ -249,7 +257,9 @@ def _strip_future_parens(cell: str, max_ch: int) -> str:
     return _INLINE_PAREN_RE.sub(_repl, cell).strip()
 
 
-def _match_table_rows(section_md: str, wanted: list[str], *, max_ch: int | None = None) -> tuple[list[str], list[str]]:
+def _match_table_rows(
+    section_md: str, wanted: list[str], *, max_ch: int | None = None, allow_exit_ch: int | None = None,
+) -> tuple[list[str], list[str]]:
     if not section_md or not wanted:
         return [], list(wanted)
     rows: list[tuple[str, str]] = []
@@ -270,12 +280,20 @@ def _match_table_rows(section_md: str, wanted: list[str], *, max_ch: int | None 
             joined = ' | '.join(visible_cells)
             nums = [int(m.group(1)) for m in _INLINE_CH_RE.finditer(joined)]
             if nums and any(n > max_ch for n in nums):
+                if allow_exit_ch is not None and all(n <= allow_exit_ch for n in nums) and allow_exit_ch in nums:
+                    rendered_row = f'| {visible_cells[0]} | （档案角色，本章去向已隐） |'
+                    rows.append((visible_cells[0], rendered_row))
                 continue
         rendered_row = '| ' + ' | '.join(visible_cells) + ' |'
         rows.append((visible_cells[0], rendered_row))
     matched, missing = [], []
     for name in wanted:
-        hit = next((line for first, line in rows if name in re.split(r'[、，,／/（()）\s]+', first)), None)
+        clean_name = re.split(r'[（(\[【\s：:—]', name, maxsplit=1)[0].strip() or name
+        hit = next(
+            (line for first, line in rows
+             if name in re.split(r'[、，,／/（()）\s]+', first) or clean_name in re.split(r'[、，,／/（()）\s]+', first)),
+            None,
+        )
         if hit:
             if hit not in matched:
                 matched.append(hit)
@@ -297,7 +315,8 @@ def _render_l2(
     parts: list[str] = []
     for n in anchor_nums:
         raw, _ = prior_cache[n]
-        paras = prose_paragraphs(raw)
+        _, body_only, _ = split_title(raw, expected_n=n)
+        paras = prose_paragraphs(body_only or raw)
         head = paras[0] if paras else cid(n)
         tail = paras[-1] if len(paras) > 1 else ''
         parts.append(f'### {cid(n)}（首尾锚点）\n{head}\n...\n{tail}')
@@ -310,27 +329,26 @@ def _writing_focus(target: int, is_opening: bool, mode: str, rhythm: str) -> lis
     if mode == 'review':
         return [
             '- 诊断：先找最早落空的期待与未闭合条件，交付首要问题、原句证据与保留项。',
-            '- 实读优先：机检只提供硬底线线索，通读原文按语境分清该改的病灶与应保留的好戏；轻度擦边的好章保持原貌。',
+            '- 实读优先：机检只提供硬底线线索，通读原文按语境分清病灶与应保留的好戏；轻度擦边的好章保持原貌。',
         ]
     if target == 1:
-        focus = '读黄金开篇「先选时间倍率与情绪底色」「黄金三章」首章部分：按 L0 风味契约亮出核心体验与主角性情，把首章承诺演成可见结果（无须为凑冲突硬造炮灰打脸）。'
+        focus = '读正文实战 §一「黄金开篇」首章要求：按 L0 风味契约亮出核心体验与主角锐度，把首章承诺演成可见结果。'
     elif target == 2:
-        focus = '读黄金开篇「黄金三章」次章部分：承接首章因果与期待（大跨度题材允许跳时间），推进第二层变化或拉开情绪温差。'
+        focus = '读正文实战 §一「黄金开篇」次章要求：承接首章因果与期待，推进第二层玩法或拉开情绪振幅。'
     elif target == 3:
         if rhythm == 'fast':
-            focus = '读黄金开篇「黄金三章」第三章部分：交出第一张标志性底牌、大格局爆发或标志性记忆点，绝不写成平淡过渡章。'
+            focus = '读正文实战 §一「黄金开篇」第三章要求：交出首张标志性底牌、大格局爆发或高记忆点，绝不写成平淡过渡章。'
         else:
-            focus = '读黄金开篇「黄金三章」第三章部分：兑现本书独有的核心卖点质变、岁月跨度、奇观悬念或证据反杀，按本书气质收束余味。'
+            focus = '读正文实战 §一「黄金开篇」第三章要求：兑现本书核心卖点质变、时间跨度、奇观悬念或证据反杀，克制收束余味。'
     elif is_opening:
-        focus = '读黄金开篇「前两万字」：接续上章因果与期待，核本章递增落点与中期大牵引。'
+        focus = '读正文实战 §一「前两万字」：接续上章因果与期待，核本章递增落点与中期大牵引。'
     else:
-        focus = '接续上章因果与情绪落点，把篇幅留给最贵的一场戏，守住 L0 风味与 L4 揭示上限。'
+        focus = '读正文实战 §二–§四：接续上章因果与情绪落点，把篇幅留给最贵的一场戏，守住 L0 风味与 L4 揭示上限。'
     valve = _RHYTHM_GUIDANCE.get(rhythm, _RHYTHM_GUIDANCE['steady'])
     return [
         f'- 主笔：{focus}',
         f'- 节奏与格局：{valve}',
-        '- 语感与主体性（以 L0 风味与原生样段为先）：过场轻滑、戏眼重锤，让叙述长在视角人物的脾气与观察习惯里；警惕逐帧汇报无信息小动作的录像机腔，也别把快爽主角写成事事合规算小账的优等生。',
-        '- 气口、反应与留白：日常对白顺着活人气口说，避免电报碎句；账目留在后台，正文只演戏肉；仅当旁观者能提供新标尺或反差时再展开反应（独角戏、沉静日常或温情克制场无须硬塞围观失态）；章尾留足余味，不写重复翻译式的说教总结。',
+        '- 语感与留白：以 L0 风味与原生样段为先，过场轻滑、戏眼重锤；账目留后台，正文只演冲突与结果；章尾留足余味，不写重复翻译式总结。',
     ]
 
 
@@ -366,6 +384,8 @@ def cmd_pack(book: Path, args) -> int:
     if fc.core_text:
         core = _strip_empty_bullets(_filter_historical_lines(_strip_comments(fc.core_text), hist_cap))
         if core:
+            if fc.banned_terms:
+                core += '\n- 破味禁词：' + '、'.join(fc.banned_terms[:20])
             l0_parts.append('# 风味契约\n' + core)
     bible_path = book / '设定' / '作品设定.md'
     bible_txt = read_text(bible_path) if bible_path.is_file() else ''
@@ -379,6 +399,8 @@ def cmd_pack(book: Path, args) -> int:
                     l0_parts.append(sec)
         sample_h2 = extract_h2(bible_txt, '原生样段')
         for title, body in split_sections(sample_h2, level=3):
+            if not _SAMPLE_SLICE_RE.match(title):
+                continue
             clean_b = _strip_comments(body)
             if not clean_b:
                 continue
@@ -386,6 +408,10 @@ def cmd_pack(book: Path, args) -> int:
             if (historical and not m_src) or (m_src and int(m_src.group(1)) > hist_cap):
                 continue
             samples_visible.append(f'### {title}\n{clean_b}')
+    samples_total = len(samples_visible)
+    if samples_total > 5:
+        # Window cap: keep first 2 opening anchors + 3 nearest anchors before target to prevent L0 bloat
+        samples_visible = samples_visible[:2] + samples_visible[-3:]
     if samples_visible:
         l0_parts.append('## 原生样段\n' + '\n\n'.join(samples_visible))
     elif fc.cold_start_text:
@@ -415,13 +441,20 @@ def cmd_pack(book: Path, args) -> int:
     l3_parts: list[str] = []
     unresolved_rules: list[str] = []
     unresolved_chars: list[str] = []
+    bloat_warnings: list[str] = []
     if wanted_rules:
         if bible_txt:
-            rule_secs = [(t, b) for t, b in split_sections(bible_txt, level=3) if not t.startswith('切片')]
+            rule_secs = [(t, b) for t, b in split_sections(bible_txt, level=3) if not _SAMPLE_SLICE_RE.match(t)]
             cards, unresolved_rules = _match_cards(rule_secs, wanted_rules)
             for card in cards:
-                c = _strip_empty_bullets(_filter_section_body(_strip_comments(card), hist_cap, sanitize_heading=True))
+                vis_r, _ = _strip_labeled_blocks(_strip_comments(card), _FUTURE_CAST_LINE_RE)
+                c = _strip_empty_bullets(_filter_section_body(vis_r, hist_cap, sanitize_heading=True))
+                if not c.partition('\n')[2].strip():
+                    # Allow same-chapter first-appearance public rule lines (still <= target and spoilers stripped)
+                    c = _strip_empty_bullets(_filter_section_body(vis_r, target, sanitize_heading=True))
                 if c.partition('\n')[2].strip():
+                    if len(c) > 4000:
+                        bloat_warnings.append(f"规则卡偏长（{len(c)}字）：{c.partition(chr(10))[0].lstrip('#').strip()}")
                     l3_parts.append(c)
                 else:
                     unresolved_rules.append(c.partition('\n')[0].lstrip('#').strip())
@@ -438,6 +471,8 @@ def cmd_pack(book: Path, args) -> int:
                 vis, _ = _strip_labeled_blocks(_strip_comments(card), _FUTURE_CAST_LINE_RE)
                 vis = _strip_empty_bullets(_filter_section_body(vis, hist_cap, sanitize_heading=True))
                 if vis.partition('\n')[2].strip():
+                    if len(vis) > 4000:
+                        bloat_warnings.append(f"人物卡偏长（{len(vis)}字）：{vis.partition(chr(10))[0].lstrip('#').strip()}")
                     l3_parts.append(vis)
                 else:
                     rem.append(vis.partition('\n')[0].lstrip('#').strip())
@@ -449,7 +484,7 @@ def cmd_pack(book: Path, args) -> int:
                     l3_parts.append('### 召回小人物\n' + '\n'.join(minor_rows))
             if rem:
                 arch_rows, unresolved_chars = _match_table_rows(
-                    extract_h2(cast_txt, '归档', '退场'), rem, max_ch=hist_cap
+                    extract_h2(cast_txt, '归档', '退场'), rem, max_ch=hist_cap, allow_exit_ch=target
                 )
                 if arch_rows:
                     l3_parts.append('### 召回退场人物\n' + '\n'.join(arch_rows))
@@ -527,6 +562,15 @@ def cmd_pack(book: Path, args) -> int:
         atomic_write(dest, rendered)
         written_out = rel_out
 
+    layer_chars = {lid: len(c) for lid, c in layers}
+    total_layer_chars = sum(layer_chars.values()) or 1
+    layer_ratios = {lid: round(100.0 * cnt / total_layer_chars, 1) for lid, cnt in layer_chars.items()}
+    if layer_chars.get('L3_SUMMONED', 0) > layer_chars.get('L2_ACT_PROSE', 0) > 0:
+        bloat_warnings.append(
+            f"L3 召回设定（{layer_chars['L3_SUMMONED']}字/{layer_ratios['L3_SUMMONED']}%）"
+            f"已反超 L2 正文滑窗（{layer_chars['L2_ACT_PROSE']}字/{layer_ratios['L2_ACT_PROSE']}%），建议执行阶段检查点或卷末主卡瘦身"
+        )
+
     meta: dict[str, Any] = {
         'title': cfg.get('title') or None,
         'target': cid(target),
@@ -538,9 +582,14 @@ def cmd_pack(book: Path, args) -> int:
         'anchored_chapters': [cid(n) for n in anchor_nums],
         'degraded': degraded,
         'act_contract_stripped': stripped_contract,
+        'samples_total': samples_total,
+        'samples_included': len(samples_visible),
         'unresolved_chars': list(dict.fromkeys(unresolved_chars)),
         'unresolved_rules': list(dict.fromkeys(unresolved_rules)),
         'outline_file': outline_rel or None,
+        'layer_chars': layer_chars,
+        'layer_ratios': layer_ratios,
+        'bloat_warnings': bloat_warnings,
         'est_tokens': est_tokens,
         'out': written_out,
         'routing': routing,
