@@ -1,7 +1,7 @@
 interface:
-  display_name: "番茄工作台 V11.0"
-  short_description: "中文长篇网文畅销质感创作、六册正交方法论、百万字三层记忆连载与审改，配 7 命令离线工具。"
-  default_prompt: "使用 $fanqie-workbench，先定清核心体验与情绪底色，按当前创作阶段选择对应方法或流程推进。"
+  display_name: "番茄工作台 V1.0 Pro"
+  short_description: "中文长篇网文创作操作系统：一幕/半幕连写、反平庸审美取舍、创作野性保护与百万字防泄底装包。"
+  default_prompt: "使用 $fanqie-workbench，先做反平庸审美取舍定清核心体验，常规连载按一幕/半幕打包一气呵成连写，幕末做故事状态与读者体验双结算。"
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"
 policy:

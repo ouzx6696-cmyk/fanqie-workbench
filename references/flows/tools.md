@@ -11,7 +11,7 @@ macOS / Linux 可用 `python3 -B`，七条命令均支持 `--json`。退出码�
 ## 日常连载与书库维护（5 命令）
 
 - `init [--title 书名] [--genre 题材] [--dry-run]`：非覆写初始化六份骨架（`book.yaml`、`设定/风味契约.md`、`设定/作品设定.md`、`设定/人物.md`、`大纲/全书规划.md`、`大纲/幕次总结.md`）与 `正文/`、`草稿/` 目录。
-- `pack C004 [--mode write|review] [--window 3] [--max-chars N] [--no-prose] [--out 草稿/pack_C004.md]`：编译当章五层防泄底上下文包（`L0–L4`）与 `ENGINE_BRIEFING`。自动按目标章过滤未来记录、剥离规则/人物隐藏底牌与小人物第 5 列、兼容当章退场人物与当章首现规则基础公开信息、对 `L0` 原生样段执行窗口裁剪防膨胀（默认最多取开篇 2 条 + 近目标章 3 条，上限 5 条），并在 `meta` 中输出各层字符占比与单卡超 4,000 字 / `L3 > L2` 软告警。
+- `pack C001-C008 [--mode write|review] [--window 2] [--max-chars N] [--no-prose] [--out 草稿/pack_C001-C008.md]`（也支持 `pack --act 1` 自动解析整幕区间；单章试读/局部精修兼容 `pack C004`）：编译**幕/半幕级五层防泄底上下文包（`L0–L4`）**与 `ENGINE_BRIEFING`。区间模式下自动汇总整幕/半幕全体召唤人物与规则并集、按起始章前过滤历史与剥离隐藏底牌、上半幕自动剥离幕末状态变更合同防剧透下半幕、L2 自动附带上一幕/上半幕末 2 章接缝正文、L0 原生样段按窗口裁剪防膨胀，并在 `meta` 中输出各层占比与单卡超 4,000 字 / `L3 > L2` 软告警。
 - `check [C001-C008] [--dir 草稿/候选] [--hygiene] [--strict] [--strict-flavor] [--seams] [--titles] [--title-ref 前卷.txt] [--brief]`：检查机械硬伤（`markdown_residue` 已自动豁免引号内 1–2 字平台星号和谐词）、双轨 20 码卫生与破味词（含命中词与 `@P<段号>` 定位；已对动宾“建国”、跨词“苍老许多”、系统框主线章号、对白奏疏条陈与移动端轻喜/激战短段做了语境防误报校准）、章长与存稿统计、接缝及跨卷章题查重。
 - `split 生肉.txt [--out-dir 正文] [--preface file|skip] [--on-duplicate refuse|suffix|sequential] [--dry-run]`：原件只读无损切分旧书 TXT；支持方括号卷标、卷内重编号、章标锁定防正文“第一回合”误切、番外区子章自动分流为 `番外XX.md`、缺章区间压缩与异常跳号提示。
 - `export [C001-C100] [--out 导出/成稿.txt] [--overwrite] [--dry-run]`：合并导出纯净 TXT 并在写出后自动读回核验。

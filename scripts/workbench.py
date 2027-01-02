@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal offline CLI for 番茄工作台 V11.0 (7 commands, Python 3.10+ stdlib only)."""
+"""Minimal offline CLI for 番茄工作台 V1.0 Pro (7 commands, Python 3.10+ stdlib only)."""
 from __future__ import annotations
 
 import argparse
@@ -34,6 +34,13 @@ def _chapter_num(val: str) -> int:
     return int(m.group(1))
 
 
+def _chapter_spec(val: str) -> str:
+    s = normalize_digits(val.strip())
+    if re.fullmatch(r'C?\d{1,5}(?:\s*[-–~～]\s*C?\d{1,5})?', s, re.I):
+        return s
+    raise argparse.ArgumentTypeError('请输入章号或幕/半幕区间（如 C001-C008 或 C004）')
+
+
 def _target(val: str) -> int:
     s = normalize_digits(val.strip())
     if not re.fullmatch(r'[1-9][0-9]{0,11}', s):
@@ -56,7 +63,7 @@ class _JsonParser(argparse.ArgumentParser):
 def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     p = _JsonParser(
         prog='workbench.py',
-        description=f'番茄工作台 V11.0（v{VERSION}）离线工具箱：init / capacity / blueprint / pack / check / split / export',
+        description=f'番茄工作台 V1.0 Pro（v{VERSION}）离线工具箱：init / capacity / blueprint / pack / check / split / export',
         want_json=want_json,
     )
     p.add_argument('-C', '--book', default=None, help='作品目录路径（必须在技能目录之外，支持放在子命令前后）')
@@ -86,10 +93,11 @@ def build_parser(want_json: bool = False) -> argparse.ArgumentParser:
     s_bp.add_argument('--threads', action='store_true', help='核对 草稿/构盘/线索.md 的章号、前置路径与结项')
     s_bp.add_argument('--json', action='store_true')
 
-    s_pack = sub.add_parser('pack', parents=[sub_common], want_json=want_json, help='编译当章 5 层防泄底上下文包')
-    s_pack.add_argument('chapter', type=_chapter_num, help='目标章号（如 C004）')
+    s_pack = sub.add_parser('pack', parents=[sub_common], want_json=want_json, help='编译幕/半幕（或单章）5 层防泄底上下文包')
+    s_pack.add_argument('chapter', nargs='?', type=_chapter_spec, help='目标章区或章号（推荐幕/半幕区间如 C001-C008；单章精修/试读用 C004）')
+    s_pack.add_argument('--act', type=_chapter_num, help='可选：按幕号自动解析本幕区间（如 --act 1，与章区参数二选一）')
     s_pack.add_argument('--mode', choices=('write', 'review'), default='write', help='write 主笔写作 / review 审改诊断')
-    s_pack.add_argument('--window', type=int, default=3, help='L2 全文滑窗章数（默认 3）')
+    s_pack.add_argument('--window', type=int, default=None, help='L2 全文滑窗章数（幕/半幕模式默认 2 章接缝；单章模式默认 3 章）')
     s_pack.add_argument('--max-chars', type=int, help='字符预算，较早章节可降为首尾锚点，保留最近一章全文后仍可能超出')
     s_pack.add_argument('--no-prose', action='store_true', help='L2 仅输出前文文件路径清单')
     s_pack.add_argument('--out', help='写出到 草稿/ 下的指定路径')

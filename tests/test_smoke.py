@@ -1,4 +1,4 @@
-"""Contract & smoke test suite for 番茄工作台 V11.0."""
+"""Contract & smoke test suite for 番茄工作台 V1.0 Pro."""
 from __future__ import annotations
 
 import ast
@@ -44,12 +44,12 @@ class SmokeTest(unittest.TestCase):
         """Entry synced, V11.0 metadata, all internal markdown links valid, acyclic stdlib _wb."""
         sync = run_py(SYNC, '--check')
         self.assertEqual(sync.returncode, 0, sync.stdout + sync.stderr)
-        self.assertEqual((VERSION, SCHEMA_VERSION), ('11.0.0', '11.0'))
+        self.assertEqual((VERSION, SCHEMA_VERSION), ('1.0.0-pro', '1.0-pro'))
         self.assertEqual(len(TASKS), 12)
         self.assertFalse((ROOT / 'docs').exists())
 
         skill_md = (ROOT / 'SKILL.md').read_text('utf-8')
-        self.assertIn('version: "11.0.0"', skill_md)
+        self.assertIn('version: "1.0.0-pro"', skill_md)
         self.assertIn('compatibility:', skill_md)
 
         # Verify all local relative markdown links resolve to existing files across entire repo
@@ -812,6 +812,84 @@ class SmokeTest(unittest.TestCase):
             self.assertIn('原生样段', warns)
             self.assertIn('括号外含裸章号', warns)
             self.assertIn('未建档龙套', warns)
+
+    def test_v1_pro_act_and_half_act_pack(self):
+        """V1.0 Pro: full-act & half-act range pack, --act auto-resolve, smart contract gate, union L3 & 2-ch L2 seam."""
+        with tempfile.TemporaryDirectory() as td:
+            book = Path(td) / 'act_pro_book'
+            cli_json(book, 'init', '--title', '按幕连写测试')
+            (book / '设定/作品设定.md').write_text(
+                '# 作品设定\n\n## 规则与势力\n\n'
+                '### 骨针法则\n- 公开基础：触碰旧衣即可读出上一次改动隐情。\n'
+                '- 规则未揭底牌：\n  - C099 终局血脉真相。\n\n'
+                '### 暗账规矩\n- C003 公开登场：铺子暗账记着旧债。\n'
+                '- C010 后幕秘密：账本藏着真凶。\n\n'
+                '## 原生样段\n',
+                'utf-8',
+            )
+            (book / '设定/人物.md').write_text(
+                '# 人物库\n\n## 核心人物\n\n'
+                '### 林裁缝\n- 表面身份：县城老铺裁缝。\n- C008 后幕突变：离城逃亡。\n'
+                '- 远期演进与未揭底牌：\n  - 其实是旧案证人。\n\n'
+                '### 许母\n- 表面身份：带婚服改童装的母亲。\n- C003 当场落泪交出里衬。\n',
+                'utf-8',
+            )
+            (book / '大纲/全书规划.md').write_text(
+                '## 第1卷 旧衣（C001-C008）\n\n'
+                '### 第1幕 婚服改童装（C001-C004）\n'
+                '- 当前可见的机遇、压力与各方私心：许母带来旧婚服，林裁缝一眼看出暗针。\n'
+                '- 幕初→幕末状态变更合同：\n'
+                '  - C004 幕末双童装尺码暗改完成，许母暗账曝光。\n\n'
+                '### C001\n- 核心主戏：许母送来十年前婚服，林裁缝触针发现昨晚刚被拆过。\n'
+                '- 出场人物：林裁缝、许母\n- 动用规则与器物：骨针法则\n\n'
+                '### C002\n- 核心主戏：林裁缝不动声色试探尺码，撞出许母强撑体面的破绽。\n'
+                '- 出场人物：林裁缝、许母\n\n'
+                '### C003\n- 核心主戏：翻出铺子暗账，许母情绪防线松动。\n'
+                '- 出场人物：林裁缝、许母\n- 动用规则与器物：暗账规矩\n\n'
+                '### C004\n- 核心主戏：交货日两件童装一缩两寸，揭开十年旧事留白收幕。\n'
+                '- 出场人物：林裁缝、许母\n- 动用规则与器物：骨针法则、暗账规矩\n',
+                'utf-8',
+            )
+
+            # 1. Full act pack via --act 1: keeps contract, includes C001..C004 outlines & union L3, hides C008/C010/C099
+            pa = cli_json(book, 'pack', '--act', '1')
+            am = pa['meta']
+            al = {x['id']: x['content'] for x in pa['layers']}
+            self.assertTrue(am['is_act_pack'])
+            self.assertEqual((am['target'], am['chapter_count']), ('C001-C004', 4))
+            self.assertFalse(am['act_contract_stripped'])
+            self.assertIn('双童装尺码暗改完成', al['L1_ACT_STATE'])
+            self.assertIn('### C001', al['L4_TARGET_OUTLINE'])
+            self.assertIn('### C004', al['L4_TARGET_OUTLINE'])
+            self.assertIn('### 骨针法则', al['L3_SUMMONED'])
+            self.assertIn('### 暗账规矩', al['L3_SUMMONED'])
+            self.assertNotIn('终局血脉真相', al['L3_SUMMONED'])
+            self.assertNotIn('账本藏着真凶', al['L3_SUMMONED'])
+            self.assertNotIn('离城逃亡', al['L3_SUMMONED'])
+            self.assertNotIn('旧案证人', al['L3_SUMMONED'])
+            self.assertIn('整幕连写', am['briefing'])
+
+            # 2. Half-act 1 (C001-C002): strips act-end contract so half-act 2 twist isn't spoiled!
+            ph1 = cli_json(book, 'pack', 'C001-C002')
+            h1m = ph1['meta']
+            h1l = {x['id']: x['content'] for x in ph1['layers']}
+            self.assertTrue(h1m['act_contract_stripped'])
+            self.assertNotIn('双童装尺码暗改完成', h1l['L1_ACT_STATE'])
+            self.assertIn('### C001', h1l['L4_TARGET_OUTLINE'])
+            self.assertNotIn('### C003', h1l['L4_TARGET_OUTLINE'])
+            self.assertIn('半幕连写', h1m['briefing'])
+
+            # 3. Half-act 2 (C003-C004) after C001 & C002 written: pulls 2-ch L2 seam & reveals act contract
+            (book / '正文/C001.md').write_text('# 第1章 婚服\n\n第一段正文。\n', 'utf-8')
+            (book / '正文/C002.md').write_text('# 第2章 暗针\n\n第二段正文。\n', 'utf-8')
+            ph2 = cli_json(book, 'pack', 'C003-C004')
+            h2m = ph2['meta']
+            h2l = {x['id']: x['content'] for x in ph2['layers']}
+            self.assertFalse(h2m['act_contract_stripped'])
+            self.assertEqual(h2m['included_chapters'], ['C001', 'C002'])
+            self.assertIn('第一段正文', h2l['L2_ACT_PROSE'])
+            self.assertIn('第二段正文', h2l['L2_ACT_PROSE'])
+            self.assertIn('双童装尺码暗改完成', h2l['L1_ACT_STATE'])
 
 
 if __name__ == '__main__':
